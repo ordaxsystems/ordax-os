@@ -6,7 +6,8 @@ Situação em 27/12/2026. Vale só para o pendrive do dono (owner-development).
 
 As regras atendem primeiro, sem rede. Só o que elas não entendem vai para a IA,
 e só se o dono tiver escolhido uma. A IA recebe o texto do pedido, a hora, o
-volume e a lista de ações; nunca arquivos, nomes de rede ou conversas antigas.
+volume, a lista de ações e até as 3 últimas trocas; nunca arquivos, nomes de rede
+ou o estado do aparelho. As trocas ficam só na memória da tela e somem com Esc.
 Ela devolve uma resposta curta ou **uma** ação de
 `system/services/ask/actions.mjs`. O que estiver fora da lista não roda, e Wi-Fi
 ou site que não seja um dos conhecidos espera um clique.
@@ -43,6 +44,8 @@ Pedido, com exatamente estes campos:
  "messages": [{"role": "system", "content": "…"}, {"role": "user", "content": "…"}]}
 ```
 
+Entre `system` e o último `user` podem vir até 3 pares `user`/`assistant`.
+
 Resposta 200 em até 20 s: `{"choices": [{"message": {"content": "<texto>"}}]}`
 
 | Código | Quando |
@@ -56,7 +59,7 @@ Do lado do Forge:
 
 - a chave do provedor fica só no servidor, e o servidor escolhe o modelo;
 - limite por computador e por dia, com teto de gasto definido pelo dono;
-- corpo de até 16 KB; nenhuma ferramenta e nenhum acesso à fila por esse endereço;
+- corpo de até 32 KB; nenhuma ferramenta e nenhum acesso à fila por esse endereço;
 - o texto não entra em atividade, histórico ou registro; só contagem e custo;
 - sem redirecionamento: o OrdaX não segue nenhum.
 

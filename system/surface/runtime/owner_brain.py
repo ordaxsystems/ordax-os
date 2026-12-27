@@ -4,7 +4,7 @@
 One file on the stick names the service: {"url", "model", "key"}, 0600, where
 url is any https chat completions address (the format OpenAI made common).
 Without that file nothing is ever sent. The key stays in this process: the
-Surface only hands over two texts and gets one text back.
+Surface only hands over texts and gets one text back.
 """
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ from urllib.parse import urlsplit
 
 PATH = "/__ordax/native/dev-ask"
 CONFIG = "ordax/credentials/ask-brain.json"
-MAX_BODY = 16 * 1024
+MAX_BODY = 32 * 1024
+MAX_HISTORY = 3
 MAX_ANSWER = 256 * 1024
 MAX_TOKENS = 1500  # thinking models spend part of it before the short answer
 TIMEOUT_SECONDS = 20
@@ -61,17 +62,30 @@ def load(state_root: str | os.PathLike) -> dict | None:
     return config
 
 
+def _texts(value: object, names: set) -> bool:
+    return isinstance(value, dict) and set(value) == names \
+        and all(isinstance(text, str) and text.strip() for text in value.values())
+
+
 def valid(payload: object) -> bool:
-    return isinstance(payload, dict) and set(payload) == {"system", "user"} \
-        and all(isinstance(text, str) and text.strip() for text in payload.values())
+    if not isinstance(payload, dict):
+        return False
+    history = payload.get("history")
+    return isinstance(history, list) and len(history) <= MAX_HISTORY \
+        and all(_texts(turn, {"user", "assistant"}) for turn in history) \
+        and _texts({name: value for name, value in payload.items() if name != "history"}, {"system", "user"})
 
 
 def answer(config: dict, payload: dict, opener=_open) -> str:
+    messages = [("system", payload["system"])]
+    for turn in payload["history"]:
+        messages += [("user", turn["user"]), ("assistant", turn["assistant"])]
+    messages.append(("user", payload["user"]))
     request = urllib.request.Request(
         config["url"], method="POST",
         data=json.dumps({
             "model": config["model"], "stream": False, "max_completion_tokens": MAX_TOKENS,
-            "messages": [{"role": role, "content": payload[role]} for role in ("system", "user")],
+            "messages": [{"role": role, "content": text} for role, text in messages],
         }).encode("utf-8"),
         headers={"Authorization": f"Bearer {config['key']}", "Content-Type": "application/json",
                  "User-Agent": "ordax-ask/1"})

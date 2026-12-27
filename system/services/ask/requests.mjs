@@ -22,6 +22,10 @@ const AI_FAILURES = Object.freeze({
   confused: "A IA respondeu algo que não sei usar.",
 });
 const MAX_REPLY = 700;
+// What the rules did, and the AI may need to follow "e agora mais baixo". File
+// names, networks and the state of the device stay here.
+const SHARED = new Set(["open-app", "open-site", "volume", "volume-step", "mute"]);
+const MAX_HISTORY = 3;
 
 const fold = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
   .replace(/[?!…"“”]/g, " ").replace(/[.,;:]+(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
@@ -147,8 +151,9 @@ const signalWord = (dbm) => (dbm === null ? "" : dbm >= -60 ? ", sinal forte" : 
 /**
  * ports: audio, networkStatus, networkManagement, metrics, readHealth, fileSearch;
  * any of them may be null. actions: openApp(id), openSite(url), openFolder(path).
- * brain, optional: ({ text, device }) => null when no AI is configured, or
- * { reply } or { action, ...fields }. Its word is never trusted, only checked.
+ * brain, optional: ({ text, device, history }) => null when no AI is configured,
+ * or { reply } or { action, ...fields }. Its word is never trusted, only checked.
+ * The last exchanges live only in the returned function; its forget() drops them.
  */
 export function createAsk({ ports, actions, brain = null }) {
   const web = (query) => ({ label: "Pesquisar na internet", run: () => actions.openSite(searchUrl(query)) });
@@ -257,7 +262,13 @@ export function createAsk({ ports, actions, brain = null }) {
     }
   };
 
-  // All the AI learns about this device: no names, files, networks or history.
+  let history = [];
+  const remember = (list, text, decision) => {
+    list.push({ text, decision });
+    if (list.length > MAX_HISTORY) list.shift();
+  };
+
+  // All the AI learns about this device: no names, files or networks.
   const device = async () => {
     const current = await output().catch(() => null);
     return {
@@ -267,19 +278,23 @@ export function createAsk({ ports, actions, brain = null }) {
   };
 
   const consult = async (query) => {
+    const current = history; // an answer that comes after forget() is not remembered
     let decision;
     try {
-      decision = await brain({ text: query, device: await device() });
+      decision = await brain({ text: query, device: await device(), history: [...current] });
     } catch (error) {
       return { text: `${AI_FAILURES[error?.reason] ?? "A IA não respondeu agora."} Posso pesquisar para você:`, choices: [web(query)], error };
     }
     if (decision === null) return null;
     if (typeof decision?.reply === "string" && decision.reply.trim() && Object.keys(decision).length === 1) {
-      const reply = decision.reply.trim();
-      return { text: reply.length > MAX_REPLY ? `${reply.slice(0, MAX_REPLY)}…` : reply, choices: [web(query)], fromAi: true };
+      const full = decision.reply.trim();
+      const reply = full.length > MAX_REPLY ? `${full.slice(0, MAX_REPLY)}…` : full;
+      remember(current, query, { reply });
+      return { text: reply, choices: [web(query)], fromAi: true };
     }
     const checked = checkAction(decision);
     if (!checked) return { text: `${AI_FAILURES.confused} Posso pesquisar para você:`, choices: [web(query)] };
+    remember(current, query, decision);
     if (!checked.confirm) return { ...await perform(checked.request), fromAi: true };
     return {
       text: `Entendi que você quer isto. Posso fazer?${checked.detail ? ` ${checked.detail}` : ""}`,
@@ -288,9 +303,17 @@ export function createAsk({ ports, actions, brain = null }) {
     };
   };
 
-  return async function ask(text) {
+  const ask = async (text) => {
     const request = understand(text);
     const answer = request.kind === "unknown" && brain ? await consult(request.query) : null;
-    return answer ?? perform(request);
+    if (answer) return answer;
+    const current = history;
+    const done = await perform(request);
+    if (SHARED.has(request.kind) && !done.error) {
+      const { kind, label, ...fields } = request;
+      remember(current, String(text).trim(), { action: kind, ...fields });
+    }
+    return done;
   };
+  return Object.assign(ask, { forget() { history = []; } });
 }

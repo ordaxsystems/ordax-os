@@ -55,6 +55,7 @@ export function mountAskControls(root, ask, { copy, documentObject = root.ownerD
     event.stopPropagation();
     turn += 1;
     input.value = "";
+    ask.forget?.();
     show(null);
   }, { signal: listeners.signal });
   // The host's own shortcut: it works even while a web page has the keyboard.

@@ -24,10 +24,11 @@ export function readDecision(text) {
   try { return JSON.parse(text.slice(start, text.lastIndexOf("}") + 1)); } catch { return {}; }
 }
 
-/** complete({ system, user }) => the model's text, or null when there is none configured. */
-export const createTextBrain = (complete) => async ({ text, device }) => {
+/** complete({ system, history, user }) => the model's text, or null when there is none configured. */
+export const createTextBrain = (complete) => async ({ text, device, history = [] }) => {
   const answer = await complete({
     system: `${INSTRUCTIONS}\nEstado do aparelho: ${JSON.stringify(device)}`,
+    history: history.map((turn) => ({ user: turn.text, assistant: JSON.stringify(turn.decision) })),
     user: text,
   });
   return answer === null ? null : readDecision(answer);
