@@ -1060,6 +1060,9 @@ fi
 # launcher tests /dev/snd once, at its first frame, so drivers that
 # arrive at the hardware-init points below are already too late.
 initialize_audio_hardware
+# Restore the saved mixer levels (fail-soft, background). modprobe returns
+# before the card registers, so wait up to 10s for its control device.
+( n=0; while [ ! -e /dev/snd/controlC0 ] && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done; [ -f /state/ordax/asound.state ] && /usr/sbin/alsactl restore -f /state/ordax/asound.state ) >/dev/null 2>&1 &
 /usr/local/bin/ordax-boot-splash >/run/ordax-boot-splash.log 2>&1 &
 
 # Rollback pins start immediately. The running supervisor owns the remote retry:

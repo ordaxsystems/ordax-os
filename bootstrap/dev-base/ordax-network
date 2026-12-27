@@ -281,6 +281,16 @@ find_best_wifi_interface() {
         [ -d "$netpath/wireless" ] || continue
         candidate=${netpath##*/}
         score=0
+        # LOG-A143 (Muse, 2026-12-26): the internal RTL8723BU radio
+        # (wlan0, MAC 58:b3:fc:bc:db:17) fails WPA authentication
+        # repeatedly and dies entering LPS power save; the USB
+        # RTL8188EU (wlan1) authenticates instantly. Deprioritise
+        # the sick radio by name OR MAC so it never wins a tie;
+        # it stays usable as a last resort if it is the only radio.
+        candidate_mac=$(cat "$netpath/address" 2>/dev/null || true)
+        if [ "$candidate" = wlan0 ] || [ "$candidate_mac" = "58:b3:fc:bc:db:17" ]; then
+            score=$((score - 1000))
+        fi
         carrier=$(cat "$netpath/carrier" 2>/dev/null || true)
         [ "$carrier" = 1 ] && score=$((score + 50))
         operstate=$(cat "$netpath/operstate" 2>/dev/null || true)
@@ -769,6 +779,10 @@ connect_wifi_conf() {
         stop_wifi_client || true
         return 1
     fi
+    # LOG-A143 (Muse, 2026-12-26): the rtl8xxxu radios die entering
+    # LPS power save mid-association (RX poll timeout); keep the
+    # chosen radio awake for the whole connection attempt.
+    iw dev "$wifi" set power_save off >/dev/null 2>&1 || true
 
     # Association alone is not connectivity. Wait until wpa_supplicant has
     # completed the WPA handshake before starting DHCP.
@@ -798,11 +812,45 @@ connect_saved_wifi() {
     connect_wifi_conf "$WPA_CONF"
 }
 
+try_saved_wifi_failover() {
+    # LOG-A143 (Muse, 2026-12-26): connect_wifi_conf already waited
+    # out the full authentication/DHCP budget on the chosen radio.
+    # Before the caller gives up, try the saved network once on
+    # each remaining wireless interface; restore the original
+    # choice if none of them connects.
+    first_wifi=$wifi
+    for netpath in /sys/class/net/*; do
+        [ -d "$netpath/wireless" ] || continue
+        alt_wifi=${netpath##*/}
+        [ "$alt_wifi" = "$first_wifi" ] && continue
+        wifi=$alt_wifi
+        ip link set "$wifi" up >/dev/null 2>&1 || continue
+        if connect_saved_wifi; then
+            return 0
+        fi
+    done
+    wifi=$first_wifi
+    return 1
+}
+
 if [ "$force_choose" -eq 0 ] && [ -s "$WPA_CONF" ]; then
     if connect_saved_wifi; then
         finish_network "$wifi"
         exit 0
     fi
+    first_result=$wifi_connect_result
+    case "$first_result" in
+        authentication|dhcp)
+            # LOG-A143 (Muse, 2026-12-26): the chosen radio may be
+            # the sick one; try the saved network on the other
+            # radio before falling back to the interactive flow.
+            if try_saved_wifi_failover; then
+                finish_network "$wifi"
+                exit 0
+            fi
+            wifi_connect_result=$first_result
+            ;;
+    esac
     case "$wifi_connect_result" in
         dhcp)
             echo "ordax-network: Wi-Fi salvo autenticou, mas DHCP nao respondeu; credencial preservada" >&2
