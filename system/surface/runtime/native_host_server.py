@@ -54,6 +54,7 @@ from native_local_ai_bridge import (
 from native_account_gateway import NativeAccountGateway, NativeAccountGatewayError, verified_account_session_reply
 from native_account_vault import AccountVaultError
 import owner_dev_apps
+import owner_health
 from native_component_slots import (
     COMPONENT_MODULE_PREFIX,
     ComponentSlotRequestError,
@@ -6590,6 +6591,12 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             except (OSError, RuntimeError, TypeError, ValueError) as exc:
                 print(f"ordax-native-host: audio output discovery unavailable: {exc}", file=sys.stderr, flush=True)
                 self._empty(503)
+            return
+        if parsed_path == owner_health.PATH:
+            if self.client_address[0] != "127.0.0.1" or self.server.owner_dev_apps is None or urlsplit(self.path).query:
+                self._empty(404)
+            else:
+                self._write_json(200, owner_health.read())
             return
         if parsed_path == owner_dev_apps.INDEX_PATH or parsed_path.startswith(owner_dev_apps.PREFIX):
             apps = self.server.owner_dev_apps

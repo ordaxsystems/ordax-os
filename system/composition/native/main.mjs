@@ -1008,6 +1008,7 @@ async function start() {
   const audioVolumeOsd = mountAudioVolumeOsd(document);
   let audioQuickPanel = null;
   let ownerDevApps = null;
+  let askControls = null;
   mountAudioVolumeKeys(document, { port: audioOutputs, onResult: (snapshot) => {
     audioVolumeOsd.show(snapshot);
     audioQuickPanel?.show(snapshot);
@@ -1906,6 +1907,15 @@ async function start() {
   };
   publishAppCatalog();
   if (hasNativeHostBridge(window)) {
+    void import("./owner-ask.mjs").then(async ({ mountOwnerAsk }) => {
+      askControls = await mountOwnerAsk(window, root, {
+        ports: { audio: audioOutputs, networkStatus, networkManagement, metrics: systemMetrics, fileSearch },
+        appActivation,
+        browserSession,
+        hasInternetApp: () => ownerDevApps?.has("internet") === true,
+        onError: (error) => reportClientDiagnostic("owner-ask", error),
+      });
+    }).catch((error) => reportClientDiagnostic("owner-ask", error));
     // Loaded after the shell: these apps never hold up the desktop.
     void import("./owner-dev-apps.mjs").then(({ createInternetContext, mountOwnerDevApps }) => {
       ownerDevApps = mountOwnerDevApps({
@@ -2115,6 +2125,7 @@ async function start() {
       accountSync.destroy();
       preferenceSync.destroy();
       ownerDevApps?.destroy();
+      askControls?.destroy();
       browserSession.dispose();
       updateNotificationBridge.destroy();
       updateDiagnosticRecorder.dispose();

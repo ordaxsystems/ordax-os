@@ -1,0 +1,247 @@
+// "Peça ao OrdaX": plain Portuguese requests turned into real actions on this
+// device. No account, no network and no model: what it does not understand it
+// says, and offers the web instead of guessing.
+
+/** This first version speaks only Portuguese, like the requests it reads. */
+export const ASK_COPY = Object.freeze({
+  label: "Peça ao OrdaX",
+  placeholder: "Peça ao OrdaX: abrir o YouTube, volume 50…",
+  working: "Um instante…",
+  done: "Pronto.",
+  failed: "Não consegui fazer isso agora.",
+});
+
+const fold = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/[?!…"“”]/g, " ").replace(/[.,;:]+(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
+
+const APPS = Object.freeze([
+  ["settings", "Ajustes", ["ajuste", "ajustes", "configuracao", "configuracoes"]],
+  ["system", "Sistema", ["sistema"]],
+  ["store", "Loja", ["loja", "loja de aplicativos"]],
+  ["account", "Conta", ["conta", "minha conta"]],
+  ["files", "Arquivos", ["arquivo", "arquivos", "meus arquivos", "pastas"]],
+  ["internet", "Internet", ["internet", "navegador", "browser"]],
+  ["remote-access", "Acesso remoto", ["acesso remoto"]],
+]);
+
+const SITES = Object.freeze({
+  youtube: "https://www.youtube.com/",
+  google: "https://www.google.com/",
+  gmail: "https://mail.google.com/",
+  "google drive": "https://drive.google.com/",
+  drive: "https://drive.google.com/",
+  "google maps": "https://www.google.com/maps",
+  maps: "https://www.google.com/maps",
+  whatsapp: "https://web.whatsapp.com/",
+  "whatsapp web": "https://web.whatsapp.com/",
+  zap: "https://web.whatsapp.com/",
+  instagram: "https://www.instagram.com/",
+  facebook: "https://www.facebook.com/",
+  netflix: "https://www.netflix.com/",
+  spotify: "https://open.spotify.com/",
+  github: "https://github.com/",
+  wikipedia: "https://pt.wikipedia.org/",
+  chatgpt: "https://chatgpt.com/",
+  claude: "https://claude.ai/",
+  gemini: "https://gemini.google.com/",
+});
+
+const OPEN = /^(?:(?:quero|pode|poderia|preciso|vamos)\s+)?(?:abre|abrir|abra|abri|inicia|iniciar|inicie|entra|entrar|entre|vai|ir|acessa|acessar|acesse|mostra|mostrar|mostre|ver)\s+(?:(?:em|no|na|nos|nas|para|pro|pra|ao|o|a|os|as|meu|minha|meus|minhas|site|app|aplicativo|programa|do|da|de)\s+)*(.+)$/;
+const DOMAIN = /^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,24})(\/\S*)?$/;
+const VOLUME = /\b(?:volume|som|audio|mudo|muta|mutar|silencia|silenciar|silencio)\b/;
+const FIND = /^(?:(?:quero|pode|poderia|preciso)\s+)?(?:acha|achar|ache|encontra|encontrar|encontre|procura|procurar|procure|busca|buscar|busque|pesquisa|pesquisar|pesquise|cade|onde esta|onde ta|onde estao)\s+(.+)$/;
+const STATUS = /\b(?:como (?:esta|ta|anda)|status|saude|temperatura|quente|esquentando|lento|lenta|lentidao|travando|devagar|memoria|armazenamento|espaco livre|espaco em disco)\b/;
+const WIFI = /\b(?:wi ?-?fi|rede|redes|internet|conexao)\b/;
+
+const clamp = (value) => Math.max(0, Math.min(100, value));
+
+export function searchUrl(query, site = "web") {
+  const text = encodeURIComponent(query);
+  return site === "youtube" ? `https://www.youtube.com/results?search_query=${text}` : `https://duckduckgo.com/?q=${text}`;
+}
+
+function destination(raw) {
+  const name = fold(raw).replace(/^(?:o|a|os|as|no|na)\s+/, "");
+  const app = APPS.find(([, , names]) => names.includes(name));
+  if (app) return { kind: "open-app", appId: app[0], label: app[1] };
+  if (Object.hasOwn(SITES, name)) return { kind: "open-site", url: SITES[name], label: name };
+  const address = raw.trim().replace(/[?!.,]+$/, "");
+  const domain = address.toLowerCase().match(DOMAIN);
+  if (domain) return { kind: "open-site", url: `https://${domain[1]}${address.slice(address.toLowerCase().indexOf(domain[1]) + domain[1].length)}`, label: domain[1] };
+  return null;
+}
+
+/** What the owner asked for. Pure: nothing happens here. */
+export function understand(text) {
+  const original = String(text ?? "").trim()
+    .replace(/^(?:ei |oi |ok )?ordax[, ]+/i, "")
+    .replace(/[\s,]+(?:(?:pra|para|por) (?:mim|favor)|aí|agora)[.!?]*$/i, "").trim();
+  const said = fold(original);
+  if (!said) return { kind: "empty" };
+
+  const youtube = said.match(/^(?:toca|tocar|toque|coloca|colocar|coloque|bota|poe|assistir|procura|procurar|busca|buscar|pesquisa|pesquisar)\s+(?:(?:o|a|um|uma|video|videos|musica|musicas|de|do|da)\s+)*(.+?)\s+no youtube$/)
+    ?? said.match(/^(?:toca|tocar|toque)\s+(?:(?:o|a|um|uma|video|videos|musica|musicas|de|do|da)\s+)*(.+)$/);
+  if (youtube && !VOLUME.test(youtube[1])) {
+    return { kind: "open-site", url: searchUrl(youtube[1], "youtube"), label: `“${youtube[1]}” no YouTube` };
+  }
+
+  const open = said.match(OPEN);
+  if (open) {
+    // The address keeps its own capitals; only the verb was folded.
+    const place = destination(original.split(/\s+/).slice(-open[1].split(" ").length).join(" "));
+    if (place) return place;
+  }
+
+  if (VOLUME.test(said)) {
+    const number = said.match(/\b(\d{1,3})\b/);
+    if (/\b(?:sem som|mudo|muta|mutar|silencia|silenciar|silencio)\b|\b(?:tira|tirar|tire|desliga|desligar|desligue|corta)\b.*\b(?:som|audio|volume)\b/.test(said)
+        && !/\b(?:tira|tirar|tire|sai|sair)\b.*\bdo mudo\b/.test(said)) return { kind: "mute", muted: true };
+    if (/\bdo mudo\b|\b(?:liga|ligar|ligue|volta|voltar|volte|ativa|ativar)\b.*\b(?:som|audio)\b/.test(said)) return { kind: "mute", muted: false };
+    if (number) return { kind: "volume", percent: clamp(Number(number[1])) };
+    if (/\b(?:maximo|tudo)\b/.test(said)) return { kind: "volume", percent: 100 };
+    if (/\bmetade\b/.test(said)) return { kind: "volume", percent: 50 };
+    if (/\b(?:aumenta|aumentar|aumente|sobe|subir|suba|mais alto|mais som|mais volume)\b/.test(said)) return { kind: "volume-step", step: 15 };
+    if (/\b(?:abaixa|abaixar|abaixe|baixa|baixar|baixe|diminui|diminuir|diminua|reduz|mais baixo|menos)\b/.test(said)) return { kind: "volume-step", step: -15 };
+    return { kind: "volume-status" };
+  }
+
+  const find = said.match(FIND);
+  if (find) {
+    const web = find[1].match(/^(.+?)\s+(?:na internet|na web|no google|no navegador)$/);
+    if (web) return { kind: "open-site", url: searchUrl(web[1]), label: `busca por “${web[1]}”` };
+    if (!/^(?:as |os )?redes?\b/.test(find[1])) {
+      const query = find[1].replace(/^(?:(?:o|a|os|as|um|uma|meu|minha|meus|minhas|arquivo|arquivos|documento|documentos|foto|fotos|imagem|imagens|pasta|do|da|de|chamado|chamada|com|nome)\s+)+/, "");
+      return { kind: "find-file", query };
+    }
+  }
+
+  if (STATUS.test(said) && !(WIFI.test(said) && !/\b(?:notebook|pc|computador|sistema|maquina)\b/.test(said))) return { kind: "status" };
+
+  if (WIFI.test(said)) {
+    if (/\b(?:desliga|desligar|desligue|desconecta|desconectar|desconecte)\b/.test(said)) return { kind: "wifi-off" };
+    if (/\b(?:reconecta|reconectar|reconecte|conecta|conectar|conecte|liga|ligar|ligue|religa)\b/.test(said)) return { kind: "wifi-on" };
+    if (/\b(?:lista|listar|liste|redes|disponiveis|procura|procurar|perto)\b/.test(said)) return { kind: "wifi-list" };
+    if (/^(?:a |minha )?internet$/.test(said)) return destination("internet");
+    return { kind: "wifi-status" };
+  }
+  if (/\b(?:desliga|desligar|desligue|reinicia|reiniciar|reinicie|formata|formatar|apaga|apagar|exclui|excluir|deleta)\b/.test(said)) {
+    return { kind: "not-yet-safe" };
+  }
+  return destination(original) ?? { kind: "unknown", query: original };
+}
+
+const gigabytes = (bytes) => (bytes / 1024 ** 3).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+const signalWord = (dbm) => (dbm === null ? "" : dbm >= -60 ? ", sinal forte" : dbm >= -72 ? ", sinal médio" : ", sinal fraco");
+
+/**
+ * ports: audio, networkStatus, networkManagement, metrics, readHealth, fileSearch;
+ * any of them may be null. actions: openApp(id), openSite(url), openFolder(path).
+ */
+export function createAsk({ ports, actions }) {
+  const web = (query) => ({ label: "Pesquisar na internet", run: () => actions.openSite(searchUrl(query)) });
+  const output = async () => {
+    const snapshot = await ports.audio?.read();
+    const current = snapshot?.available ? snapshot.outputs.find((item) => item.id === snapshot.defaultOutputId) ?? snapshot.outputs[0] : null;
+    if (!current) throw new Error("Não encontrei uma saída de som neste aparelho.");
+    return current;
+  };
+  const setVolume = async (current, percent) => {
+    if (current.muted && percent > 0) await ports.audio.setMuted(current.id, false);
+    await ports.audio.setVolume(current.id, percent);
+    return { text: `Volume em ${percent}%.` };
+  };
+  const connection = async () => {
+    const { interfaces } = await ports.networkStatus.read();
+    const wifi = interfaces.find((item) => item.kind === "wifi" && item.state === "connected");
+    const cable = interfaces.find((item) => item.kind === "ethernet" && item.state === "connected");
+    if (cable) return "conectado por cabo";
+    if (!wifi) return null;
+    const name = await ports.networkManagement?.status().then((state) => state.currentSsid).catch(() => null);
+    return `Wi-Fi conectado${name ? ` em ${name}` : ""}${signalWord(wifi.signalDbm)}`;
+  };
+
+  const handlers = {
+    empty: async () => ({ text: "" }),
+    "open-app": async ({ appId, label }) => (actions.openApp(appId) === false
+      ? { text: `${label} não está disponível agora.` } : { text: `Abrindo ${label}.` }),
+    "open-site": async ({ url, label }) => { await actions.openSite(url); return { text: `Abrindo ${label}.` }; },
+    volume: async ({ percent }) => setVolume(await output(), percent),
+    "volume-step": async ({ step }) => {
+      const current = await output();
+      return setVolume(current, clamp(current.volumePercent + step));
+    },
+    "volume-status": async () => {
+      const current = await output();
+      return { text: current.muted ? "O som está mudo." : `O volume está em ${current.volumePercent}%.` };
+    },
+    mute: async ({ muted }) => {
+      const current = await output();
+      await ports.audio.setMuted(current.id, muted);
+      return { text: muted ? "Som desligado." : `Som ligado, em ${current.volumePercent}%.` };
+    },
+    "wifi-status": async () => {
+      const state = await connection();
+      return { text: state ? `${state[0].toUpperCase()}${state.slice(1)}.` : "Sem conexão com a rede agora." };
+    },
+    "wifi-list": async () => {
+      const state = await ports.networkManagement.scan();
+      const names = [...new Set((state.networks ?? []).map((item) => item.ssid).filter(Boolean))].slice(0, 6);
+      return { text: names.length ? `Redes por perto: ${names.join(", ")}.` : "Não achei nenhuma rede por perto." };
+    },
+    "wifi-on": async () => {
+      await ports.networkManagement.reconnect();
+      return { text: "Conectando à rede salva." };
+    },
+    "wifi-off": async () => ({
+      text: "Sem Wi-Fi, o acesso remoto também para. Quer desligar mesmo?",
+      choices: [{ label: "Desligar o Wi-Fi", run: async () => {
+        await ports.networkManagement.disconnect();
+        return { text: "Wi-Fi desligado. Peça “ligar o Wi-Fi” para voltar." };
+      } }],
+    }),
+    "find-file": async ({ query }) => {
+      const found = ports.fileSearch ? await ports.fileSearch.search(query, { limit: 5 }) : [];
+      if (found.length === 0) return { text: `Não achei “${query}” nos seus arquivos.`, choices: [web(query)] };
+      return {
+        text: found.length === 1 ? "Achei este arquivo:" : `Achei ${found.length} arquivos:`,
+        choices: found.map((item) => ({
+          label: item.name,
+          run: () => { actions.openFolder(item.path.split("/").slice(0, -1).join("/")); return { text: `Abrindo a pasta de ${item.name}.` }; },
+        })),
+      };
+    },
+    status: async () => {
+      const [metrics, health, network] = await Promise.all([
+        ports.metrics?.read().catch(() => null), ports.readHealth?.().catch(() => null), connection().catch(() => null)]);
+      const parts = [];
+      let advice = "Está tudo normal.";
+      if (health?.temperatureC != null) {
+        parts.push(`temperatura ${health.temperatureC} °C`);
+        if (health.slowedForHeat) advice = "Está quente, então reduzi a velocidade para ele não desligar. Deixe as saídas de ar livres.";
+        else if (health.busy) advice = "O processador está bem ocupado agora; fechar abas de vídeo ajuda.";
+      }
+      if (metrics) {
+        parts.push(`memória livre ${gigabytes(metrics.memoryAvailableBytes)} de ${gigabytes(metrics.memoryTotalBytes)} GB`);
+        parts.push(`espaço livre ${gigabytes(metrics.userStorageFreeBytes)} GB`);
+        if (metrics.memoryAvailableBytes < metrics.memoryTotalBytes * 0.12) advice = "A memória está quase cheia. Feche algumas abas ou aplicativos.";
+        if (metrics.userStorageFreeBytes < 300 * 1024 ** 2) advice = "O espaço do pendrive está acabando.";
+      }
+      parts.push(network ?? "sem conexão com a rede");
+      return { text: `${advice} ${parts.join(" · ")[0].toUpperCase()}${parts.join(" · ").slice(1)}.` };
+    },
+    "not-yet-safe": async () => ({ text: "Por segurança, ainda não desligo, reinicio nem apago nada por aqui. Use o menu Desligar ou o app Arquivos." }),
+    unknown: async ({ query }) => ({
+      text: "Ainda não sei fazer isso. Posso pesquisar para você:", choices: [web(query)],
+    }),
+  };
+
+  return async function ask(text) {
+    const request = understand(text);
+    try {
+      return await handlers[request.kind](request);
+    } catch (error) {
+      const known = error instanceof Error && error.message.startsWith("Não encontrei");
+      return { text: known ? error.message : "Não consegui fazer isso agora. Tente de novo em instantes.", error };
+    }
+  };
+}
