@@ -20,7 +20,9 @@ test("each owner makes native controls inherit font, ink, and letter-spacing", (
 
 test("a bare button has no UA face or border in any owner", () => {
   assert.match(tokens, /^button \{ background: transparent; border: 0; \}$/m);
-  assert.match(meridian, /\[data-meridian\] button \{ background: transparent; border: 0; \}/);
+  assert.match(meridian, /^:where\(\[data-meridian\] button\) \{ background: transparent; border: 0; \}$/m);
+  // Never with specificity: it used to erase every screen's own button look.
+  assert.doesNotMatch(meridian, /^\[data-meridian\] button \{/m);
   assert.match(store, /button\{\s*background:transparent\s*\}/);
   assert.match(store, /button\{\s*border:0\s*\}/);
 });

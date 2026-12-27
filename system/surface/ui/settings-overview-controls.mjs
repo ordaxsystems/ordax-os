@@ -1630,12 +1630,6 @@ export function mountSettingsOverviewControls(
     const view = node(documentObject, "div", "ordax-settings-view");
     renderHeader(view);
     renderSectionNavigation(view);
-    if (activeSection === "appearance") {
-      const examples = node(documentObject, "div", "wm-shared-native-settings");
-      settingsExamples ??= mountSettingsJourneys(root, {getLocale:localization.getLocale});
-      examples.innerHTML = settingsExamples.overview();
-      view.append(examples);
-    }
     if (["appearance", "display", "accessibility", "regional"].includes(activeSection)) {
       renderPreferences(view, activeSection);
       if (activeSection === "display") renderDisplayCapability(view);

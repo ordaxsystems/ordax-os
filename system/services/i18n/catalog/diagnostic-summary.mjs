@@ -21,7 +21,7 @@ const SOURCE = Object.freeze({
   "diagnostic.summary.update.unavailable": "Atualização: indisponível nesta revisão.",
   "diagnostic.summary.update.line": "Atualização: entrega {delivery} · estado {status} · fase {phase} · aplicação {applyMode}",
   "diagnostic.summary.update.sha": "SHA observado: {value}",
-  "diagnostic.summary.update.runtimeSurfaceSha": "Surface em execução: {value}",
+  "diagnostic.summary.update.runtimeSurfaceSha": "Interface em execução: {value}",
   "diagnostic.summary.update.targetSha": "SHA alvo: {value}",
   "diagnostic.summary.update.checkedAt": "Observação do atualizador: {value}",
   "diagnostic.summary.update.lastError": "Último diagnóstico do atualizador: {value}",

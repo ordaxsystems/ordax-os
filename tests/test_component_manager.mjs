@@ -270,3 +270,14 @@ test("native component state adapter round-trips through its narrow endpoint", a
   assert.equal(calls[1].options.method, "POST");
   assert.deepEqual(JSON.parse(payload), state);
 });
+
+test("an unchanged health report is not written to the stick again", () => {
+  const store = memoryStore();
+  const manager = createComponentManager({ manifests: [baseManifest(), bundledApp()], store, now: () => 1 });
+  manager.setCurrentHealth("bundled-app", "failed");
+  const { revision } = store.read();
+  manager.setCurrentHealth("bundled-app", "failed");
+  assert.equal(store.read().revision, revision);
+  manager.setCurrentHealth("bundled-app", "healthy");
+  assert.equal(store.read().revision, revision + 1);
+});

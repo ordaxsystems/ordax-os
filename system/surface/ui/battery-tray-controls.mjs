@@ -102,7 +102,8 @@ export function mountBatteryTrayControls(
   const render = (snapshot, { stale = false } = {}) => {
     const value = validatePowerStatusSnapshot(snapshot);
     lastObservation = stale ? "stale" : "current";
-    item.hidden = false;
+    // No battery is not a reading: an empty "--" only looked broken.
+    item.hidden = value.battery === null;
     item.dataset.batteryObservation = lastObservation;
     item.dataset.externalPower =
       value.externalPower === null ? "unknown" : String(value.externalPower);

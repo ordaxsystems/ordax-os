@@ -378,6 +378,7 @@ export function attachOnScreenKeyboard(documentObject, options = {}) {
     if (typeof options?.translate === "function") {
       existing.setTranslate(options.translate);
     }
+    if (options?.touchOnly !== undefined) existing.touchOnly = options.touchOnly === true;
     return false;
   }
   const listenerController = new AbortController();
@@ -395,6 +396,7 @@ export function attachOnScreenKeyboard(documentObject, options = {}) {
   const record = {
     controller: listenerController,
     nodes: [],
+    touchOnly: options?.touchOnly === true,
     setTranslate(next) {
       translate = resolveTranslate(next);
       if (panel) render();
@@ -611,8 +613,26 @@ export function attachOnScreenKeyboard(documentObject, options = {}) {
     return button;
   };
 
+  // touchOnly (the running system): on screen for fingers; with a mouse or
+  // real typing it covered the very list being searched. Double-clicking a
+  // field still opens it, for a notebook whose keyboard is broken.
+  let physicalInput = false;
+  documentObject.addEventListener("pointerdown", (event) => {
+    physicalInput = record.touchOnly && event.pointerType === "mouse";
+  }, { capture: true, signal });
+  documentObject.addEventListener("keydown", (event) => {
+    if (!record.touchOnly || physicalInput || insidePanel(event.target)) return;
+    physicalInput = true;
+    close();
+  }, { capture: true, signal });
+  documentObject.addEventListener("dblclick", (event) => {
+    if (!physicalInput || !isOskField(event.target)) return;
+    physicalInput = false;
+    field = event.target;
+    render();
+  }, { capture: true, signal });
   documentObject.addEventListener("focusin", (event) => {
-    if (isOskField(event.target)) {
+    if (isOskField(event.target) && !physicalInput) {
       field = event.target;
       render();
     }

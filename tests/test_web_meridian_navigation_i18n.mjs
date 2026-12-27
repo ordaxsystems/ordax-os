@@ -44,7 +44,7 @@ test('web navigation presents localized labels without renaming window identity'
 
 test('web navigation has no hardcoded Portuguese presentation strings left', () => {
   for (const literal of [
-    '>Ecossistema<', '>Mais destinos<', 'SEU SPACE', 'Escolher contexto',
+    '>Ecossistema<', '>Mais destinos<', 'SEU ESPAÇO', 'Escolher espaço',
     'Sessão do navegador', 'Contexto sob seu controle',
     '<DialogTitle>Aplicativos', 'Nenhum destino encontrado',
     'aria-label="Navegação', 'aria-label="Buscar', 'title="Buscar · Ctrl K"',

@@ -243,6 +243,9 @@ export function createComponentManager({
       if (!HEALTH_STATES.has(health)) {
         throw new TypeError("Component health must be unknown, healthy or failed");
       }
+      // Health is reported on every probe. Saving an unchanged value rewrote the
+      // state on the USB stick once a minute for as long as local AI was absent.
+      if (state.components[componentId].currentHealth === health) return snapshot();
       return updateEntry(componentId, { currentHealth: health });
     },
     destroy() {

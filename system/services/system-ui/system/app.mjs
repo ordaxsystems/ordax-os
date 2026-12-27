@@ -4,7 +4,7 @@ import { systemComponent } from "../../components/manifests/apps.mjs";
 export const systemApp = defineFirstPartyApp({
   id: "system",
   title: "Sistema",
-  description: "Entrega, atualizações, conectividade e recursos desta execução do OrdaX.",
+  description: "Entrega de atualizações, conectividade, armazenamento e diagnóstico.",
   monogram: "SI",
   singleton: true,
   component: systemComponent,

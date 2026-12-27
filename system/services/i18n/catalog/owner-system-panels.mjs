@@ -124,7 +124,7 @@ export const OWNER_SYSTEM_PANELS_SOURCE_MESSAGES = Object.freeze({
   "osk.layerOn": "{label} ativado",
   "osk.layerOff": "{label} desativado",
   "osk.maxLength": "Limite de {max} caracteres atingido",
-  "ownerSystem.title": "Sistema do dono",
+  "ownerSystem.title": "Ferramentas avançadas",
   "ownerSystem.unavailable": "Indisponível neste host.",
   "ownerSystem.refresh": "Atualizar",
   "ownerSystem.failed": "Falhou: {reason}",

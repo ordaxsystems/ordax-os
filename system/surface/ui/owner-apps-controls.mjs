@@ -245,7 +245,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   async function refreshMail() {
     const result = await call("mail.list", { folder: mailFolder, query: mailSearch.input.value });
     if (!result) return;
-    mailListBox.children.length = 0;
+    mailListBox.replaceChildren();
     listInto(mailListBox, result.messages ?? [], (li, m) => {
       const subject = m.subject || translate("ownerApps.mail.noSubject");
       const open = button(doc, translate("ownerApps.mail.open", { subject }), "mailOpen", m.id);
@@ -325,7 +325,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   async function refreshChat() {
     const result = await call("chat.list");
     if (!result) return;
-    chatListBox.children.length = 0;
+    chatListBox.replaceChildren();
     listInto(chatListBox, result.conversations ?? [], (li, c) => {
       const open = button(doc, translate("ownerApps.chat.openLabel",
         { title: c.title, count: c.messageCount }), "chatOpen", c.id);
@@ -531,7 +531,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
       else old.src = "";
       if (typeof old.load === "function") old.load();
     }
-    mediaPlayerBox.children.length = 0;
+    mediaPlayerBox.replaceChildren();
   }
 
   function syncFullscreenButton() {
@@ -762,7 +762,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     if (mediaQueueIndex > 0) playQueueItem(mediaQueueIndex - 1);
   });
   function renderMediaFavorites() {
-    mediaFavoritesBox.children.length = 0;
+    mediaFavoritesBox.replaceChildren();
     const byId = new Map(mediaItems.map((item) => [item.id, item]));
     const favoriteItems = mediaFavorites.map((id) => byId.get(id)).filter(Boolean);
     if (!favoriteItems.length) return;
@@ -774,7 +774,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     }
   }
   function renderMediaRecents() {
-    mediaRecentsBox.children.length = 0;
+    mediaRecentsBox.replaceChildren();
     const byId = new Map(mediaItems.map((item) => [item.id, item]));
     const recentItems = mediaRecents.map((id) => byId.get(id)).filter(Boolean);
     if (!recentItems.length) return;
@@ -818,7 +818,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     const query = mediaSearch.input.value ?? "";
     const visible = sortedMediaItems(
       mediaItems.filter((item) => matchesSearchQuery(mediaSearchText(item), query)));
-    mediaListBox.children.length = 0;
+    mediaListBox.replaceChildren();
     for (const [key, b] of Object.entries(mediaSortButtons)) {
       b.setAttribute("aria-pressed", mediaSort?.key === key ? "true" : "false");
     }
@@ -855,7 +855,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     renderMedia();
     renderMediaFavorites();
     renderMediaRecents();
-    playlistBox.children.length = 0;
+    playlistBox.replaceChildren();
     listInto(playlistBox, result.playlists ?? [], (li, playlist) => {
       const label = translate("ownerApps.media.playlistLabel",
         { name: playlist.name, count: (playlist.itemIds ?? []).length });
@@ -925,7 +925,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   photos.append(photosSearch.wrap, photosSearchButton, photosRefresh, photosBox, editorBox, rotate, flip, gray, saveEdited);
   let editor = { path: null, name: null, rotation: 0, flipped: false, grayscale: false };
   function drawEditor() {
-    editorBox.children.length = 0;
+    editorBox.replaceChildren();
     if (!editor.path) return;
     const img = make(doc, "img", "ordax-apps-photo-preview");
     img.src = fileUrl(editor.path);
@@ -985,7 +985,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
       const query = photosSearch.input.value;
       const result = await call("photos.list", { query });
       if (!result || photosRefreshQueued) return;
-      photosBox.children.length = 0;
+      photosBox.replaceChildren();
       listInto(photosBox, result.items ?? [], (li, item) => {
         const openPhoto = () => {
           editor = { path: item.path, name: item.name, rotation: 0, flipped: false, grayscale: false };
@@ -1073,7 +1073,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   async function refreshDocs() {
     const result = await call("docs.list", { query: docsSearch.input.value });
     if (!result) return;
-    docsListBox.children.length = 0;
+    docsListBox.replaceChildren();
     if (docsSearch.input.value.trim()) {
       setStatus(translate("ownerApps.docs.searchCount",
         { count: (result.documents ?? []).length, total: result.total ?? (result.documents ?? []).length }));

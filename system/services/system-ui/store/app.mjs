@@ -4,7 +4,7 @@ import { storeComponent } from "../../components/manifests/apps.mjs";
 export const storeApp = defineFirstPartyApp({
   id: "store",
   title: "Loja",
-  description: "Descubra aplicativos verificados e solicite instalação pelo lifecycle da plataforma.",
+  description: "Encontre e instale aplicativos.",
   monogram: "LJ",
   singleton: true,
   component: storeComponent,

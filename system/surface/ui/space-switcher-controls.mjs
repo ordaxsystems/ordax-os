@@ -171,8 +171,8 @@ export function mountSpaceSwitcherControls(
     };
 
     const english = lifecycle.localization.getLocale().toLowerCase().startsWith("en");
-    const nextTitle = active ? active.name : english ? "Choose context" : "Escolher contexto";
-    const nextKicker = english ? "YOUR SPACE" : "SEU SPACE";
+    const nextTitle = active ? active.name : english ? "Choose space" : "Escolher espaço";
+    const nextKicker = english ? "YOUR SPACE" : "SEU ESPAÇO";
     if (title.textContent !== nextTitle) title.textContent = nextTitle;
     if (title.title !== nextTitle) title.title = nextTitle;
     if (kicker.textContent !== nextKicker) kicker.textContent = nextKicker;
