@@ -6,7 +6,9 @@ configuration, so a notebook touchpad could move the pointer but
 never click by tapping. Configure libinput touchpads at hotplug:
 tap-to-click (LRM map), clickfinger and natural scroll, with
 ORDAX_TOUCHPAD_TAP=0 / ORDAX_TOUCHPAD_NATURAL_SCROLL=0 opt-outs.
-Mice keep libinput defaults.
+Mice keep libinput defaults. Non-libinput pointers (wlr-virtual-pointer,
+used by wlrctl) are skipped: asking wlroots for their libinput handle
+aborts the compositor.
 
 --- a/meson.build
 +++ b/meson.build
@@ -39,7 +41,7 @@ Mice keep libinput defaults.
  #include <wlr/backend/multi.h>
  #include <wlr/backend/session.h>
  #include <wlr/types/wlr_cursor.h>
-@@ -203,6 +205,43 @@
+@@ -203,6 +205,48 @@
  	update_capabilities(seat);
  }
  
@@ -59,6 +61,11 @@ Mice keep libinput defaults.
 +static void
 +configure_libinput_pointer(struct wlr_input_device *device)
 +{
++	/* Virtual pointers (wlrctl) are not libinput devices and
++	 * wlr_libinput_get_device_handle() asserts on them. */
++	if (!wlr_input_device_is_libinput(device)) {
++		return;
++	}
 +	struct libinput_device *handle = wlr_libinput_get_device_handle(device);
 +	if (!handle || libinput_device_config_tap_get_finger_count(handle) == 0) {
 +		return;
@@ -83,7 +90,7 @@ Mice keep libinput defaults.
  static void
  handle_new_pointer(struct cg_seat *seat, struct wlr_pointer *wlr_pointer)
  {
-@@ -214,6 +253,7 @@
+@@ -214,6 +258,7 @@
  
  	pointer->seat = seat;
  	pointer->pointer = wlr_pointer;

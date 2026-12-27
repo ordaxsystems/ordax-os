@@ -94,13 +94,15 @@ class ThirdPartyInventoryTests(unittest.TestCase):
         self.assertIn("BR2_PACKAGE_WEBKITGTK=y", profile)
         self.assertIn("BR2_PACKAGE_CAGE=y", profile)
         self.assertIn("BR2_PACKAGE_PIPEWIRE=y", profile)
-        # Lean profile (2026-12-14): no GStreamer/libav in the runtime.
-        self.assertNotIn("BR2_PACKAGE_GST1_LIBAV=y", profile)
+        # Browser video (2026-12-27) ships GStreamer and LGPL FFmpeg.
+        self.assertIn("BR2_PACKAGE_WEBKITGTK_MULTIMEDIA=y", profile)
+        self.assertNotIn("BR2_PACKAGE_FFMPEG_GPL=y", profile)
+        self.assertNotIn("BR2_PACKAGE_FFMPEG_NONFREE=y", profile)
         self.assertTrue({
             "usr/bin/cage", "usr/bin/pipewire",
         }.issubset(source["required_runtime_paths"]))
-        self.assertNotIn("usr/lib/gstreamer-1.0/libgstlibav.so",
-                         source["required_runtime_paths"])
+        self.assertIn("usr/lib/gstreamer-1.0/libgstlibav.so",
+                      source["required_runtime_paths"])
         text = SURFACE.read_text(encoding="utf-8")
         self.assertNotIn("runtime_packages() {", text)
         self.assertNotIn("packages=$(runtime_packages)", text)

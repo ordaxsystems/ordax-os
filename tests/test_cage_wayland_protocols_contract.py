@@ -41,6 +41,11 @@ class CageWaylandProtocolsContract(unittest.TestCase):
                        "ORDAX_TOUCHPAD_TAP",
                        "dependency('libinput')"):
             self.assertIn(needle, patch)
+        # wlrctl creates a virtual pointer; asking wlroots for its libinput
+        # handle asserts and kills the desktop, so the guard comes first.
+        self.assertLess(
+            patch.index("if (!wlr_input_device_is_libinput(device))"),
+            patch.index("= wlr_libinput_get_device_handle(device)"))
 
     def test_launcher_starts_cage_without_protocol_flags(self):
         launcher = (ROOT / "system/surface/bin/ordax-surface").read_text()
