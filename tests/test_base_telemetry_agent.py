@@ -1,5 +1,7 @@
 from pathlib import Path
+import os
 import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,7 +14,9 @@ class BaseTelemetryAgentContractTests(unittest.TestCase):
     def test_agent_is_shell_valid_and_observation_only(self):
         subprocess.run(["sh", "-n", str(AGENT)], check=True)
         text = AGENT.read_text(encoding="utf-8")
-        self.assertIn("/bin/busybox wget", text)
+        # The host BusyBox wget has no TLS: every https post failed.
+        self.assertNotIn("busybox wget", text)
+        self.assertIn("/usr/bin/curl", text)
         self.assertIn("device_id=$device_root:base", text)
         self.assertIn('source_sha=$candidate', text)
         self.assertIn('UPDATE_STATE=/run/ordax-update/state.json', text)
@@ -81,12 +85,72 @@ class BaseTelemetryAgentContractTests(unittest.TestCase):
             "reset --hard",
             "checkout ",
             "rm -f \"$REJECTED_FILE\"",
-            "curl ",
             "ssh ",
             "eval ",
             "sh -c",
         ):
             self.assertNotIn(forbidden, text)
+
+    def run_post(self, curl_exit=0, with_curl=True):
+        """Execute the shipped transport functions with a fake chroot."""
+        text = AGENT.read_text(encoding="utf-8")
+        functions = "tls_client_available() {" + text.split(
+            "tls_client_available() {", 1
+        )[1].split("existing_pid=", 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = root / "rootfs"
+            (runtime / "usr/bin").mkdir(parents=True)
+            if with_curl:
+                (runtime / "usr/bin/curl").write_text("#!/bin/sh\n")
+                (runtime / "usr/bin/curl").chmod(0o755)
+            chroot = root / "busybox"
+            chroot.write_text(
+                "#!/bin/sh\n"
+                f"printf '%s\\n' \"$@\" >'{root}/argv'\n"
+                f"cat >'{root}/stdin'\n"
+                f"exit {curl_exit}\n"
+            )
+            chroot.chmod(0o755)
+            env = dict(
+                os.environ,
+                SURFACE_RUNTIME_ROOT=str(runtime),
+                CHROOT_BIN=str(chroot),
+                payload='{"deviceId":"ordax-x:base"}',
+                publishable_key="sb_publishable_test",
+                endpoint="https://relay.example/ingest",
+                timeout="4",
+            )
+            result = subprocess.run(
+                ["sh", "-euc", functions + "\ntls_client_available && post_payload"],
+                env=env, capture_output=True, text=True,
+            )
+            argv = stdin = None
+            if (root / "argv").exists():
+                argv = (root / "argv").read_text().splitlines()
+                stdin = (root / "stdin").read_text()
+            return result.returncode, argv, stdin, str(runtime)
+
+    def test_heartbeat_is_posted_over_validated_tls_from_the_runtime(self):
+        code, argv, stdin, runtime = self.run_post()
+        self.assertEqual(code, 0)
+        self.assertEqual(argv[:3], ["chroot", runtime, "/usr/bin/curl"])
+        self.assertEqual(argv[argv.index("--proto") + 1], "=https")
+        self.assertIn("--fail", argv)
+        self.assertEqual(argv[argv.index("--max-time") + 1], "4")
+        self.assertEqual(argv[-1], "https://relay.example/ingest")
+        for insecure in ("-k", "--insecure", "--location", "-L"):
+            self.assertNotIn(insecure, argv)
+        # Device state travels on stdin, never in the process list.
+        self.assertEqual(stdin, '{"deviceId":"ordax-x:base"}')
+        self.assertNotIn("ordax-x", "\n".join(argv))
+
+    def test_failed_or_missing_tls_client_is_never_reported_as_sent(self):
+        self.assertNotEqual(self.run_post(curl_exit=60)[0], 0)
+        code, argv, _, _ = self.run_post(with_curl=False)
+        self.assertNotEqual(code, 0)
+        self.assertIsNone(argv)
+        self.assertIn('write_result "no-tls-client"', AGENT.read_text(encoding="utf-8"))
 
     def test_agent_pid_guard_uses_real_shell_pid(self):
         text = AGENT.read_text(encoding="utf-8")

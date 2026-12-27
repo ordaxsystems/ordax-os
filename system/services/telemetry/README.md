@@ -17,11 +17,16 @@ Telemetry failure is fail-soft: it cannot prevent Surface boot, local HTTP, upda
 rollback, Files, Account, power actions or the independent Git rescue channel.
 
 A second host-base telemetry agent is installed under `/state/ordax/telemetry/`.
-It starts before the graphical runtime and reports a separate `:base` device row
+It starts before the graphical runtime and, once that runtime is mounted, reports a separate `:base` device row
 using the same anonymous persistent device identity. That row exists specifically so
 checkout/update state remains observable even when Cage, Barkery or the Native HTTP
-host never reaches readiness. The base agent is observation-only and has no process,
+host never reaches readiness (the runtime itself must still mount). The base agent is observation-only and has no process,
 Git-reset, power or rescue-control operations.
+
+The static host base has no TLS client, so the base agent posts with the `curl` of the
+verified graphical runtime (chroot), with certificate validation on and HTTPS only.
+Until that runtime is mounted, `last-result` is `no-tls-client` and the agent looks
+again within 30 seconds; a failed post is `offline` and an accepted one is `ok`.
 
 The updater also emits a bounded transaction context: target SHA, phase,
 attempt id and last diagnostic. The relay stores the latest state in

@@ -25,6 +25,10 @@ BASE_OWNER_STATUS_FILE=$STATE_DIR/base-update/owner-status.json
 GIT_BIN=${ORDAX_GIT_BIN:-/usr/bin/git}
 DISTRIBUTION_PROFILE=${ORDAX_DISTRIBUTION_PROFILE:-owner-development}
 SOURCE_SHA_HINT=${ORDAX_SOURCE_SHA:-}
+# The static host base has no TLS client (its BusyBox wget rejects https).
+# The verified graphical runtime carries curl and its own CA bundle.
+SURFACE_RUNTIME_ROOT=${ORDAX_SURFACE_RUNTIME_ROOT:-/run/ordax/runtime/native-surface/rootfs}
+CHROOT_BIN=${ORDAX_CHROOT_BIN:-/bin/busybox}
 
 mkdir -p "$TELEMETRY_DIR" "$STATE_DIR/native-state"
 chmod 700 "$TELEMETRY_DIR" "$STATE_DIR/native-state"
@@ -161,6 +165,22 @@ write_result() {
     temporary=$LAST_RESULT_FILE.tmp
     printf '%s\n' "$value" >"$temporary"
     /bin/busybox mv -f "$temporary" "$LAST_RESULT_FILE"
+}
+
+tls_client_available() {
+    [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/curl" ]
+}
+
+# HTTPS only, certificate always validated, no redirects. The body goes
+# through stdin so device state never shows up in the process list.
+post_payload() {
+    printf '%s' "$payload" | "$CHROOT_BIN" chroot "$SURFACE_RUNTIME_ROOT" \
+        /usr/bin/curl --disable --silent --fail --proto '=https' \
+        --max-time "$timeout" --output /dev/null \
+        --header "Content-Type: application/json" \
+        --header "Accept: application/json" \
+        --header "apikey: $publishable_key" \
+        --data-binary @- "$endpoint" >/dev/null 2>&1
 }
 
 existing_pid=$(read_first_line "$PID_FILE")
@@ -385,11 +405,12 @@ while :; do
             [ -n "$generation" ] && rescue_generation_json=$generation
             payload=$(printf '{"deviceId":"%s","sourceSha":"%s","runtimeSurfaceSha":"%s","deliveryNumber":%s,"bootRefreshRequired":%s,"targetSha":"%s","remoteSha":"","updateStatus":"%s","phase":"%s","applyMode":"%s","supervisorCheckedAt":"%s","supervisorStateEpoch":%s,"surfaceSourceSha":"%s","surfaceHeartbeatEpoch":%s,"attemptId":"%s","rejectedSha":"%s","healthySha":"%s","lastAppliedSha":"%s","lastAppliedAt":"%s","stagedReleaseSha":"%s","lastApplyDurationSeconds":%s,"lastStageDurationSeconds":%s,"rescueGeneration":%s,"rescueAction":"%s","surfaceState":"%s","bootId":"%s","lastError":"%s","baseOwnerStatus":"%s","baseOwnerPhase":"%s","baseOwnerBlocker":"%s","releaseAgentRefreshState":"%s","releaseAgentSha256":"%s","canonicalTrustPinned":%s,"physicalTrustEnrolled":%s,"trustEnrollmentState":"%s","signedReleaseMaterialized":%s,"materializedReleaseSha":"%s","releaseMaterializationState":"%s","kernelStaged":%s,"candidateArmed":%s,"rebootRequested":%s,"promotionAttempted":%s,"lastPowerAction":"%s","lastPowerRequestBootId":"%s","lastPowerRequestEpoch":%s,"lastPowerRequestStatus":"%s","lastPowerRequestCrossedBoot":%s,"powerSupplyClassAvailable":%s,"batteryDetected":%s,"kernelSysrqRestartAvailable":%s,"clientDiagnosticSha":"%s","clientDiagnosticStage":"%s","clientDiagnosticName":"%s","clientDiagnosticSource":"%s","clientDiagnosticEpoch":%s,"relayVersion":4}' "$device_id" "$source_sha" "$runtime_surface_sha" "$delivery_number" "$boot_refresh_required" "$target_sha" "$update_status" "$phase" "$apply_mode" "$supervisor_checked_at" "$supervisor_state_epoch" "$surface_source_sha" "$surface_heartbeat_epoch" "$attempt_id" "$rejected_sha" "$healthy_sha" "$last_applied_sha" "$last_applied_at" "$staged_release_sha" "$last_apply_duration" "$last_stage_duration" "$rescue_generation_json" "$action" "$surface_state" "$boot_id" "$last_error" "$base_owner_status" "$base_owner_phase" "$base_owner_blocker" "$release_agent_refresh_state" "$release_agent_sha256" "$canonical_trust_pinned" "$physical_trust_enrolled" "$trust_enrollment_state" "$signed_release_materialized" "$materialized_release_sha" "$release_materialization_state" "$kernel_staged" "$candidate_armed" "$reboot_requested" "$promotion_attempted" "$last_power_action" "$last_power_request_boot_id" "$last_power_request_epoch" "$last_power_request_status" "$last_power_request_crossed_boot" "$power_supply_class_available" "$battery_detected" "$kernel_sysrq_restart_available" "$client_diagnostic_sha" "$client_diagnostic_stage" "$client_diagnostic_name" "$client_diagnostic_source" "$client_diagnostic_epoch")
 
-            if /bin/busybox wget -q -T "$timeout" -O /dev/null \
-                --header="Content-Type: application/json" \
-                --header="Accept: application/json" \
-                --header="apikey: $publishable_key" \
-                --post-data="$payload" "$endpoint" >/dev/null 2>&1; then
+            if ! tls_client_available; then
+                # Before the graphical runtime mounts (or without it) nothing
+                # can be sent; look again soon instead of a full interval.
+                write_result "no-tls-client"
+                [ "$interval" -le 30 ] || interval=30
+            elif post_payload; then
                 write_result "ok"
             else
                 write_result "offline"
