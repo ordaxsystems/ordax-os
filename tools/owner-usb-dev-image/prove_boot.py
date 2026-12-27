@@ -194,7 +194,8 @@ BOOT_TIMING_STAGES = (
     "dev_init_start", "rootfs_selected", "swap_provisioned",
     "checkout_verified",
     "network_hardware_init", "optional_hardware_init", "surface_handoff",
-    "surface_start", "surface_native_ready", "surface_browser_launched",
+    "surface_start", "slot_stage_start", "slot_stage_end", "surface_dispatch",
+    "surface_native_ready", "surface_browser_launched",
     "surface_page_load_finished", "desktop_ready",
 )
 # Token line (not a stage): the Surface runtime verify cache verdict,

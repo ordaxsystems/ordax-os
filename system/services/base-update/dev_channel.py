@@ -41,6 +41,7 @@ MAX_KERNEL_BYTES = 64 * 1024 * 1024
 MAX_INITRAMFS_BYTES = 128 * 1024 * 1024
 MAX_ROOTFS_BYTES = 384 * 1024 * 1024
 MAX_SURFACE_RUNTIME_BYTES = 2 * 1024 * 1024 * 1024
+MIN_FREE_RESERVE_BYTES = 128 * 1024 * 1024
 MAX_ROOTFS_EXPANDED_BYTES = 320 * 1024 * 1024
 MAX_ROOTFS_MEMBERS = 200_000
 ROOTFS_MARKER = ".ordax-rootfs-commit"
@@ -1521,6 +1522,23 @@ def install_surface_runtime(
         "pin_path": str(pin),
     }
 
+def _require_free_space(root: Path, manifest: dict, keys: list[str]) -> None:
+    """Refuse a download that would fill the stick the system runs from.
+
+    Counts the transfer plus the unpacked rootfs and keeps a reserve: on a full
+    ext4 the running Surface can no longer save state either.
+    """
+    needed = MIN_FREE_RESERVE_BYTES
+    for key in keys:
+        needed += (rootfs_transport_binding(manifest) if key == "rootfs" else manifest[key])["size"]
+    if rootfs_is_compressed(manifest):
+        needed += manifest["rootfs"]["size"]
+    available = shutil.disk_usage(root).free
+    if available < needed:
+        raise DevBaseChannelError(
+            f"not enough free space for the development Base: {available} of {needed} bytes")
+
+
 def acquire(
     source_commit: str,
     destination_root: Path,
@@ -1563,6 +1581,7 @@ def acquire(
         ]
         if manifest.get("$schema") == SCHEMA:
             acquire_checks.append(("surface_runtime", MAX_SURFACE_RUNTIME_BYTES))
+        _require_free_space(destination_root, manifest, [key for key, _max in acquire_checks])
         for key, max_bytes in acquire_checks:
             binding = (
                 rootfs_transport_binding(manifest)

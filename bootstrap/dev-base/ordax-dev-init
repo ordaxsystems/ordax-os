@@ -251,13 +251,10 @@ initialize_network_hardware() {
         printf 'OrdaX: Wi-Fi hardware init failed; local Surface can still start.\n' >&2
     fi
     boot_timing_mark network_hardware_init
-    # The saved network no longer waits for the Surface: with the
-    # hardware ready (~33s), start the normal network run in the
-    # background now instead of at first use after the desktop
-    # (today the first authentication leaves at ~129s). The later
-    # first-use run tolerates the already-connected state (the WPA
-    # owner check in ordax-network preserves a live connection).
-    ( "$BIN_DIR/ordax-network" >/dev/null 2>&1 ) &
+    # The saved network no longer waits for the Surface (first join was at
+    # ~129s). --saved-only: with nobody watching, the normal run would join
+    # the strongest network in range after a failed login.
+    ( "$BIN_DIR/ordax-network" --saved-only </dev/null >/dev/null 2>&1 || true ) &
 }
 
 # Optional hardware modules (audio/bluetooth/webcam/GPU/gamepad) are

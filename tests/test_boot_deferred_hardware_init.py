@@ -92,6 +92,7 @@ class DeferredHardwareInitTest(unittest.TestCase):
         network_stub = self.bin_dir / "ordax-network"
         network_stub.write_text(
             "#!/bin/sh\n"
+            'if [ "${1:-}" = --saved-only ]; then printf \'saved-network\\n\' >>"$SEQ"; exit 1; fi\n'
             'printf \'network-start\\n\' >>"$SEQ"\n'
             'sleep "${NET_STUB_SLEEP:-0}"\n'
             'printf \'network-end\\n\' >>"$SEQ"\n'
@@ -252,6 +253,8 @@ class DeferredHardwareInitTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("await-rc=0", result.stdout)
         self.assertEqual(self.sequence().count("network-start"), 1)
+        # The unattended early join runs once and its failure is harmless.
+        self.assertTrue(wait_for(lambda: self.sequence().count("saved-network") == 1))
         self.assertEqual(self.verdict_text(), "ready")
 
     def test_stale_verdict_is_removed_synchronously_at_launch(self):

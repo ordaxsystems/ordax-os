@@ -102,11 +102,14 @@ class DevInitSplashContractTest(unittest.TestCase):
         body = body[:body.index("\n}\n")]
         self.assertIn("load_optional_module snd_hda_intel", body)
         self.assertIn("load_optional_module snd_usb_audio", body)
-        # The call site is the line directly above the launcher.
-        self.assertIn(
-            "initialize_audio_hardware\n"
-            "/usr/local/bin/ordax-boot-splash >/run/ordax-boot-splash.log",
-            DEV_INIT)
+        # Only the background mixer restore may sit between the two.
+        call = DEV_INIT.index("\ninitialize_audio_hardware\n") + 1
+        launch = DEV_INIT.index("/usr/local/bin/ordax-boot-splash >/run/ordax-boot-splash.log")
+        between = [line for line in DEV_INIT[call:launch].splitlines()[1:]
+                   if not line.startswith("#")]
+        self.assertEqual(len(between), 1)
+        self.assertIn("alsactl restore -f /state/ordax/asound.state", between[0])
+        self.assertTrue(between[0].endswith("&"))
         # The pair also stays in the full optional list below
         # (test_games_contract pins that list against the stable
         # init): the later coldplug re-asks modprobe, which is a

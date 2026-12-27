@@ -1032,6 +1032,9 @@ launch_optional_aura_worker() {
         wait "$AURA_WORKER_PID" 2>/dev/null || true
         AURA_WORKER_PID=
     fi
+    # The model needs about 1 GB of RAM beside the desktop. On a small computer
+    # the 568 MiB download would only wear the stick for an AI that cannot run.
+    /bin/busybox awk '/^MemTotal:/ { exit !($2 >= 6000000) }' "${ORDAX_MEMINFO:-/proc/meminfo}" || return 0
     # Fast preflight only. The worker rechecks the durable First Run receipt,
     # Base pending marker, physical trust and exact release-agent hash itself.
     [ -f "$AURA_FIRST_RUN_RECEIPT" ] && [ ! -L "$AURA_FIRST_RUN_RECEIPT" ] || return 0
