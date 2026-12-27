@@ -33,6 +33,8 @@ def extracted_function() -> str:
     section = source[start:end]
     if section.count("/bin/busybox") < 8:
         raise AssertionError("Unexpected Base agent source")
+    helper = source.index("publish_if_changed() {")
+    section = source[helper:source.index("\n}\n", helper) + 3] + section
     return section.replace("/bin/busybox", '"$TEST_SH" "$TEST_BUSYBOX_SH"')
 
 
@@ -73,6 +75,7 @@ class EfivarfsAgentIdempotenceTests(unittest.TestCase):
             f'RUNTIME_ROOT="{posix_path(self.fake_root)}"',
             f'EFIVARFS_PREFLIGHT_FILE="{posix_path(self.evidence)}"',
             f'EFIVARFS_PREFLIGHT_LOG="{posix_path(self.root / "probe.stderr")}"',
+            f'VOLATILE_DIR="{posix_path(self.root)}/volatile"',
             extracted_function(),
             "prepare_efivarfs_preflight_evidence",
             "",

@@ -15,6 +15,7 @@ PHYSICAL_MOUNT_CHROOT=/mnt/ordax-device
 OWNER_STATE_CHROOT=
 OWNER_BASE_ROOT_CHROOT=
 PHYSICAL_ROOT_SOURCE=
+VOLATILE_DIR=${ORDAX_BASE_VOLATILE_DIR:-/run/ordax-base-update}
 ESP_DISCOVERY_FILE=$HOST_STATE_ROOT/base-update/esp-discovery.json
 ESP_READONLY_PREFLIGHT_FILE=$HOST_STATE_ROOT/base-update/esp-readonly-preflight.json
 ESP_READONLY_PREFLIGHT_SHA_FILE=$HOST_STATE_ROOT/base-update/esp-readonly-preflight-sha
@@ -361,6 +362,27 @@ EOF
     return 0
 }
 
+# Evidence is recomputed every pass in RAM; the stick sees only real changes.
+publish_if_changed() {
+    fresh=$1
+    published=$2
+    if [ -f "$published" ] && [ ! -L "$published" ] &&
+       /bin/busybox cmp -s "$fresh" "$published"; then
+        /bin/busybox rm -f "$fresh" >/dev/null 2>&1 || true
+        return 0
+    fi
+    # Another filesystem: copy beside the target first, then rename.
+    beside=$(/bin/busybox mktemp "${published%/*}/.publish.XXXXXX") || return 1
+    if /bin/busybox cp "$fresh" "$beside" &&
+       /bin/busybox chmod 600 "$beside" &&
+       /bin/busybox mv -f "$beside" "$published"; then
+        /bin/busybox rm -f "$fresh" >/dev/null 2>&1 || true
+        return 0
+    fi
+    /bin/busybox rm -f "$fresh" "$beside" >/dev/null 2>&1 || true
+    return 1
+}
+
 discover_esp_read_only() {
     discovery=/srv/ordax-system/services/base-update/esp_discovery.py
     [ -n "$PHYSICAL_ROOT_SOURCE" ] || {
@@ -373,15 +395,12 @@ discover_esp_read_only() {
     }
 
     directory=${ESP_DISCOVERY_FILE%/*}
-    temporary=$(/bin/busybox mktemp "$directory/.esp-discovery.XXXXXX") || return 0
-    /bin/busybox mkdir -p "$directory" >/dev/null 2>&1 || return 0
+    /bin/busybox mkdir -p "$directory" "$VOLATILE_DIR" >/dev/null 2>&1 || return 0
+    temporary=$(/bin/busybox mktemp "$VOLATILE_DIR/.esp-discovery.XXXXXX") || return 0
 
     if /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 "$discovery" --root-source "$PHYSICAL_ROOT_SOURCE" >"$temporary" 2>/dev/null
     then
-        /bin/busybox chmod 600 "$temporary" >/dev/null 2>&1 || true
-        /bin/busybox mv -f "$temporary" "$ESP_DISCOVERY_FILE" >/dev/null 2>&1 || {
-            /bin/busybox rm -f "$temporary" >/dev/null 2>&1 || true
-        }
+        publish_if_changed "$temporary" "$ESP_DISCOVERY_FILE" || true
     else
         /bin/busybox rm -f "$temporary" "$ESP_DISCOVERY_FILE" >/dev/null 2>&1 || true
     fi
@@ -396,8 +415,8 @@ prepare_efivarfs_preflight_evidence() {
     }
 
     directory=${EFIVARFS_PREFLIGHT_FILE%/*}
-    /bin/busybox mkdir -p "$directory" >/dev/null 2>&1 || return 0
-    temporary=$(/bin/busybox mktemp "$directory/.efivarfs-preflight.XXXXXX") || return 0
+    /bin/busybox mkdir -p "$directory" "$VOLATILE_DIR" >/dev/null 2>&1 || return 0
+    temporary=$(/bin/busybox mktemp "$VOLATILE_DIR/.efivarfs-preflight.XXXXXX") || return 0
     /bin/busybox mkdir -p "${EFIVARFS_PREFLIGHT_LOG%/*}" >/dev/null 2>&1 || true
 
     if /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 "$helper" \
@@ -422,8 +441,7 @@ prepare_efivarfs_preflight_evidence() {
                 /bin/busybox rm -f "$temporary" >/dev/null 2>&1 || true
                 return 0
             fi
-            /bin/busybox chmod 600 "$temporary" >/dev/null 2>&1 || true
-            if /bin/busybox mv -f "$temporary" "$EFIVARFS_PREFLIGHT_FILE"; then
+            if publish_if_changed "$temporary" "$EFIVARFS_PREFLIGHT_FILE"; then
                 log "real efivarfs preflight evidence recorded without activation authorization"
                 return 0
             fi
@@ -1073,6 +1091,15 @@ trap stop_aura_worker EXIT
 trap 'stop_aura_worker; exit 143' TERM
 trap 'stop_aura_worker; exit 130' INT
 trap 'stop_aura_worker; exit 129' HUP
+
+# On two slow cores this owner competes with the first page load (24 s instead
+# of 8 s, LOG-A143). Nothing here is urgent: let the desktop appear first.
+SURFACE_HEARTBEAT_FILE=${ORDAX_SURFACE_HEARTBEAT_FILE:-/run/ordax-update/surface-heartbeat.json}
+desktop_wait=${ORDAX_BASE_DESKTOP_WAIT_SECONDS:-120}
+while [ "$desktop_wait" -gt 0 ] && [ ! -s "$SURFACE_HEARTBEAT_FILE" ]; do
+    /bin/busybox sleep 2 </dev/null >/dev/null 2>&1
+    desktop_wait=$((desktop_wait - 2))
+done
 
 while :; do
     if [ ! -x "$RUNTIME_ROOT/usr/bin/python3" ]; then

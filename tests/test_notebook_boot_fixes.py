@@ -80,6 +80,33 @@ class IdleWriteTests(unittest.TestCase):
             self.assertIn(b"blocked", target.read_bytes())
 
 
+class QuietTelemetryTests(unittest.TestCase):
+    def test_a_repeated_verdict_is_not_written_again(self):
+        agent = ROOT / "system/services/telemetry/base-agent.sh"
+        body = (shell_function(agent, "read_first_line") + shell_function(agent, "write_result")) \
+            .replace("/bin/busybox ", "")
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "last-result"
+            script = f'LAST_RESULT_FILE="{target}"\n{body}\n'
+            self.assertEqual(sh(script + "write_result ok").returncode, 0)
+            inode = target.stat().st_ino
+            self.assertEqual(sh(script + "write_result ok").returncode, 0)
+            self.assertEqual(target.stat().st_ino, inode)
+            sh(script + "write_result offline")
+            self.assertEqual(target.read_text(), "offline\n")
+
+
+class DesktopFirstTests(unittest.TestCase):
+    def test_base_update_waits_for_the_desktop_but_never_forever(self):
+        text = AGENT.read_text()
+        start = text.index("SURFACE_HEARTBEAT_FILE=")
+        block = text[start:text.index("\ndone\n", start) + 6].replace("/bin/busybox sleep 2", "sleep 0.1")
+        self.assertLess(start, text.index("while :; do", start))
+        result = sh('ORDAX_SURFACE_HEARTBEAT_FILE=/nao/existe ORDAX_BASE_DESKTOP_WAIT_SECONDS=6\n'
+                    + block + 'echo "fim $desktop_wait"')
+        self.assertEqual(result.stdout.strip(), "fim 0")
+
+
 class FreeSpaceTests(unittest.TestCase):
     def test_a_download_that_would_fill_the_stick_is_refused(self):
         spec = importlib.util.spec_from_file_location("dev_channel_space", CHANNEL)
