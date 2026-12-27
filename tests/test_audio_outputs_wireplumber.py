@@ -76,6 +76,16 @@ class WirePlumberProviderTests(unittest.TestCase):
         self.assertTrue(self.provider.set_input_muted(MIC, True)["inputs"][0]["muted"])
         self.assertEqual(self.provider.set_default_input(MIC)["defaultInputId"], MIC)
 
+    def test_pactl_reaches_the_audio_session_from_outside_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tool = Path(directory) / "pactl"
+            tool.write_text("#!/bin/sh\n")
+            tool.chmod(0o755)
+            provider = audio.PipeWirePulseOutputProvider(environ={"PATH": directory})
+            self.assertEqual(provider.environ["PULSE_SERVER"], "unix:/run/ordax-surface/audio/pulse/native")
+            provider = audio.PipeWirePulseOutputProvider(environ={"PATH": directory, "PULSE_SERVER": "unix:/x"})
+            self.assertEqual(provider.environ["PULSE_SERVER"], "unix:/x")
+
     def test_without_tools_it_says_so(self):
         provider = audio.PipeWirePulseOutputProvider(runner=self.graph, environ={"PATH": "/nao/existe"})
         self.assertEqual(provider.read()["reason"], "provider-missing")

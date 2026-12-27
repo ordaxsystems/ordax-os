@@ -9,24 +9,40 @@ import { createAppRuntimeCatalog } from "../../apps/runtime-catalog.mjs";
 
 const INDEX_URL = "/__ordax/native/dev-apps";
 const RETRY_MS = 20000;
+const WATCH_MS = 1000;
 const SLOT = "internet-browser";
 const EVENTS = ["click", "keyup", "ordax:quick-panel-open", "ordax:quick-panel-close"];
 
+// Menus and panels are at least 200 pixels wide, so this grid meets them all.
+function isUncovered(documentObject, { x, y, width, height }) {
+  const steps = (start, size) => {
+    const count = Math.max(2, Math.ceil(size / 150));
+    return Array.from({ length: count + 1 }, (_, index) => start + 6 + (index * (size - 12)) / count);
+  };
+  return steps(y, height).every((top) => steps(x, width).every((left) =>
+    documentObject.elementFromPoint(left, top)?.closest?.("[data-browser-viewport]")));
+}
+
+/** Reports true when the page's place, or what covers it, changed since last asked. */
+export function createViewportWatch(documentObject, findViewport) {
+  let last = "";
+  return () => {
+    const rect = findViewport()?.getBoundingClientRect();
+    if (!rect) return false;
+    const place = { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+    const now = [...Object.values(place).map(Math.round), isUncovered(documentObject, place)].join();
+    if (now === last) return false;
+    last = now;
+    return true;
+  };
+}
+
 /** The same browser session, but a page never paints over what covers it. */
 export function createCoveredBrowserSession(session, documentObject) {
-  // Menus and panels are at least 200 pixels wide, so this grid meets them all.
-  const seen = ({ x, y, width, height }) => {
-    const steps = (start, size) => {
-      const count = Math.max(2, Math.ceil(size / 150));
-      return Array.from({ length: count + 1 }, (_, index) => start + 6 + (index * (size - 12)) / count);
-    };
-    return steps(y, height).every((top) => steps(x, width).every((left) =>
-      documentObject.elementFromPoint(left, top)?.closest?.("[data-browser-viewport]")));
-  };
   return Object.freeze({
     ...session,
     setViewport(viewport) {
-      return session.setViewport(viewport.visible && !seen(viewport)
+      return session.setViewport(viewport.visible && !isUncovered(documentObject, viewport)
         ? { visible: false, x: 0, y: 0, width: 0, height: 0 } : viewport);
     },
   });
@@ -79,6 +95,11 @@ export function mountOwnerDevApps({ windowRef, root, surface, contextFor, onRead
   const poke = () => windowRef.requestAnimationFrame(() => {
     if (!destroyed) windowRef.dispatchEvent(new windowRef.Event("resize"));
   });
+
+  // The page is a native view: it stays where it was last told to be. Slow
+  // machines still move the layout long after the click that opened the app.
+  const viewportMoved = createViewportWatch(root.ownerDocument, () => root.querySelector("[data-browser-viewport]"));
+  let watch = null;
 
   // The app draws inside its own named slot, which the catalog names after it.
   const provideSlot = () => {
@@ -138,6 +159,9 @@ export function mountOwnerDevApps({ windowRef, root, surface, contextFor, onRead
     }
     if (!destroyed && apps.length > 0) {
       for (const name of EVENTS) root.addEventListener(name, poke, true);
+      watch = windowRef.setInterval(() => {
+        if (surface.getActiveAppId() === "internet" && viewportMoved()) poke();
+      }, WATCH_MS);
       onReady();
       onRender();
     }
@@ -166,6 +190,7 @@ export function mountOwnerDevApps({ windowRef, root, surface, contextFor, onRead
     destroy() {
       destroyed = true;
       if (timer !== null) windowRef.clearTimeout(timer);
+      if (watch !== null) windowRef.clearInterval(watch);
       for (const name of EVENTS) root.removeEventListener(name, poke, true);
       for (const runtime of mounted) runtime.destroy();
     },
