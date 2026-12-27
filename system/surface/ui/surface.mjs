@@ -604,7 +604,6 @@ export function mountSurface(
     const expanded = sidebarIsExpanded(root.querySelector(".ordax-rail"));
     syncDesktopSidebarToggle(toggle, expanded, localization);
   }
-  const sidebarFit = mountNativeSidebarFit(root.querySelector('[data-sidebar-slot="navigation"]'), syncSidebarToggle);
 
   const workspace = root.querySelector("[data-workspace]");
   const launcher = root.querySelector("[data-launcher]");
@@ -1354,12 +1353,11 @@ export function mountSurface(
 
   // Only the rail geometry and its toggle change on workspace.sidebar.
   // Keep the one canonical projection shared by full and narrow renders.
+  // syncSidebarToggle reads the rail width, which forces a layout: callers run
+  // it after their own writes.
   const syncSidebarPresentation = () => {
     syncDataset(root, "nativeSidebar", state.sidebarMode);
-    const sidebarToggle = root.querySelector("[data-sidebar-toggle]");
-    const sidebarExpanded = sidebarIsExpanded(root.querySelector(".ordax-rail"));
-    syncHidden(sidebarToggle, state.presentation === "desktop");
-    syncDesktopSidebarToggle(sidebarToggle, sidebarExpanded, localization);
+    syncHidden(root.querySelector("[data-sidebar-toggle]"), state.presentation === "desktop");
   };
 
   const notifyRenderListeners = () => {
@@ -1370,6 +1368,7 @@ export function mountSurface(
 
   const renderSidebarModeOnly = () => {
     syncSidebarPresentation();
+    syncSidebarToggle();
     // A different rail width may alter available dock space. The existing
     // ResizeObserver still owns fitting the navigation destinations.
     updateDockOverflow();
@@ -1500,6 +1499,7 @@ export function mountSurface(
       // Preference-driven display scale can change dock geometry through CSS.
       updateDockOverflow();
     }
+    syncSidebarToggle();
     // Native extension controllers must still observe every state update.
     notifyRenderListeners();
   };
@@ -2159,7 +2159,6 @@ export function mountSurface(
     for (const child of nativeDock.children) dockObserver?.observe(child);
   }
   nativeWindow?.addEventListener("resize", onDockResize, { passive: true });
-  updateDockOverflow();
   const unsubscribeActivation = activationPort?.subscribe((activation) => {
     const app = catalog.get(activation.appId);
     if (!catalog.isAvailable(app, state.capabilityIds)) return;
@@ -2182,6 +2181,10 @@ export function mountSurface(
   });
   const unsubscribeHost = host.subscribe((snapshot) => dispatch({ type: "host.snapshot", snapshot }));
   render();
+  // The rail is fitted after the first render on purpose: measuring it before
+  // theme, scale and presentation are projected lays out the whole page once
+  // just to throw that layout away.
+  const sidebarFit = mountNativeSidebarFit(root.querySelector('[data-sidebar-slot="navigation"]'), syncSidebarToggle);
   instanceToken.syncDocument = () => { if (!destroyed) render(); };
 
   const instance = Object.freeze({
