@@ -1998,6 +1998,15 @@ owner_initial_surface_health_failed() {
     begin_owner_initial_surface_health
 }
 
+# Nothing found before the first healthy screen can be applied anyway, and the
+# search (a Python validator, git status, TLS) ran exactly while the browser
+# was reading its engine. Two minutes at most; a manual check never waits.
+first_screen_owns_the_disk() {
+    [ "$OWNER_INITIAL_HEALTH_PENDING" -eq 1 ] && [ "${OWNER_MANUAL_CHECK:-0}" -eq 0 ] || return 1
+    owner_now=$(owner_monotonic_seconds) || return 1
+    [ $((owner_now - OWNER_INITIAL_HEALTH_SINCE)) -lt 120 ]
+}
+
 check_owner_initial_surface_health() {
     [ "$OWNER_INITIAL_HEALTH_PENDING" -eq 1 ] || return 0
     supervisor_heartbeat || fail_closed "supervisor liveness checkpoint could not be published"
@@ -3926,7 +3935,7 @@ while :; do
         owner_stage_usb_git_once
     fi
     reconcile_dev_base_promotion
-    check_for_update
+    first_screen_owns_the_disk || check_for_update
     # One owner and one event loop. Recheck the pinned signed current slot,
     # local consent and the sole Runtime child only after first Surface
     # health has completed. The Runtime itself checks revocation before every

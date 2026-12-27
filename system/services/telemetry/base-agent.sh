@@ -175,6 +175,16 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
+# At boot the desktop reads the whole engine from the same stick: Git and TLS
+# wait for the first healthy screen, up to 90 s. A broken Surface only delays
+# this agent, never stops it.
+first_screen_wait=0
+[ "$DISTRIBUTION_PROFILE" != owner-development ] || first_screen_wait=90
+while [ "$first_screen_wait" -gt 0 ] && [ -d /run/ordax-surface ] && [ ! -s /run/ordax-update/healthy-sha ]; do
+    /bin/busybox sleep 1 </dev/null >/dev/null 2>&1
+    first_screen_wait=$((first_screen_wait - 1))
+done
+
 while :; do
     endpoint=$(config_string endpoint)
     publishable_key=$(config_string publishableKey)
