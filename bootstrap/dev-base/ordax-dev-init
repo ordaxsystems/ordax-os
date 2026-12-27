@@ -251,6 +251,13 @@ initialize_network_hardware() {
         printf 'OrdaX: Wi-Fi hardware init failed; local Surface can still start.\n' >&2
     fi
     boot_timing_mark network_hardware_init
+    # The saved network no longer waits for the Surface: with the
+    # hardware ready (~33s), start the normal network run in the
+    # background now instead of at first use after the desktop
+    # (today the first authentication leaves at ~129s). The later
+    # first-use run tolerates the already-connected state (the WPA
+    # owner check in ordax-network preserves a live connection).
+    ( "$BIN_DIR/ordax-network" >/dev/null 2>&1 ) &
 }
 
 # Optional hardware modules (audio/bluetooth/webcam/GPU/gamepad) are
@@ -438,7 +445,15 @@ provision_swap_resume() {
     # activated there (BusyBox blkid prints no PARTUUID), minutes to write.
     media_majmin=$(awk '$5 == "/state" || $5 == "/ordax" { print $3; exit }' \
         "${ORDAX_MOUNTINFO:-/proc/self/mountinfo}" 2>/dev/null || true)
-    if [ "$(cat "${ORDAX_SYS_DEV_BLOCK:-/sys/dev/block}/$media_majmin/../removable" 2>/dev/null || true)" = 1 ]; then
+    # Removable check must survive both majmin shapes: for a partition
+    # (8:18) "removable" lives in the parent disk dir (../removable);
+    # for the whole disk (8:16) it lives in the device dir itself
+    # (./removable). The old single-path test silently read empty for
+    # one of the shapes and provisioned a 1.83 GiB swapfile on a USB
+    # stick whose hibernate can never activate.
+    removable_flag=$(cat "${ORDAX_SYS_DEV_BLOCK:-/sys/dev/block}/$media_majmin/../removable" 2>/dev/null || true)
+    [ -n "$removable_flag" ] || removable_flag=$(cat "${ORDAX_SYS_DEV_BLOCK:-/sys/dev/block}/$media_majmin/removable" 2>/dev/null || true)
+    if [ "$removable_flag" = 1 ]; then
         awk -v path="$swap_file" '$1 == path { found=1 } END { exit !found }' \
             "$swaps_file" 2>/dev/null || rm -f "$swap_file" 2>/dev/null || true
         return 0
