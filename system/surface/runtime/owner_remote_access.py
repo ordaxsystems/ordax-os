@@ -83,7 +83,8 @@ def describe(state: Path = STATE, status_file: Path = STATUS_FILE) -> tuple[bool
 
 
 class OwnerRemoteAccessWindow:
-    def __init__(self) -> None:
+    def __init__(self, host: object) -> None:
+        self.host = host
         self.window = None
 
     def open(self) -> None:
@@ -118,9 +119,7 @@ class OwnerRemoteAccessWindow:
         for widget in (title, help_text, status, entry, connect, release, disconnect, close):
             box.pack_start(widget, False, False, 0)
 
-        # No transient parent: the kiosk compositor shows it full screen.
-        self.window = Gtk.Window(title="Acesso remoto")
-        self.window.set_default_size(1366, 768)
+        self.window = self.host.owner_panels.create("remote-access")
         self.window.add(box)
         self.window.connect("destroy", lambda _window: setattr(self, "window", None))
         busy = {"value": False}

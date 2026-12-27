@@ -324,3 +324,14 @@
 /* Status values were 10px at 35% contrast: unreadable on a 1366x768 panel. */
 .meridian-native-workspace.meridian-workspace .ordax-home-status-list small[data-home-status-value] { font-size:.75rem; }
 .meridian-native-workspace.meridian-workspace .ordax-home-status-list small[data-home-status-value]:is([data-state="unavailable"], [data-state="loading"], [data-state="neutral"]) { color:var(--ordax-concept-muted, rgb(255 255 255 / 70%)); opacity:1; }
+
+/* Volume beside the clock. */
+.meridian-native-workspace .meridian-taskbar-system-tray .ordax-tray-audio { width:var(--ordax-navigation-control-height); min-width:var(--ordax-navigation-control-height); padding:0; justify-content:center; }
+.ordax-tray-audio-icon svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.ordax-tray-audio-icon[data-volume-level="low"] .ordax-volume-wave-far,
+.ordax-tray-audio-icon[data-volume-level="muted"] :is(.ordax-volume-wave-near, .ordax-volume-wave-far),
+.ordax-tray-audio-icon:not([data-volume-level="muted"]) .ordax-volume-off { display:none; }
+.ordax-quick-panel-audio { width:min(340px, calc(100vw - 36px)); }
+.ordax-quick-audio-slider { width:100%; margin:16px 0 12px; }
+.meridian-native-workspace .ordax-quick-panel .ordax-quick-audio-mute { width:100%; min-height:2.5rem; border:1px solid var(--md-border-strong); border-radius:10px; color:var(--md-ink); }
+.meridian-native-workspace .ordax-quick-panel .ordax-quick-audio-mute:is(:hover, :focus-visible) { border-color:var(--md-accent); }

@@ -94,6 +94,7 @@ const ICONS = Object.freeze({
   networkEthernet: `<svg class="ordax-network-symbol ordax-network-symbol-ethernet" viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="5" width="15" height="10" rx="1.5"/><path d="M8 15v4M16 15v4M8 19h8"/><path d="M9 9h6"/></svg>`,
   networkOther: `<svg class="ordax-network-symbol ordax-network-symbol-other" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="18" cy="17" r="2"/><path d="M8 11l8-3M8 13l8 3"/></svg>`,
   battery: `<svg class="ordax-battery-symbol" viewBox="0 0 28 16" aria-hidden="true"><rect x="1.5" y="2" width="22" height="12" rx="2"/><path d="M25 6h1.5v4H25"/><rect class="ordax-battery-segment ordax-battery-segment-1" x="4" y="4.5" width="3.5" height="7" rx="0.8"/><rect class="ordax-battery-segment ordax-battery-segment-2" x="8.5" y="4.5" width="3.5" height="7" rx="0.8"/><rect class="ordax-battery-segment ordax-battery-segment-3" x="13" y="4.5" width="3.5" height="7" rx="0.8"/><rect class="ordax-battery-segment ordax-battery-segment-4" x="17.5" y="4.5" width="3.5" height="7" rx="0.8"/><path class="ordax-battery-bolt" d="m14.7 1.8-4 6.1h3l-1 6.3 4.5-7h-3z"/></svg>`,
+  volume: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="ordax-volume-wave-near" d="M15 9.2a4 4 0 0 1 0 5.6"/><path class="ordax-volume-wave-far" d="M17.6 6.6a7.6 7.6 0 0 1 0 10.8"/><path class="ordax-volume-off" d="m15.5 9.5 5 5m0-5-5 5"/></svg>`,
   clock: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/></svg>`,
   sidebarClose: `<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>`,
   sidebarOpen: `<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>`,
@@ -355,6 +356,7 @@ export function createDesktopShellMarkup(localization) {
         <div class="meridian-taskbar-end"><button type="button" class="ordax-native-theme-toggle" data-native-theme-toggle aria-label="${t("shell.theme.toggle")}" title="${t("shell.theme.toggle")}"><span class="ordax-rail-icon"></span></button><div class="ordax-system-tray meridian-taskbar-system-tray" role="group" aria-label="${t("shell.systemStatus.aria")}">
           <button type="button" class="ordax-tray-item ordax-tray-network" data-connectivity-tray data-quick-panel-toggle="network" aria-expanded="false" aria-controls="ordax-quick-network" aria-label="${t("shell.network.quickOpen")}"><span class="ordax-tray-icon ordax-tray-network-icon" data-connectivity-icon data-state="unknown" data-network-kind="unknown" data-signal-level="0" aria-hidden="true">${ICONS.networkWifi}${ICONS.networkEthernet}${ICONS.networkOther}</span><span class="ordax-tray-label" data-connectivity-label>${t("surface.connectivity.unknown")}</span></button>
           <button type="button" class="ordax-tray-item ordax-tray-battery" data-battery-tray data-quick-panel-toggle="battery" aria-expanded="false" aria-controls="ordax-quick-battery" aria-label="${t("shell.battery.quickOpen")}" hidden><span class="ordax-tray-icon ordax-tray-battery-icon" data-battery-icon data-battery-level="0" data-charging="false" aria-hidden="true">${ICONS.battery}</span><span class="ordax-tray-label" data-battery-label>--%</span></button>
+          <button type="button" class="ordax-tray-item ordax-tray-audio" data-quick-panel-toggle="audio" aria-expanded="false" aria-controls="ordax-quick-audio" aria-label="${t("shell.audio.quickOpen")}" hidden><span class="ordax-tray-icon ordax-tray-audio-icon" data-audio-icon data-volume-level="high" aria-hidden="true">${ICONS.volume}</span></button>
           <button type="button" class="ordax-tray-item ordax-tray-clock" data-quick-panel-toggle="datetime" aria-expanded="false" aria-controls="ordax-quick-datetime" aria-label="${t("shell.datetime.quickOpen")}"><span class="ordax-tray-icon" aria-hidden="true">${ICONS.clock}</span><time data-ordax-tray-clock>--:--</time></button>
         </div></div>
       </div>
@@ -397,6 +399,22 @@ export function createDesktopShellMarkup(localization) {
             <span>${t("power.quick.temperature")}</span>
             <strong data-quick-battery-temperature></strong>
           </div>
+        </section>
+
+        <section id="ordax-quick-audio" class="ordax-quick-panel ordax-quick-panel-audio" data-quick-panel="audio" role="dialog" aria-modal="false" aria-labelledby="ordax-quick-audio-title" hidden>
+          <header class="ordax-quick-panel-header">
+            <div>
+              <span class="ordax-quick-kicker">${t("shell.quick.audioKicker")}</span>
+              <h2 id="ordax-quick-audio-title">${t("shell.quick.audio")}</h2>
+            </div>
+            <button type="button" class="ordax-quick-close" data-quick-panel-close aria-label="${t("shell.quick.audioClose")}">×</button>
+          </header>
+          <div class="ordax-quick-battery-status">
+            <strong data-quick-audio-percent>--%</strong>
+            <span data-quick-audio-output></span>
+          </div>
+          <input type="range" class="ordax-quick-audio-slider" min="0" max="100" step="1" value="0" data-quick-audio-slider data-quick-panel-autofocus aria-label="${t("shell.quick.audio")}" />
+          <button type="button" class="ordax-quick-audio-mute" data-quick-audio-mute>${t("shell.quick.audioMute")}</button>
         </section>
 
         <section id="ordax-quick-datetime" class="ordax-quick-panel ordax-quick-panel-datetime" data-quick-panel="datetime" role="dialog" aria-modal="false" aria-labelledby="ordax-quick-datetime-title" hidden>
@@ -537,6 +555,11 @@ export function syncDesktopShellLocalization(root, localization) {
   text("#ordax-quick-battery-title", "shell.quick.battery");
   aria('[data-quick-panel="battery"] [data-quick-panel-close]', "shell.quick.batteryClose");
   text("[data-ordax-power-source-label]", "shell.quick.powerSource");
+  aria('[data-quick-panel-toggle="audio"]', "shell.audio.quickOpen");
+  text('[data-quick-panel="audio"] .ordax-quick-kicker', "shell.quick.audioKicker");
+  text("#ordax-quick-audio-title", "shell.quick.audio");
+  aria('[data-quick-panel="audio"] [data-quick-panel-close]', "shell.quick.audioClose");
+  aria("[data-quick-audio-slider]", "shell.quick.audio");
   text('[data-quick-panel="datetime"] .ordax-quick-kicker', "shell.quick.dateTime");
   aria('[data-quick-panel="datetime"] [data-quick-panel-close]', "shell.quick.dateTimeClose");
   text("[data-ordax-timezone-label]", "shell.quick.timeZone");

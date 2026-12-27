@@ -19,7 +19,30 @@ const TOOLS = Object.freeze([
 // them, so profiles without those windows never show a dead button.
 export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "UTC" } = {}) {
   if (!hasNativeHostBridge(windowRef)) return () => {};
+  const send = (message) => postNativeHostMessage(windowRef, message);
+  let visible = null;
+
+  // The tools open over the area between the sidebar and the taskbar, so the
+  // clock, the volume and the other apps stay within reach.
+  const place = () => {
+    const bar = root.querySelector(".ordax-statusbar")?.getBoundingClientRect?.();
+    if (!bar || bar.width < 200 || bar.top < 150) return;
+    const [x, right, bottom] = [bar.left, bar.right, bar.top].map(Math.round);
+    send({ type: "owner-panel.place", x, y: 0, width: right - x, height: bottom });
+  };
+  const openTool = (message) => {
+    place();
+    send(message);
+  };
+
   const onHostEvent = (event) => {
+    if (event?.detail?.type === "owner-panel.state") {
+      visible = event.detail.visible ?? null;
+      for (const button of root.querySelectorAll?.("[data-owner-tool]") ?? []) {
+        button.dataset.active = String(button.dataset.ownerTool === visible);
+      }
+      return;
+    }
     if (event?.detail?.type !== "owner-tools.available") return;
     const dock = root.querySelector(".ordax-dock-shortcuts");
     if (!dock) return;
@@ -32,7 +55,7 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
       button.title = tool.label;
       button.setAttribute("aria-label", tool.label);
       button.innerHTML = `<span class="ordax-rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${tool.icon}</svg></span><span>${tool.label}</span>`;
-      button.addEventListener("click", () => postNativeHostMessage(windowRef,
+      button.addEventListener("click", () => openTool(
         tool.id === "files" ? { type: tool.command, target: "", timeZone: getTimeZone() } : { type: tool.command }));
       dock.append(button);
     }
@@ -44,11 +67,34 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     if (!link || root.querySelector('[data-app-launcher] [data-launch-app="files"]')) return;
     event.preventDefault();
     event.stopPropagation();
-    postNativeHostMessage(windowRef, { type: "owner-files.open", target: link.dataset.appTarget ?? "", timeZone: getTimeZone() });
+    openTool({ type: "owner-files.open", target: link.dataset.appTarget ?? "", timeZone: getTimeZone() });
   };
+  // Anything else the owner opens belongs in front; a popover from the tray
+  // only borrows the place and gives it back when it closes.
+  const onElsewhere = (event) => {
+    if (visible === null) return;
+    const control = event.target?.closest?.("button, a[href]");
+    if (!control || control.closest(
+      "[data-owner-tool], [data-quick-panel], [data-quick-panel-toggle], [data-native-theme-toggle], [data-sidebar-toggle]")) return;
+    send({ type: "owner-panel.hide" });
+  };
+  const onPopover = (event) => {
+    if (visible !== null) send({ type: "owner-panel.suspend", suspended: event.type === "ordax:quick-panel-open" });
+  };
+  const bar = root.querySelector(".ordax-statusbar");
+  const resize = bar && typeof windowRef.ResizeObserver === "function"
+    ? new windowRef.ResizeObserver(() => { if (visible !== null) place(); }) : null;
+  resize?.observe(bar);
   windowRef.addEventListener("ordax-browser-host", onHostEvent);
   root.addEventListener?.("click", onFilesLink, true);
+  root.addEventListener?.("click", onElsewhere);
+  root.addEventListener?.("ordax:quick-panel-open", onPopover, true);
+  root.addEventListener?.("ordax:quick-panel-close", onPopover, true);
   return () => {
+    resize?.disconnect();
+    root.removeEventListener?.("click", onElsewhere);
+    root.removeEventListener?.("ordax:quick-panel-open", onPopover, true);
+    root.removeEventListener?.("ordax:quick-panel-close", onPopover, true);
     windowRef.removeEventListener("ordax-browser-host", onHostEvent);
     root.removeEventListener?.("click", onFilesLink, true);
   };

@@ -52,7 +52,7 @@ test("wiring: keys report results and native composition mounts the OSD", () => 
   assert.match(keys, /onResult\?\.\(snapshot\)/);
   const main = readFileSync(new URL("../system/composition/native/main.mjs", import.meta.url), "utf8");
   assert.match(main, /mountAudioVolumeOsd\(document\)/);
-  assert.match(main, /onResult: \(snapshot\) => audioVolumeOsd\.show\(snapshot\)/);
+  assert.match(main, /onResult: \(snapshot\) => \{\s*audioVolumeOsd\.show\(snapshot\);\s*audioQuickPanel\?\.show\(snapshot\);/);
   const css = readFileSync(new URL("../system/surface/ui/system.css", import.meta.url), "utf8");
   assert.match(css, /\.ordax-volume-osd\[hidden\] \{ display: none; \}/);
 });

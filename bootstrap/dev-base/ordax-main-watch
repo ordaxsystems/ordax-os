@@ -5,6 +5,8 @@ BIN_DIR=${ORDAX_BIN_DIR:-/usr/local/bin}
 STATE_DIR=${ORDAX_STATE_DIR:-/state/ordax}
 RUN_DIR=${ORDAX_UPDATE_RUN_DIR:-/run/ordax-update}
 WORKTREE=${ORDAX_WORKTREE:-/workspace/ordax}
+GIT_OPTIONAL_LOCKS=0
+export GIT_OPTIONAL_LOCKS
 INTERVAL=${ORDAX_UPDATE_INTERVAL_SECONDS:-5}
 LOG_FILE=$STATE_DIR/main-watch.log
 LOCK_DIR=$RUN_DIR/main-watch.lock

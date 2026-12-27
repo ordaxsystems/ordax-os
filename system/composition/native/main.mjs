@@ -155,6 +155,8 @@ import { installNativeIntelligenceHostBridge } from "./intelligence-host-bridge.
 import { mountNetworkQuickPanel } from "../../surface/ui/network-quick-panel.mjs";
 import { attachOnScreenKeyboard } from "../../surface/ui/osk.mjs";
 import { mountNetworkTrayControls } from "../../surface/ui/network-tray-controls.mjs";
+import { createLocaleFormatting } from "../../services/i18n/formatting.mjs";
+import { mountAudioQuickPanel } from "../../surface/ui/audio-quick-panel.mjs";
 import { mountBatteryQuickPanel } from "../../surface/ui/battery-quick-panel.mjs";
 import { mountBatteryTrayControls } from "../../surface/ui/battery-tray-controls.mjs";
 import { mountHomeContinuation } from "../../surface/ui/home-continuation.mjs";
@@ -1004,7 +1006,11 @@ async function start() {
   // Notebook volume/mute keys land on the Surface document (cage is a
   // kiosk compositor); without this owner they did nothing anywhere.
   const audioVolumeOsd = mountAudioVolumeOsd(document);
-  mountAudioVolumeKeys(document, { port: audioOutputs, onResult: (snapshot) => audioVolumeOsd.show(snapshot) });
+  let audioQuickPanel = null;
+  mountAudioVolumeKeys(document, { port: audioOutputs, onResult: (snapshot) => {
+    audioVolumeOsd.show(snapshot);
+    audioQuickPanel?.show(snapshot);
+  } });
   // Select the verified workspace partition before downstream Account Sync
   // subscribers, and make the mounted Surface adopt that owner's record:
   // keeping the previous owner's windows would show them to the new owner
@@ -1115,6 +1121,17 @@ async function start() {
       batteryTrayControls = mountBatteryTrayControls(root, powerStatus, surface);
     } catch (error) {
       reportClientDiagnostic("battery-tray-status", error);
+    }
+  }
+  if (audioOutputs) {
+    try {
+      audioQuickPanel = mountAudioQuickPanel(root, audioOutputs, {
+        translate: surface.localization.translate,
+        formatPercent: (value) => createLocaleFormatting(surface.localization)
+          .formatPercent(value / 100, { maximumFractionDigits: 0 }),
+      });
+    } catch (error) {
+      reportClientDiagnostic("audio-quick-panel", error);
     }
   }
   let batteryQuickPanel = null;
@@ -2040,6 +2057,7 @@ async function start() {
       notificationCenter?.destroy();
       batteryTrayControls?.destroy();
       batteryQuickPanel?.destroy();
+      audioQuickPanel?.destroy();
       workspaceComponentBootstrap?.destroy();
       assistantPendingBootstrap?.destroy();
       void externalAppRefresh?.destroy();
