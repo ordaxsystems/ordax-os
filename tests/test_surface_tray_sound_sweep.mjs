@@ -4,15 +4,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Tray-sound sweep guard: the system tray has no sound item and no
-// sound quick panel today. Its quick panels are network, battery and
-// date/time only, and the audio-outputs host port is consumed only by
-// Settings and the notebook volume keys, where volume/mute are named
-// and read back. No tray
-// copy, preference or control may promise tray volume/mute state
-// (which could then lie, disappear or freeze) until a real tray
-// owner lands together with a deadline-bounded read, a fresh open
-// panel and a named muted state.
+// The tray shows the volume beside the clock (owner request, 2026-12-27).
+// One module owns it: deadline-bounded host reads, a fresh read whenever the
+// panel opens and a named muted state. No other tray code may show sound.
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -30,7 +24,7 @@ const surfaceCode = [
   ...walk(join(root, "system/surface/workspace")),
 ].filter((path) => /\.(mjs|tsx|ts|js)$/.test(path));
 
-test("quick panels are network, battery and date/time only, no sound tray", () => {
+test("quick panels are network, audio, battery and date/time, with one sound owner", () => {
   const panelIds = new Set();
   const traySound = [];
   for (const path of surfaceCode) {
@@ -50,8 +44,12 @@ test("quick panels are network, battery and date/time only, no sound tray", () =
       traySound.push(path.slice(root.length));
     }
   }
-  assert.deepEqual([...panelIds].sort(), ["battery", "datetime", "network"]);
-  assert.deepEqual(traySound, []);
+  assert.deepEqual([...panelIds].sort(), ["audio", "battery", "datetime", "network"]);
+  assert.deepEqual(traySound, ["system/surface/ui/audio-quick-panel.mjs"]);
+  const owner = readFileSync(join(root, "system/surface/ui/audio-quick-panel.mjs"), "utf8");
+  assert.match(owner, /runSettingsActionWithDeadline/);
+  assert.match(owner, /addEventListener\("ordax:quick-panel-open", refresh\)/);
+  assert.match(owner, /shell\.quick\.audioMuted/);
 });
 
 test("audio-outputs port is consumed by Settings and volume keys, never the tray", () => {
@@ -69,7 +67,7 @@ test("audio-outputs port is consumed by Settings and volume keys, never the tray
   ]);
 });
 
-test("preferences and quick-panel copy promise no tray sound", async () => {
+test("no preference promises sound, and only the audio panel names it", async () => {
   const { listPreferenceDefinitions } = await import(
     "../system/services/preferences/catalog.mjs"
   );
@@ -85,6 +83,7 @@ test("preferences and quick-panel copy promise no tray sound", async () => {
     for (const line of readFileSync(path, "utf8").split("\n")) {
       if (
         /"shell\.(?:quick|[^"]*\.quickOpen)[^"]*"/.test(line) &&
+        !/"shell\.(?:audio\.quickOpen|quick\.audio[A-Z]?[A-Za-z]*)"/.test(line) &&
         /audio|sound|volume|mute|speaker|som|sonido|ton|son\b/i.test(line)
       ) {
         offenders.push(`${path.slice(root.length)}: ${line.trim()}`);

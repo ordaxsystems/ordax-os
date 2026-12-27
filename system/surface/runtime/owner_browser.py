@@ -96,10 +96,7 @@ class OwnerBrowserWindow:
         layout.pack_start(toolbar, False, False, 0)
         layout.pack_start(view, True, True, 0)
 
-        # No transient parent: the kiosk compositor gives it the whole screen
-        # and returns to the Surface when it closes.
-        self.window = Gtk.Window(title="Internet")
-        self.window.set_default_size(1366, 768)
+        self.window = self.host.owner_panels.create("browser")
         self.window.add(layout)
         self.window.connect("destroy", self.on_destroy)
         self.window.show_all()
@@ -197,7 +194,7 @@ class OwnerBrowserWindow:
             }.get(status, ""))
             return
         dialog = Gtk.MessageDialog(
-            transient_for=self.window, modal=True, message_type=Gtk.MessageType.QUESTION,
+            transient_for=self.host.window, modal=True, message_type=Gtk.MessageType.QUESTION,
             text=f"Salvar “{name}” neste computador?")
         dialog.add_buttons("Cancelar", Gtk.ResponseType.NO, "Salvar", Gtk.ResponseType.YES)
         dialog.connect("response", self.on_download_answer, item["id"])

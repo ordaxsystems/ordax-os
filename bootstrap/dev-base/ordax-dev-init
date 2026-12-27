@@ -245,6 +245,18 @@ ensure_uefi_efivarfs() {
     return 0
 }
 
+# The x86_64 kernel defaults to the "userspace" governor, which keeps the
+# lowest clock until someone sets a speed. Nobody does here: the LOG-A143 ran
+# at 796 of 2400 MHz, three times slower, in every boot.
+enable_cpu_scaling() {
+    for governor_file in "${ORDAX_CPU_ROOT:-/sys/devices/system/cpu}"/cpu[0-9]*/cpufreq/scaling_governor; do
+        [ -w "$governor_file" ] || continue
+        [ "$(cat "$governor_file" 2>/dev/null || true)" = userspace ] || continue
+        { printf 'schedutil\n' >"$governor_file"; } 2>/dev/null || true
+    done
+    return 0
+}
+
 initialize_network_hardware() {
     if ! "$BIN_DIR/ordax-network" --init-hardware >/dev/null 2>&1; then
         NETWORK_HARDWARE_FAILED=1
@@ -995,6 +1007,7 @@ if [ "${ORDAX_BOOT_TIMING_DEV_INIT:-0}" != "1" ]; then
     export ORDAX_BOOT_TIMING_DEV_INIT
     boot_timing_mark dev_init_start
 fi
+enable_cpu_scaling
 mkdir -p "$WORKSPACE_DIR" "$STATE_DIR" "$NETWORK_STATE_DIR" /home /run /tmp /root 2>/dev/null || true
 chmod 1777 /tmp 2>/dev/null || true
 # etc/resolv.conf -> ../run/resolv.conf must never dangle over the /run

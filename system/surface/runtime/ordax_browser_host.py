@@ -54,6 +54,7 @@ from browser_password_vault import (
 from native_internet_downloads import InternetDownloadHost
 from owner_browser import OWNER_BROWSER_TAB_ID, OwnerBrowserWindow
 from owner_files import OwnerFilesWindow
+from owner_panel import OwnerPanels, checked_area
 from owner_remote_access import OwnerRemoteAccessWindow
 from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri
 from native_app_data_port_bootstrap import (
@@ -438,13 +439,13 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         # Existing WebKit callbacks consume the one registry-owned mapping.
         self.tabs: dict[str, BrowserTab] = self.tab_registry.tabs
         self.owner_browser = OwnerBrowserWindow(self)
-        self.owner_remote_access = OwnerRemoteAccessWindow()
+        self.owner_remote_access = OwnerRemoteAccessWindow(self)
         self.account_portal_window = None
         self.find_active_tab_id: str | None = None
         self.find_query = ""
         self.downloads: dict[str, dict] = {}
         self.download_user_root = os.path.dirname(self.profile_root)
-        self.owner_files = OwnerFilesWindow(self.download_user_root)
+        self.owner_files = OwnerFilesWindow(self.download_user_root, self)
         self.allowed_untrusted_uri = allowed_external_uri
         self.viewport = {"visible": False, "x": 0, "y": 0, "width": 0, "height": 0}
         self.accelerator_callbacks = []
@@ -511,6 +512,9 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.window = Gtk.Window(title="OrdaX")
         self.window.set_default_size(1366, 768)
         self.window.add(self.overlay)
+        self.owner_panels = OwnerPanels(
+            self.overlay, self.window,
+            lambda name: self.emit_host_event({"type": "owner-panel.state", "visible": name}))
         self.window.connect("destroy", self.on_window_destroy)
         self.accel_group = Gtk.AccelGroup()
         self.window.add_accel_group(self.accel_group)
@@ -1281,6 +1285,16 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 if set(payload) != {"type"}:
                     raise ValueError("owner browser command fields are invalid")
                 self.open_owner_browser()
+            elif command == "owner-panel.place":
+                self.owner_panels.place(checked_area(payload))
+            elif command == "owner-panel.hide":
+                if set(payload) != {"type"}:
+                    raise ValueError("owner panel command fields are invalid")
+                self.owner_panels.hide()
+            elif command == "owner-panel.suspend":
+                if set(payload) != {"type", "suspended"} or type(payload["suspended"]) is not bool:
+                    raise ValueError("owner panel command fields are invalid")
+                self.owner_panels.suspend(payload["suspended"])
             elif command == "owner-files.open":
                 target = payload.get("target")
                 zone = payload.get("timeZone")

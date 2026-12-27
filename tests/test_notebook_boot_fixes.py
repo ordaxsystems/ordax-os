@@ -107,6 +107,24 @@ class DesktopFirstTests(unittest.TestCase):
         self.assertEqual(result.stdout.strip(), "fim 0")
 
 
+class CpuScalingTests(unittest.TestCase):
+    def test_only_the_idle_governor_is_replaced(self):
+        init = ROOT / "bootstrap/dev-base/ordax-dev-init"
+        text = init.read_text()
+        self.assertLess(text.index("\nenable_cpu_scaling\n"), text.index("boot_timing_mark rootfs_selected"))
+        with tempfile.TemporaryDirectory() as directory:
+            files = {}
+            for cpu, value in (("cpu0", "userspace"), ("cpu1", "performance")):
+                files[cpu] = Path(directory) / cpu / "cpufreq/scaling_governor"
+                files[cpu].parent.mkdir(parents=True)
+                files[cpu].write_text(value + "\n")
+            result = sh(f'ORDAX_CPU_ROOT="{directory}"\n' + shell_function(init, "enable_cpu_scaling")
+                        + "enable_cpu_scaling\nORDAX_CPU_ROOT=/nao/existe\nenable_cpu_scaling")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(files["cpu0"].read_text(), "schedutil\n")
+            self.assertEqual(files["cpu1"].read_text(), "performance\n")
+
+
 class FreeSpaceTests(unittest.TestCase):
     def test_a_download_that_would_fill_the_stick_is_refused(self):
         spec = importlib.util.spec_from_file_location("dev_channel_space", CHANNEL)

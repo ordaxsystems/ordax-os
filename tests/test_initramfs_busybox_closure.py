@@ -261,7 +261,7 @@ DEV_INIT_PROLOGUE_REST_EXEMPTIONS = {
 # equality, so a function added to dev-init fails here until it is
 # classified into one of the two sets.
 DEV_INIT_S2_FUNCTIONS = (
-    "bb", "initialize_audio_hardware", "load_optional_module",
+    "bb", "enable_cpu_scaling", "initialize_audio_hardware", "load_optional_module",
     "initialize_optional_hardware", "nouveau_requested",
     "initialize_network_hardware",
     "initialize_hardware", "local_checkout_bootable",

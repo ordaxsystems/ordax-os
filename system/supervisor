@@ -376,6 +376,10 @@ esac
 
 GIT_TERMINAL_PROMPT=0
 export GIT_TERMINAL_PROMPT
+# "git status" rewrites the index opportunistically; on a poll loop that is a
+# steady trickle of writes to the stick. Real commands still take their locks.
+GIT_OPTIONAL_LOCKS=0
+export GIT_OPTIONAL_LOCKS
 
 # Update commands own an isolated session so Guardian quiesce can cancel
 # the worker and its watchdog together.

@@ -16,19 +16,6 @@ from zoneinfo import ZoneInfo
 TRASH = ".Lixeira"
 FOLDERS = ("Documentos", "Imagens", "Downloads")
 TEXT_LIMIT = 512 * 1024
-# Same dark ground, light ink and warm accent as the Surface around it.
-STYLE = b"""
-.ordax-files, .ordax-files list, .ordax-files textview text { background: #121a18; color: #f6f1e6; font-size: 14px; }
-dialog.ordax-files, window.dialog.ordax-files { border: 1px solid #4a5752; }
-.ordax-files row { border-bottom: 1px solid #26302d; }
-.ordax-files row:hover { background: #1c2624; }
-.ordax-files row:selected { background: #a84425; color: #ffffff; }
-.ordax-files button { background: #222d2a; color: #f6f1e6; border: 1px solid #4a5752; border-radius: 10px;
-  box-shadow: none; text-shadow: none; padding: 6px 14px; }
-.ordax-files button:hover, .ordax-files button:focus { border-color: #d9764f; background: #2b3834; }
-.ordax-files button:disabled { color: #7f8a85; background: transparent; border-style: dashed; }
-.ordax-files entry { background: #1c2624; color: #f6f1e6; border: 1px solid #4a5752; border-radius: 10px; padding: 8px; }
-"""
 IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg"}
 
 
@@ -119,18 +106,18 @@ class Shelf:
 
 
 class OwnerFilesWindow:
-    def __init__(self, root: str) -> None:
+    def __init__(self, root: str, host: object) -> None:
         self.shelf = Shelf(root)
+        self.host = host
         self.window = None
         self.here = ""
         self.zone = "UTC"
 
     def open(self, relative: str = "", zone: str = "UTC") -> None:
-        global Gdk, Gtk, GdkPixbuf
+        global Gtk, GdkPixbuf
         import gi
         gi.require_version("Gtk", "3.0")
-        gi.require_version("Gdk", "3.0")
-        from gi.repository import Gdk, GdkPixbuf, Gtk  # type: ignore
+        from gi.repository import GdkPixbuf, Gtk  # type: ignore
         if self.window is None:
             self.build()
         self.zone = zone
@@ -171,14 +158,7 @@ class OwnerFilesWindow:
         layout.pack_start(bar, False, False, 0)
         layout.pack_start(scroll, True, True, 0)
         layout.pack_start(self.message, False, False, 0)
-        provider = Gtk.CssProvider()
-        provider.load_from_data(STYLE)
-        Gtk.StyleContext.add_provider_for_screen(
-            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        self.window = Gtk.Window(title="Arquivos")
-        self.window.get_style_context().add_class("ordax-files")
-        self.window.set_default_size(1366, 768)
-        self.window.set_decorated(False)
+        self.window = self.host.owner_panels.create("files")
         self.window.add(layout)
         self.window.connect("destroy", self.on_destroy)
         self.window.show_all()
@@ -252,7 +232,7 @@ class OwnerFilesWindow:
         path = self.shelf.path(self.child(item))
         if path.suffix.lower() in IMAGE_TYPES:
             try:
-                picture = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), 1100, 480, True)
+                picture = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), 900, 420, True)
             except Exception:
                 raise ValueError("esta imagem não pôde ser aberta.") from None
             body = Gtk.Image.new_from_pixbuf(picture)
@@ -266,7 +246,7 @@ class OwnerFilesWindow:
             view = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
             view.get_buffer().set_text(text)
             body = Gtk.ScrolledWindow()
-            body.set_size_request(1000, 440)
+            body.set_size_request(880, 400)
             body.add(view)
         dialog = self.dialog(item["name"], (("Fechar", Gtk.ResponseType.CLOSE),))
         dialog.get_content_area().pack_start(body, True, True, 0)
@@ -275,8 +255,8 @@ class OwnerFilesWindow:
         dialog.destroy()
 
     def dialog(self, title: str, buttons: tuple):
-        dialog = Gtk.Dialog(title=title, transient_for=self.window, modal=True, decorated=False)
-        dialog.get_style_context().add_class("ordax-files")
+        dialog = Gtk.Dialog(title=title, transient_for=self.host.window, modal=True, decorated=False)
+        dialog.get_style_context().add_class("ordax-owner-panel")
         dialog.get_content_area().set_border_width(16)
         dialog.get_content_area().set_spacing(12)
         dialog.get_content_area().pack_start(Gtk.Label(label=title, xalign=0), False, False, 0)
