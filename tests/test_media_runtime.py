@@ -90,6 +90,11 @@ class MediaRuntimeTests(unittest.TestCase):
 
 
 class AudioSessionSupervisionTests(unittest.TestCase):
+    def test_a_video_never_inherits_the_volume_of_the_last_one(self):
+        script = (ROOT / "system/surface/runtime/audio-session.sh").read_text(encoding="utf-8")
+        self.assertIn("node.stream.restore-props = false", script)
+        self.assertLess(script.index("50-ordax-streams.conf"), script.index("\nstart_wireplumber\n"))
+
     def test_readiness_falls_back_to_the_socket_without_a_timeout_applet(self):
         # The runtime BusyBox ships no timeout: pactl alone must not decide.
         script = (ROOT / "system/surface/runtime/audio-session.sh").read_text(encoding="utf-8")
