@@ -957,6 +957,11 @@ start_acpi_button_listener() {
         # been recycled by an unrelated process.
         wait "$ACPI_BUTTON_PID" 2>/dev/null || true
         ACPI_BUTTON_PID=""
+    elif [ -f "$ACPI_DIR/listener.pid" ]; then
+        # A Guardian that was replaced without stopping its listener leaves it
+        # behind, and every key press or lid close would then count twice.
+        ACPI_BUTTON_PID=$(/bin/busybox cat "$ACPI_DIR/listener.pid" 2>/dev/null || true)
+        stop_acpi_button_listener
     fi
     [ -f "$ACPI_ACTION_SOURCE" ] && [ ! -L "$ACPI_ACTION_SOURCE" ] || return 1
     /bin/busybox acpid --help >/dev/null 2>&1 || return 1
@@ -986,6 +991,7 @@ start_acpi_button_listener() {
         ACPI_BUTTON_PID=""
         return 1
     fi
+    printf '%s\n' "$ACPI_BUTTON_PID" >"$ACPI_DIR/listener.pid" 2>/dev/null || true
     log "physical ACPI power button and lid close now route to Guardian power authority"
 }
 

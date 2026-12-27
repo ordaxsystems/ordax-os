@@ -2982,6 +2982,41 @@ def valid_diagnostic_journal_payload(value: object) -> bool:
     )
 
 
+STATE_TEMPORARY_RE = re.compile(r"\.tmp\.(?:[0-9]+\.)?[0-9a-f]{16}")
+
+
+def remove_state_temporaries(directory: str | None = None) -> int:
+    """Drop this host's half-written state files; only their exact name shape."""
+    directory = directory or os.path.dirname(DIAGNOSTIC_JOURNAL_FILE)
+    removed = 0
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                stem, _, _token = entry.name.partition(".tmp.")
+                if (STATE_TEMPORARY_RE.fullmatch(entry.name[len(stem):])
+                        and entry.is_file(follow_symlinks=False)):
+                    os.unlink(entry.path)
+                    removed += 1
+    except OSError:
+        # Leftovers cost a few kilobytes; they never stop the Surface.
+        pass
+    return removed
+
+
+def install_termination_cleanup() -> None:
+    """The launcher stops this host with SIGTERM, often in the middle of a write.
+
+    The state file itself is never at risk (it is only ever replaced whole),
+    but the unfinished copy used to stay on the stick after every restart.
+    """
+    def terminate(signum: int, _frame: object) -> None:
+        remove_state_temporaries()
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+
+    signal.signal(signal.SIGTERM, terminate)
+
+
 def read_diagnostic_journal_payload() -> str | None:
     try:
         with open(DIAGNOSTIC_JOURNAL_FILE, "rb") as handle:
