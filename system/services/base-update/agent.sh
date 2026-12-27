@@ -58,9 +58,9 @@ log() {
 }
 
 is_sha() {
-    value=${1:-}
-    [ "${#value}" -eq 40 ] || return 1
-    case "$value" in
+    sha_value=${1:-}
+    [ "${#sha_value}" -eq 40 ] || return 1
+    case "$sha_value" in
         ''|*[!0-9a-f]*) return 1 ;;
     esac
     return 0
@@ -89,8 +89,12 @@ seed_root_subpath() {
         */versions/*)
             suffix=${value##*/versions/}
             prefix=${value%/versions/*}
-            if is_sha "$suffix" && [ -n "$prefix" ]; then
-                printf '%s' "$prefix"
+            if is_sha "$suffix"; then
+                if [ -n "$prefix" ]; then
+                    printf '%s' "$prefix"
+                else
+                    printf '%s' "/"
+                fi
                 return 0
             fi
             ;;
