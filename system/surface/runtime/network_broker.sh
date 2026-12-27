@@ -26,6 +26,10 @@ WPA_CONF=$STATE_DIR/wpa.conf
 # The boot/Wizard network owner retains the only WPA control socket and PID.
 # The Surface broker consumes that owner; it never starts a second namespace.
 WPA_CTRL_DIR=/run/ordax-wpa-supplicant
+# wpa_cli creates and removes a client socket on every call, in /tmp unless
+# told otherwise. On the USB that is the stick: the 15 s link check alone cost
+# 150-230 KB/min of ext4 journal with nobody using the computer.
+WPA_CLIENT_DIR=${ORDAX_WPA_CLIENT_DIR:-/run}
 WPA_PID_FILE=/run/ordax-wpa-supplicant.pid
 # DHCP daemon pidfiles live beside the WPA owner pidfile by default.
 DHCP_PID_DIR=${ORDAX_DHCP_PID_DIR:-/run}
@@ -495,12 +499,12 @@ capture_scan() {
 }
 
 wpa_ping() {
-    /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$1" ping 2>/dev/null |
+    /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$1" ping 2>/dev/null |
         bounded 3 /bin/busybox grep -qx PONG
 }
 
 wpa_status() {
-    /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$1" status 2>/dev/null
+    /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$1" status 2>/dev/null
 }
 
 wpa_field() {
@@ -717,7 +721,7 @@ stop_wifi() {
         return 1
     fi
     if [ "$_stopw_ping_ok" -eq 1 ]; then
-        /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$wifi" terminate >/dev/null 2>&1 || {
+        /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$wifi" terminate >/dev/null 2>&1 || {
             log_broker "wpa-terminate-failed iface=$wifi"
             return 1
         }
@@ -746,10 +750,10 @@ nudge_wpa() {
     case "$2" in
         INTERFACE_DISABLED)
             /bin/busybox timeout -k 1 3 "$IP_BIN" link set "$1" up >/dev/null 2>&1 || true
-            /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$1" reconnect >/dev/null 2>&1 || true
+            /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$1" reconnect >/dev/null 2>&1 || true
             ;;
         DISCONNECTED|INACTIVE|SCANNING)
-            /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$1" reassociate >/dev/null 2>&1 || true
+            /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$1" reassociate >/dev/null 2>&1 || true
             ;;
         *)
             return 0
@@ -795,7 +799,7 @@ wait_for_wifi_link() {
             wifi_wait_reason=ssid-mismatch
             if [ "$_wait_nudges" -lt 2 ] &&
                 [ $((_wait_attempts - _wait_last_nudge)) -ge 4 ]; then
-                /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$wifi" reassociate >/dev/null 2>&1 || true
+                /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$wifi" reassociate >/dev/null 2>&1 || true
                 log_broker "wpa-reassociate iface=$wifi state=COMPLETED reason=ssid-mismatch"
                 _wait_nudges=$((_wait_nudges + 1))
                 _wait_last_nudge=$_wait_attempts

@@ -140,6 +140,9 @@ export function mountNetworkQuickPanel(
   };
 
   const captureInteraction = () => {
+    // A closed panel has no scroll or focus to keep, and asking for its scroll
+    // position forces a layout of the whole page during startup.
+    if (panel.hidden && !focusPasswordRequested) return null;
     const activeElement = documentObject.activeElement;
     const activeInside = activeElement && content.contains(activeElement);
     const passwordInput = content.querySelector("[data-quick-wifi-password]");
