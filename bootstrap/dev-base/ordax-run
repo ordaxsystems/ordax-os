@@ -392,6 +392,13 @@ trap 'forward_signal TERM' TERM
 trap cleanup_runtime EXIT
 
 # The optional service does not participate in boot-health or update gates.
+# Its start reads the whole 568 MB model from the stick: after the first
+# healthy screen, or two minutes, never beside the desktop's own reads.
+first_screen_wait=120
+while [ "$first_screen_wait" -gt 0 ] && process_alive "$ENTRY_PID" && [ ! -s "$UPDATE_RUN_DIR/healthy-sha" ]; do
+    bb sleep 1
+    first_screen_wait=$((first_screen_wait - 1))
+done
 local_ai_lifecycle start
 
 # Observe late signed Aura staging only after the Surface has started.

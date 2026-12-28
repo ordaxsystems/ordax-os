@@ -63,6 +63,42 @@ class CriticalPathWaits(unittest.TestCase):
         self.assertEqual(int("223D", 16), 8765)
         subprocess.run(["grep", "-q", ": 0100007F:223D 00000000:0000 0A "], input=listening, text=True, check=True)
 
+    def owns_the_disk(self, pending: int, manual: int, elapsed: int) -> bool:
+        return sh(f'''
+            OWNER_INITIAL_HEALTH_PENDING={pending}; OWNER_MANUAL_CHECK={manual}; OWNER_INITIAL_HEALTH_SINCE=100
+            owner_monotonic_seconds() {{ echo {100 + elapsed}; }}
+            {function("system/supervisor", "first_screen_owns_the_disk")}
+            if first_screen_owns_the_disk; then echo yes; else echo no; fi''') == "yes\n"
+
+    def test_update_search_waits_for_the_first_screen_but_never_for_long(self):
+        self.assertTrue(self.owns_the_disk(1, 0, 5))
+        self.assertFalse(self.owns_the_disk(0, 0, 5))
+        self.assertFalse(self.owns_the_disk(1, 1, 5))
+        self.assertFalse(self.owns_the_disk(1, 0, 120))
+
+    def test_agents_let_the_first_screen_go_first(self):
+        for agent in ("system/rescue/agent.sh", "system/services/base-update/agent.sh",
+                      "system/services/telemetry/base-agent.sh"):
+            text = (ROOT / agent).read_text(encoding="utf-8")
+            wait = text[text.index("\nfirst_screen_wait="):text.index("\nwhile :; do\n")]
+            with self.subTest(agent=agent), tempfile.TemporaryDirectory() as temporary:
+                base = Path(temporary)
+                (base / "run/ordax-surface").mkdir(parents=True)
+                (base / "run/ordax-update").mkdir()
+                run = (wait.replace("/run/", f"{base}/run/").replace("/bin/busybox sleep 1", "slept")
+                       + "\necho left=$first_screen_wait")
+                tools = f'''DISTRIBUTION_PROFILE=owner-development
+                    slept() {{ [ "$first_screen_wait" -ne 80 ] || echo sha >{base}/run/ordax-update/healthy-sha; }}'''
+                self.assertEqual(sh(tools + run), "left=79\n")
+                (base / "run/ordax-update/healthy-sha").unlink()
+                self.assertEqual(sh("DISTRIBUTION_PROFILE=owner-development; slept() { :; }" + run), "left=0\n")
+
+    def test_local_model_is_read_after_the_first_screen(self):
+        run = (ROOT / "bootstrap/dev-base/ordax-run").read_text(encoding="utf-8")
+        spawn = run.index('    "$ENTRYPOINT" &')
+        self.assertLess(run.index('[ ! -s "$UPDATE_RUN_DIR/healthy-sha" ]', spawn),
+                        run.index("local_ai_lifecycle start", spawn))
+
 
 if __name__ == "__main__":
     unittest.main()
