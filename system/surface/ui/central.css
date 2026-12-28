@@ -356,6 +356,13 @@
 .meridian-native-workspace .ordax-window-body:has(> .ordax-app-extension > .ordax-owner-app) { display:block; padding:0; overflow:hidden; }
 .meridian-native-workspace .ordax-app-extension:has(> .ordax-owner-app) { height:100%; min-height:0; margin:0; padding:0; border:0; border-radius:0; }
 .ordax-owner-app { height:100%; min-height:0; overflow:auto; }
+.ordax-app-extension:has(> .ordax-external-disks) { display:flex; flex-direction:column; }
+.ordax-external-disks + .ordax-owner-app { flex:1; }
+.ordax-external-disks:not([hidden]) { flex:none; padding:.5rem 1rem; border-bottom:1px solid var(--ct-glass-line); }
+.ordax-external-disks > div:not([hidden], :first-child), .ordax-external-disks > div > div { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .75rem; min-height:2.75rem; }
+.ordax-external-disks strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ordax-external-disks p { margin:.25rem 0; }
+.ordax-external-disks p:empty { display:none; }
 /* The list scrolls by itself, so places, buttons and the chosen file stay in sight. */
 .ordax-owner-app :is(.ordax-files-component-frame, .ordax-files-component-frame > div, .ordax-files-view) { height:100%; min-height:0; }
 .ordax-owner-app :is([data-window-id="notes"], [data-window-id="notes"] > .ordax-app-extension, .ordax-notes-view) { height:100%; min-height:0; }
@@ -422,6 +429,8 @@
 }
 .meridian-native-workspace .ordax-ask-answer[hidden] { display:none; }
 .meridian-native-workspace .ordax-ask-answer p { margin:0; }
+.meridian-native-workspace .ordax-ask-items { max-height:min(16rem, 36vh); margin:.5rem 0 0; padding:0 0 0 1.125rem; overflow-y:auto; font-size:.875rem; overflow-wrap:anywhere; white-space:pre-wrap; }
+.meridian-native-workspace .ordax-ask-items[hidden] { display:none; }
 .meridian-native-workspace .ordax-ask-origin { display:block; margin-top:.5rem; color:#cfc7b8; font-size:.8125rem; }
 .meridian-native-workspace .ordax-ask-origin[hidden] { display:none; }
 .meridian-native-workspace .ordax-ask-choices { display:flex; flex-wrap:wrap; gap:.5rem; }
@@ -431,7 +440,7 @@
   border-radius:12px; background:rgb(255 255 255 / 8%); color:var(--ct-ink); font:inherit; text-overflow:ellipsis; white-space:nowrap;
 }
 .meridian-native-workspace .ordax-ask-choices button:is(:hover, :focus-visible) { border-color:rgb(255 255 255 / 45%); }
-.meridian-native-workspace .ordax-ask-origin button { margin-left:.5rem; padding:0; border:0; background:transparent; color:var(--ct-ink); font:inherit; text-decoration:underline; cursor:pointer; }
+.meridian-native-workspace :is(.ordax-ask-origin, .ordax-ask-items) button { margin-left:.5rem; padding:0; border:0; background:transparent; color:var(--ct-ink); font:inherit; text-decoration:underline; cursor:pointer; }
 .meridian-native-workspace .ordax-ask-setup { display:grid; gap:.625rem; margin-top:.625rem; font-size:.875rem; }
 .meridian-native-workspace .ordax-ask-setup [hidden] { display:none; }
 .meridian-native-workspace .ordax-ask-setup p { color:#cfc7b8; }

@@ -54,9 +54,11 @@ from native_local_ai_bridge import (
 from native_account_gateway import NativeAccountGateway, NativeAccountGatewayError, verified_account_session_reply
 from native_account_vault import AccountVaultError
 import owner_ai
+import owner_ask_files
 import owner_ask_voice
 import owner_brain
 import owner_dev_apps
+import owner_external_disks
 import owner_health
 from native_component_slots import (
     COMPONENT_MODULE_PREFIX,
@@ -257,7 +259,7 @@ FILE_IMPORT_PATH = "/__ordax/native/file-import"
 USER_FILE_PATHS = frozenset({
     FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH,
     IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH,
-    FILE_IMPORT_PATH, owner_dev_apps.FILE_PATH, *(owner_dev_apps.DATA_PATH + app for app in owner_dev_apps.DATA_APPS),
+    FILE_IMPORT_PATH, owner_external_disks.PATH, owner_dev_apps.FILE_PATH, *(owner_dev_apps.DATA_PATH + app for app in owner_dev_apps.DATA_APPS),
 })
 METRICS_PATH = "/__ordax/native/metrics"
 RECOVERY_STATUS_PATH = "/__ordax/native/recovery-status"
@@ -335,7 +337,7 @@ LOCKED_SENSITIVE_POST_PATHS = frozenset({
     AUDIO_OUTPUTS_PATH, DEVTOOLS_PATH, OWNER_NOTES_PATH,
     CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH,
     OWNER_VOICE_PATH, OWNER_ROUTINES_PATH,
-    owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH,
+    owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH, owner_ask_files.PATH,
     SYNC_STATE_PATH, SYNC_CHECKPOINT_PATH, PROJECT_STATE_PATH,
     MEMORY_PATH, DIAGNOSTIC_JOURNAL_PATH, NETWORK_MANAGEMENT_PATH,
 })
@@ -4299,9 +4301,11 @@ def open_user_directory(user_root: str, logical_path: str) -> int:
     if not valid_logical_file_path(logical_path):
         raise ValueError("invalid logical file-space path")
     os.makedirs(user_root, mode=0o700, exist_ok=True)
-    descriptor = os.open(user_root, _directory_open_flags())
+    segments = logical_path.split("/")[1:]
+    external = owner_external_disks.folder(segments[0])
+    descriptor = os.open(external or user_root, _directory_open_flags())
     try:
-        for segment in logical_path.split("/")[1:]:
+        for segment in segments[1:] if external else segments:
             if not segment:
                 continue
             next_descriptor = os.open(segment, _directory_open_flags(), dir_fd=descriptor)
@@ -5676,7 +5680,10 @@ class NativeHostServer(ThreadingHTTPServer):
         self.ask_assistant = owner_ai.Assistant()
         self.ask_recorder = owner_ask_voice.Recorder(
             lambda: self.audio_outputs_provider.microphone(), lambda: self.local_session_locked)
+        self.ask_files = owner_ask_files.AskFiles(self)
         self.owner_dev_apps = None
+        self.external_disks = None
+        self.disk_copy = None
         self.component_channel_bin = component_channel_bin
         self.component_trust_path = component_trust_path
         self.component_slot_root = component_slot_root
@@ -5987,6 +5994,22 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             self._empty(400)
             return
         self._write_local_ai_result(status, response_body)
+
+    def _serve_ask_files(self) -> None:
+        if self.server.owner_dev_apps is None or self.path != owner_ask_files.PATH:
+            self._empty(404)
+            return
+        try:
+            answer = self.server.ask_files.serve(
+                self._read_json_body(owner_ask_files.MAX_BODY) or {}, _owner_state_root(self.server))
+            self._empty(204) if answer is None else self._write_json(200, answer)
+        except owner_brain.BrainError as exc:
+            self._write_json(502, {"reason": str(exc), "retryAfter": exc.retry_after})
+        except Exception as exc:  # one word for the page; the words of the owner stay out of the log
+            reason = owner_ask_files.reason_of(exc)
+            if reason == "failed":
+                print(f"ordax-native-host: ask action failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+            self._write_json(409, {"reason": reason})
 
     def _serve_owner_brain(self, parsed_path: str) -> None:
         if self.server.owner_dev_apps is None or self.path != parsed_path:
@@ -6673,6 +6696,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 print(f"ordax-native-host: audio output discovery unavailable: {exc}", file=sys.stderr, flush=True)
                 self._empty(503)
             return
+        if parsed_path == owner_external_disks.PATH:
+            self._serve_external_disks()
+            return
         if parsed_path == owner_health.PATH:
             if self.client_address[0] != "127.0.0.1" or self.server.owner_dev_apps is None or urlsplit(self.path).query:
                 self._empty(404)
@@ -7311,6 +7337,38 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         self._do_POST()
 
+    def _serve_external_disks(self, payload: dict | None = None) -> None:
+        disks = self.server.external_disks
+        if disks is None or self.path != owner_external_disks.PATH:
+            self._empty(404)
+            return
+        try:
+            if payload is None:
+                self._write_json(200, {**disks.read(), "copy": self.server.disk_copy.state})
+            elif payload == {"action": "stop-copy"}:
+                self.server.disk_copy.stop.set()
+                self._write_json(200, {})
+            elif set(payload) == {"action", "id", "path"} and payload["action"] == "copy":
+                self.server.disk_copy.start(payload["path"], disks.opened(payload["id"]))
+                self._write_json(202, {})
+            elif set(payload) == {"action", "id"} and payload["action"] == "save-mine":
+                self.server.disk_copy.save_mine(disks.opened(payload["id"]))
+                self._write_json(202, {})
+            elif set(payload) != {"action", "id"} or payload["action"] not in ("open", "remove"):
+                self._empty(400)
+            elif payload["action"] == "open":
+                self._write_json(200, {"folder": disks.open(payload["id"])})
+            else:
+                disks.remove(payload["id"])
+                self._write_json(200, {"folder": None})
+        except owner_external_disks.ExternalDiskError as exc:
+            self._write_json(409, {"reason": str(exc)})
+        except ValueError:
+            self._empty(400)
+        except OSError as exc:
+            print(f"ordax-native-host: external disks unavailable: {exc}", file=sys.stderr, flush=True)
+            self._empty(503)
+
     def _serve_owner_dev_data(self, app: str) -> None:
         if self.server.owner_dev_apps is None:
             self._empty(404)
@@ -7403,6 +7461,12 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path in (owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH):
             self._serve_owner_brain(parsed_path)
+            return
+        if parsed_path == owner_ask_files.PATH:
+            self._serve_ask_files()
+            return
+        if parsed_path == owner_external_disks.PATH:
+            self._serve_external_disks(self._read_json_body() or {})
             return
         if parsed_path.startswith(owner_dev_apps.DATA_PATH):
             self._serve_owner_dev_data(parsed_path.removeprefix(owner_dev_apps.DATA_PATH))

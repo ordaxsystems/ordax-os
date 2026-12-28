@@ -9,7 +9,8 @@ const PROBLEMS = Object.freeze({
   silent: "Não entendi nenhuma fala. Tente de novo, mais perto do microfone.",
 });
 
-const receiver = (provider) => (provider.startsWith("forge:") ? `${provider.slice(6)}, passando pelo Forge` : nameOf(provider));
+/** Who receives what is sent, in the owner's words. */
+export const receiver = (provider) => (provider.startsWith("forge:") ? `${provider.slice(6)}, passando pelo Forge` : nameOf(provider));
 
 /** send(action) => the host's answer, null while no AI is connected; it throws { reason, retryAfter, provider }. */
 export function createVoice({ send, setup }) {

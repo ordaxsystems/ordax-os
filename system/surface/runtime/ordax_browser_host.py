@@ -59,6 +59,7 @@ from owner_files import OwnerFilesWindow
 from overlay_placement import ExactPlacement  # type: ignore  # noqa: E402
 from owner_panel import OwnerPanels, checked_area
 from owner_remote_access import OwnerRemoteAccessWindow
+from owner_screenshot import OwnerScreenshot
 from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri, page_made_uri
 from native_app_data_port_bootstrap import (
     DEFAULT_APP_DATA_PORT_BOOTSTRAP_PATH,
@@ -532,6 +533,10 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.register_shortcut(accelerator, action, focus_surface)
         if self.distribution_profile == "owner-development":
             self.register_shortcut("<Primary>space", "focus-ask", True)
+            self.owner_screenshot = OwnerScreenshot(
+                os.path.join(self.download_user_root, "Imagens"),
+                lambda name: GLib.idle_add(self.emit_host_event, {"type": "owner-screenshot", "name": name}))
+            self.window.connect("key-press-event", self.owner_screenshot.on_key)
         self.window.connect("key-press-event", self.page_tools.on_key)
         # This window is the system: GTK's own bar only offered to close it.
         self.window.set_decorated(False)
@@ -1620,6 +1625,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.browser_session.persist(
                 ((tab_id, tab.url) for tab_id, tab in self.tabs.items()),
                 self.active_tab_id,
+                {tab.url: tab.title for tab in self.tabs.values()},
             )
         except (OSError, ValueError) as exc:
             print(f"ordax-browser-host: could not persist tab session: {exc}", file=sys.stderr, flush=True)
@@ -1637,7 +1643,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         previous_active = self.active_tab_id
         try:
             for index, url in enumerate(state.urls, start=1):
-                self.open_tab(f"tab-{index}", url)
+                self.open_tab(f"tab-{index}", url, parked_title=state.titles.get(url, ""))
             if state.active_index is not None:
                 self.activate_tab(f"tab-{state.active_index + 1}")
         except Exception:

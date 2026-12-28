@@ -52,6 +52,10 @@ const kinds = {
   "apaga as fotos da praia": ["not-yet-safe"],
   "faz o notebook desligar às dez": ["not-yet-safe"],
   "toca o som do mar": ["open-site", "https://www.youtube.com/results?search_query=som%20do%20mar"],
+  "organizar downloads": ["organize-downloads"],
+  "Organiza a minha pasta de Downloads, por favor": ["organize-downloads"],
+  "listar os arquivos de Documentos": ["list-folder", "documentos"],
+  "o que tem em downloads?": ["list-folder", "downloads"],
   "   ": ["empty"],
 };
 for (const [said, [kind, value]] of Object.entries(kinds)) {
@@ -59,7 +63,7 @@ for (const [said, [kind, value]] of Object.entries(kinds)) {
     const request = understand(said);
     assert.equal(request.kind, kind, JSON.stringify(request));
     if (value !== undefined) {
-      assert.equal(request.url ?? request.appId ?? request.percent ?? request.step ?? request.muted ?? request.query, value);
+      assert.equal(request.url ?? request.appId ?? request.percent ?? request.step ?? request.muted ?? request.path ?? request.query, value);
     }
   });
 }

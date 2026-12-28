@@ -736,9 +736,19 @@ reap_stale_runtime_processes() {
     return 1
 }
 
+# USB disks the owner opened sit under the runtime's /run and would keep it busy.
+release_external_disks() {
+    for external_disk in "$1"/run/ordax-external/*; do
+        [ -d "$external_disk" ] || continue
+        /bin/busybox umount "$external_disk" >>"$HOST_LOG" 2>&1 || true
+        /bin/busybox rmdir "$external_disk" >/dev/null 2>&1 || true
+    done
+}
+
 clear_runtime_mounts_at() {
     runtime_root=$1
     [ -d "$runtime_root" ] || return 0
+    release_external_disks "$runtime_root"
     for target in \
         "$runtime_root/srv/ordax-power-receipts" \
         "$runtime_root/var/lib/bluetooth" \
@@ -844,6 +854,7 @@ cleanup() {
         STATE_BOUND=0
     fi
     if [ "$RUN_BOUND" -eq 1 ]; then
+        release_external_disks "$RUNTIME_ROOT"
         /bin/busybox umount "$RUNTIME_ROOT/run" >/dev/null 2>&1 || true
         RUN_BOUND=0
     fi

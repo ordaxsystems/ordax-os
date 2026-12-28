@@ -2,7 +2,7 @@
 """Tells the Supervisor whether a restart would interrupt the owner.
 
 One word in tmpfs: seconds since the last key, click or touch, or "playing"
-while there is sound or a download. It never records what was typed or where.
+while there is sound, a download or a copy to a disk. It never records what was typed or where.
 """
 from __future__ import annotations
 
@@ -12,9 +12,35 @@ from typing import Callable
 
 ACTIVITY_FILE = "/run/ordax-update/owner-activity"
 PUBLISH_SECONDS = 15
+# Touched by a running disk copy, in another process; an old one is a leftover.
+COPYING_FILE = "/run/ordax-update/owner-copying"
+COPYING_SECONDS = 120
 # Passive hooks: GTK still delivers every event exactly as before.
 INPUT_SIGNALS = ("key-press-event", "button-press-event", "motion-notify-event",
                  "scroll-event", "touch-event")
+
+
+def copy_running(path: str = COPYING_FILE) -> bool:
+    try:
+        return time.time() - os.stat(path).st_mtime < COPYING_SECONDS
+    except OSError:
+        return False
+
+
+def mark_copy(path: str = COPYING_FILE) -> None:
+    try:
+        with open(path, "wb"):
+            os.utime(path)
+    except OSError:
+        # Without the mark an update may cut the copy, as before.
+        pass
+
+
+def forget_copy(path: str = COPYING_FILE) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 
 class OwnerActivity:
@@ -43,7 +69,7 @@ class OwnerActivity:
         if self.used:
             self.used = False
             self.last_input = now
-        if self.playing():
+        if self.playing() or copy_running():
             return "playing"
         # Untouched since it opened: a pending update may enter right away.
         return "86400" if self.last_input is None else str(int(now - self.last_input))

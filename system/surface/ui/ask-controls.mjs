@@ -21,12 +21,14 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
   const answer = node("div", "ordax-ask-answer", { hidden: true });
   const words = node("p", "");
   words.setAttribute("role", "status");
+  const items = node("ul", "ordax-ask-items", { tabIndex: 0 });
   const choices = node("div", "ordax-ask-choices");
   const setup = node("div", "");
   const origin = node("small", "ordax-ask-origin", { hidden: true, textContent: copy.fromAi });
   const adjust = node("button", "", { type: "button", textContent: copy.adjust, hidden: !ask.setup });
-  origin.append(adjust);
-  answer.append(words, choices, setup, origin);
+  const past = node("button", "", { type: "button", textContent: copy.history, hidden: !ask.history });
+  origin.append(adjust, past);
+  answer.append(words, items, choices, setup, origin);
   const microphone = node("button", "ordax-ask-microphone", { type: "button", hidden: !voice, innerHTML: MICROPHONE });
   launcher.before(area);
   form.append(input, microphone, launcher);
@@ -36,13 +38,21 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
   let turn = 0;
   let openForm = null;
   let hearing = null; // null, "starting" or "live": the microphone may be open
+  const button = (choice) => {
+    const made = node("button", "", { type: "button", textContent: choice.label });
+    made.addEventListener("click", () => run(async () => choice.run()), { signal: listeners.signal });
+    return made;
+  };
   const show = (reply) => {
     words.textContent = reply?.text ?? "";
-    choices.replaceChildren(...(reply?.choices ?? []).map((choice) => {
-      const button = node("button", "", { type: "button", textContent: choice.label });
-      button.addEventListener("click", () => run(async () => choice.run()), { signal: listeners.signal });
-      return button;
+    // An item is a line of text, or { text, label, run } with a button of its own.
+    items.replaceChildren(...(reply?.items ?? []).map((item) => {
+      const line = node("li", "", { textContent: item.text ?? item });
+      if (item.run) line.append(button(item));
+      return line;
     }));
+    items.hidden = !reply?.items?.length;
+    choices.replaceChildren(...(reply?.choices ?? []).map(button));
     openForm?.destroy();
     openForm = reply?.form ? createAskSetupForm(documentObject, reply.form, { finish: show, cancel: () => show(null) }) : null;
     setup.replaceChildren(...(openForm ? [openForm.form] : []));
@@ -123,6 +133,7 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
     }, { capture: true, signal: listeners.signal });
   }
   adjust.addEventListener("click", () => run(ask.setup), { signal: listeners.signal });
+  past.addEventListener("click", () => run(ask.history), { signal: listeners.signal });
   area.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || launcher.contains(event.target) || (!input.value && answer.hidden)) return;
     event.stopPropagation();

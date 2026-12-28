@@ -40,25 +40,39 @@ export function searchUrl(query, site = "web") {
 }
 
 const none = Object.freeze({});
+const text = (maxLength) => Object.freeze({ type: "string", maxLength });
 const integer = (minimum, maximum) => Object.freeze({ type: "integer", minimum, maximum });
 
 /**
  * What the AI may choose. `confirm` is the button the owner must press first:
  * anything that touches the network, the power or data needs one. Turning the
- * Wi-Fi off has none here because its handler already asks everyone.
+ * Wi-Fi off and changing files have none here because their handlers already
+ * ask everyone. `afterReading` is the button for the rest of what changes
+ * something: from the moment a file was read, those wait for the owner too.
+ * `onHost` changes are planned, shown and done by the host (files.mjs).
  */
 export const ACTIONS = Object.freeze({
-  "open-app": { does: "abre um app do sistema", fields: { appId: { type: "string", enum: APPS.map(([id]) => id) } } },
-  "open-site": { does: "abre uma página", fields: { url: { type: "string", maxLength: 500 } } },
-  volume: { does: "põe o volume em um valor", fields: { percent: integer(0, 100) } },
-  "volume-step": { does: "sobe ou desce o volume", fields: { step: integer(-50, 50) } },
+  "open-app": { does: "abre um app do sistema", fields: { appId: { type: "string", enum: APPS.map(([id]) => id) } }, afterReading: ({ label }) => `Abrir ${label}` },
+  "open-site": { does: "abre uma página", fields: { url: text(500) }, afterReading: ({ label }) => `Abrir ${label}` },
+  volume: { does: "põe o volume em um valor", fields: { percent: integer(0, 100) }, afterReading: ({ percent }) => `Pôr o volume em ${percent}%` },
+  "volume-step": { does: "sobe ou desce o volume", fields: { step: integer(-50, 50) }, afterReading: ({ step }) => `Mudar o volume em ${step}` },
   "volume-status": { does: "diz o volume atual", fields: none },
-  mute: { does: "liga ou desliga o mudo", fields: { muted: { type: "boolean" } } },
+  mute: { does: "liga ou desliga o mudo", fields: { muted: { type: "boolean" } }, afterReading: ({ muted }) => (muted ? "Desligar o som" : "Ligar o som") },
   "wifi-status": { does: "diz como está a conexão", fields: none },
   "wifi-list": { does: "lista as redes Wi-Fi por perto", fields: none },
   "wifi-on": { does: "conecta à rede Wi-Fi salva", fields: none, confirm: "Conectar o Wi-Fi" },
   "wifi-off": { does: "desconecta o Wi-Fi", fields: none },
-  "find-file": { does: "procura um arquivo da pessoa pelo nome", fields: { query: { type: "string", maxLength: 100 } } },
+  "find-file": { does: "procura um arquivo da pessoa pelo nome", fields: { query: text(100) } },
+  "list-folder": { does: "mostra o que há em uma pasta", fields: { path: text(300) } },
+  "create-folder": { onHost: true, does: "cria a pasta desse caminho", fields: { path: text(300) } },
+  "move-file": { onHost: true, does: "move um arquivo ou pasta para outra pasta", fields: { from: text(300), to: text(300) } },
+  "rename-file": { onHost: true, does: "troca o nome de um arquivo ou pasta", fields: { path: text(300), name: text(200) } },
+  "trash-file": { onHost: true, does: "manda um arquivo ou pasta para a Lixeira", fields: { path: text(300) } },
+  "organize-downloads": { onHost: true, does: "separa Downloads em pastas por tipo", fields: none },
+  "read-file": { does: "lê um arquivo de texto para resumir ou responder sobre ele", fields: { path: text(300) } },
+  "create-note": { onHost: true, does: "cria uma nota", fields: { title: text(120), text: text(4000) } },
+  "append-note": { onHost: true, does: "acrescenta texto ao fim de uma nota que já existe", fields: { title: text(120), text: text(4000) } },
+  "create-reminder": { onHost: true, does: "avisa a pessoa em um dia e hora", fields: { text: text(200), when: { ...text(16), hint: "AAAA-MM-DDTHH:MM" } } },
   status: { does: "diz temperatura, memória, espaço e rede do computador", fields: none },
 });
 
@@ -85,14 +99,31 @@ function site(address) {
 export function checkAction(choice) {
   if (choice === null || typeof choice !== "object" || !Object.hasOwn(ACTIONS, choice.action)) return null;
   const { action, ...values } = choice;
-  const { fields, confirm } = ACTIONS[action];
+  const { fields, confirm, afterReading } = ACTIONS[action];
   const names = Object.keys(fields);
   if (Object.keys(values).length !== names.length
       || !names.every((name) => Object.hasOwn(values, name) && fits(fields[name], values[name]))) return null;
   if (action === "open-site") {
     const page = site(values.url);
-    return page && { request: { kind: action, url: page.url, label: page.label }, confirm: page.confirm, detail: page.url };
+    return page && { request: { kind: action, url: page.url, label: page.label }, confirm: page.confirm, afterReading: afterReading(page), detail: page.url };
   }
   const label = action === "open-app" ? { label: APPS.find(([id]) => id === values.appId)[1] } : {};
-  return { request: { kind: action, ...values, ...label }, confirm };
+  return { request: { kind: action, ...values, ...label }, confirm, afterReading: afterReading?.({ ...values, ...label }) };
+}
+
+/**
+ * A short plan, { steps: [choice, …] }: each step passes the same list, and one
+ * bad step refuses them all. Looking and reading are not steps, and the Wi-Fi
+ * is never cut in the middle of a plan. Null when it is not one.
+ */
+export function checkPlan({ steps, ...rest }) {
+  if (!Array.isArray(steps) || steps.length < 1 || steps.length > 5 || Object.keys(rest).length > 0) return null;
+  const checked = steps.map(checkAction);
+  if (!checked.every((step) => step && (ACTIONS[step.request.kind].onHost || step.confirm || step.afterReading))) return null;
+  const here = checked.filter((step) => !ACTIONS[step.request.kind].onHost);
+  return {
+    kind: "plan",
+    host: checked.filter((step) => !here.includes(step)).map((step) => step.request),
+    here: here.map((step) => ({ request: step.request, label: `${step.confirm ?? step.afterReading}${step.detail ? ` (${step.detail})` : ""}` })),
+  };
 }

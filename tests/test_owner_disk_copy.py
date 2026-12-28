@@ -1,0 +1,107 @@
+import errno
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+RUNTIME = Path(__file__).resolve().parents[1] / "system/surface/runtime"
+sys.path.insert(0, str(RUNTIME))
+import owner_disk_copy  # noqa: E402
+import owner_external_disks as disks  # noqa: E402
+
+DISK = "Disco USB Fotos"
+
+
+class DiskCopyTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home, self.disk = Path(directory.name, "home"), Path(directory.name, "disk")
+        for folder in ("Downloads", "Imagens/férias/dia 1"):
+            (self.home / folder).mkdir(parents=True)
+        self.disk.mkdir()
+        (self.home / "Imagens/férias/dia 1/a.jpg").write_bytes(b"a" * 3_000_000)
+        (self.home / "Imagens/férias/b.txt").write_text("b")
+        for patch in (mock.patch.object(disks, "folder", lambda name: str(self.disk) if name == DISK else None),
+                      mock.patch.object(owner_disk_copy, "KEEP_FREE", 0)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.copy = owner_disk_copy.DiskCopy(str(self.home))
+
+    def run_copy(self, path):
+        self.copy.start(path, DISK) if path else self.copy.save_mine(DISK)
+        end = time.monotonic() + 20
+        while self.copy.state["state"] == "running" and time.monotonic() < end:
+            time.sleep(0.01)
+        return self.copy.state
+
+    def test_a_backup_takes_files_and_notes_and_leaves_the_browser(self):
+        for name in ("browser", ".oculta", "audio-state"):
+            (self.home / name).mkdir()
+            (self.home / name / "cookies").write_text("segredo")
+        with tempfile.TemporaryDirectory() as notes:
+            self.copy.notes_root = notes
+            for title in ("Lista: casa/rua?", "Lista: casa/rua?"):
+                owner_disk_copy.owner_ask_notes.Notes(notes).create(title, "pão")
+            self.assertEqual(self.run_copy(None)["state"], "done")
+            self.assertEqual(self.run_copy(None)["state"], "done")
+        first, second = sorted(os.listdir(self.disk), key=len)
+        self.assertRegex(first, r"^Cópia do OrdaX \d{4}-\d\d-\d\d$")
+        self.assertEqual(second, f"{first} (2)")
+        self.assertEqual(sorted(os.listdir(self.disk / first)), ["Downloads", "Imagens", "Notas"])
+        self.assertEqual((self.disk / first / "Imagens/férias/b.txt").read_text(), "b")
+        self.assertEqual(sorted(os.listdir(self.disk / first / "Notas")), ["Lista casa rua (2).txt", "Lista casa rua.txt"])
+        self.assertEqual((self.disk / first / "Notas/Lista casa rua.txt").read_text(), "pão")
+
+    def test_a_folder_goes_and_comes_back_whole_and_replaces_nothing(self):
+        os.symlink("/etc", self.home / "Imagens/férias/atalho")
+        os.mkfifo(self.home / "Imagens/férias/cano")
+        state = self.run_copy("/Imagens/férias")
+        self.assertEqual((state["state"], state["skipped"], state["bytes"]), ("done", 2, 3_000_001))
+        self.assertEqual((self.disk / "férias/dia 1/a.jpg").read_bytes(), b"a" * 3_000_000)
+        self.assertEqual(sorted(os.listdir(self.disk / "férias")), ["b.txt", "dia 1"])
+        (self.disk / "férias/b.txt").write_text("minha")
+        self.assertEqual(self.run_copy("/Imagens/férias")["state"], "done")
+        self.assertEqual((self.disk / "férias/b.txt").read_text(), "minha")
+        self.assertEqual((self.disk / "férias (2)/b.txt").read_text(), "b")
+        self.assertEqual(self.run_copy(f"/{DISK}/férias/b.txt")["to"], "/Downloads")
+        self.assertEqual((self.home / "Downloads/b.txt").read_text(), "minha")
+
+    def test_a_full_destination_leaves_no_half_file(self):
+        with mock.patch.object(owner_disk_copy.os, "fsync", side_effect=OSError(errno.ENOSPC, "full")):
+            self.assertEqual(self.run_copy("/Imagens/férias/b.txt")["state"], "full")
+        self.assertEqual(os.listdir(self.disk), [])
+
+    def test_the_system_keeps_room_to_breathe(self):
+        (self.disk / "filme.mkv").write_bytes(b"x")
+        with mock.patch.object(owner_disk_copy, "KEEP_FREE", 1 << 60):
+            self.assertEqual(self.run_copy(f"/{DISK}/filme.mkv")["state"], "full")
+            self.assertEqual(self.run_copy("/Imagens/férias/b.txt")["state"], "done")
+        self.assertEqual(os.listdir(self.home / "Downloads"), [])
+
+    def test_one_copy_at_a_time_and_it_can_be_stopped(self):
+        real, copy = os.read, self.copy
+
+        def slow(descriptor, size):
+            with self.assertRaisesRegex(disks.ExternalDiskError, "copying"):
+                copy.start("/Imagens/férias/b.txt", DISK)
+            copy.stop.set()
+            return real(descriptor, size)
+        with mock.patch.object(owner_disk_copy.os, "read", slow):
+            self.assertEqual(self.run_copy("/Imagens/férias/dia 1/a.jpg")["state"], "stopped")
+        self.assertEqual(os.listdir(self.disk), [])
+
+    def test_paths_never_leave_the_owners_space(self):
+        for bad in ("/", f"/{DISK}", "/../etc", "Imagens", "", None, 3):
+            with self.assertRaises(ValueError):
+                self.copy.start(bad, DISK)
+        (self.home / "fora").symlink_to("/etc")
+        with self.assertRaises(OSError):
+            self.copy.start("/fora/passwd", DISK)
+
+
+if __name__ == "__main__":
+    unittest.main()
