@@ -50,6 +50,13 @@ Criar nota e acrescentar no fim de uma nota gravam nos dados do app Notas, no fo
 dele; a janela das Notas precisa estar fechada. Lembrete é um evento do calendário
 local e aparece no sino. Os três mostram o texto exato antes e usam o mesmo bilhete.
 
+## Vários passos
+
+A IA pode devolver `{"steps": [...]}` com até 5 ações da mesma lista. Um passo inválido
+recusa o plano todo; ler, listar e cortar o Wi-Fi não entram; dois passos não mexem no
+mesmo item. Aparece uma lista só, com um botão só, na ordem em que será feita: primeiro
+arquivos, notas e lembretes, depois som e páginas. Se um passo falha, os seguintes não rodam.
+
 ## Voz
 
 O microfone do campo grava só entre o toque do dono e o fim da fala (2 s de

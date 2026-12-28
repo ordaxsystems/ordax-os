@@ -28,7 +28,7 @@ test("a change shows from where to where and only the button sends the ticket", 
   const reply = await ask("coloca o contrato na pasta da casa");
   assert.deepEqual(reply.items, ["Mover contrato.pdf: de Downloads para Documentos/Casa"]);
   assert.deepEqual(reply.choices.map((choice) => choice.label), ["Fazer isto", "Cancelar"]);
-  assert.deepEqual(sent, [{ action: "move-file", from: "contrato", to: "Documentos/Casa" }]);
+  assert.deepEqual(sent, [{ action: "plan", steps: [{ action: "move-file", from: "contrato", to: "Documentos/Casa" }] }]);
   assert.match(reply.choices[1].run().text, /não mexi/);
   assert.equal(sent.length, 1);
   const after = await reply.choices[0].run();
@@ -53,7 +53,7 @@ test("notes and reminders show their words, and an open Notes window comes first
   let open = true;
   const steps = { "create-note": [{ do: "note", to: "Compras", text: "café" }], "create-reminder": [{ do: "remind", to: "2030-01-02T15:30", text: "dentista" }] };
   const files = createFileActions({ setup: () => null, openFolder() {}, timeZone: () => "America/Bahia", notesOpen: () => open,
-    send: async (message) => { sent.push(message); return message.action === "run" ? { done: 1, stopped: null } : { ticket: "t", steps: steps[message.action] }; } });
+    send: async (message) => { sent.push(message); return message.action === "run" ? { done: 1, stopped: null } : { ticket: "t", steps: steps[message.steps[0].action] }; } });
   const note = await files["create-note"]({ kind: "create-note", title: "Compras", text: "café" });
   assert.deepEqual(note.items, ["Criar a nota “Compras”:\ncafé"]);
   const waiting = await note.choices[0].run();
@@ -63,7 +63,34 @@ test("notes and reminders show their words, and an open Notes window comes first
   assert.match((await waiting.choices[0].run()).text, /app Notas/);
   const reminder = await files["create-reminder"]({ kind: "create-reminder", text: "dentista", when: "2030-01-02T15:30" });
   assert.equal(reminder.items[0], "Lembrar em quarta-feira, 2 de janeiro de 2030 às 15:30: dentista");
-  assert.equal(sent.at(-1).timeZone, "America/Bahia");
+  assert.equal(sent.at(-1).steps[0].timeZone, "America/Bahia");
+});
+
+test("a plan is one list and one button, and stops before the rest", async () => {
+  const wanted = { steps: [{ action: "volume", percent: 20 }, { action: "move-file", from: "contrato", to: "Casa" }, { action: "open-site", url: "https://exemplo.com/" }] };
+  let stopped = null;
+  const { ask, sent, done, asked } = computer((message) => (message.action === "run" ? { done: stopped ? 0 : 1, stopped } : { ticket: "t", steps: [MOVE] }), [wanted, wanted, { reply: "oi" }]);
+  const reply = await ask("guarda o contrato, abaixa o som e abre o exemplo");
+  assert.deepEqual(reply.items, ["Mover contrato.pdf: de Downloads para Documentos/Casa", "Pôr o volume em 20%", "Abrir exemplo.com (https://exemplo.com/)"]);
+  assert.deepEqual([sent.length, done], [1, []]);
+  assert.equal((await reply.choices[0].run()).text, "Pronto, fiz tudo. Volume em 20%. Abrindo exemplo.com.");
+  assert.deepEqual(done, [["volume", 20], ["site", "https://exemplo.com/"]]);
+  stopped = "changed";
+  assert.match((await (await ask("de novo, guarda o contrato")).choices[0].run()).text, /Parei no meio: 0 de 3/);
+  assert.equal(done.length, 2);
+  await ask("quem descobriu a penicilina");
+  assert.deepEqual(asked[2].history[0].decision, wanted);
+});
+
+test("one bad step refuses the plan", async () => {
+  const good = { action: "volume", percent: 20 };
+  for (const steps of [[], Array(6).fill(good), "x", [good, { action: "shell", command: "ls" }], [good, { action: "read-file", path: "a" }],
+    [good, { action: "wifi-off" }], [good, { steps: [good] }], [good, null], [good, { ...good, extra: 1 }]]) {
+    const { ask, sent, done } = computer(() => null, [{ steps }]);
+    assert.match((await ask("faz tudo isso")).text, /não sei usar/, JSON.stringify(steps));
+    assert.deepEqual([sent, done], [[], []]);
+  }
+  assert.match((await computer(() => null, [{ steps: [good], reply: "x" }]).ask("faz tudo isso")).text, /não sei usar/);
 });
 
 test("the simple ones need no AI, and problems are said in plain words", async () => {

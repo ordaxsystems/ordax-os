@@ -63,6 +63,8 @@ class AskFilesTests(unittest.TestCase):
         return target
 
     def post(self, action, **values):
+        if action in files.AskFiles.CHANGES:
+            action, values = "plan", {"steps": [{"action": action, **values}]}
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
         connection.request("POST", files.PATH, json.dumps({"action": action, **values}), {"Content-Type": "application/json"})
         response = connection.getresponse()
@@ -258,6 +260,39 @@ class AskFilesTests(unittest.TestCase):
         self.assertTrue(asked["part"])
         self.post("run", ticket=asked["ticket"])
         self.assertLess(len(json.dumps(self.sent[0])), 32 * 1024)
+
+    def test_a_plan_is_checked_whole_and_done_in_order(self):
+        steps = [{"action": "create-folder", "path": "Documentos/Viagem"}, {"action": "create-folder", "path": "Viagem/Recibos"},
+                 {"action": "move-file", "from": "contrato de aluguel", "to": "documentos/viagem/recibos"},
+                 {"action": "create-note", "title": "Viagem", "text": "levar o contrato"}]
+        before = self.tree()
+        plan = self.plan("plan", steps=steps)
+        self.assertEqual([step["to"] for step in plan["steps"]], ["/Documentos/Viagem", "/Documentos/Viagem/Recibos",
+                                                                "/Documentos/Viagem/Recibos/Contrato de Aluguel.pdf", "Viagem"])
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(self.post("run", ticket=plan["ticket"])[1], {"done": 4, "stopped": None})
+        self.assertTrue((self.root / "Documentos/Viagem/Recibos/Contrato de Aluguel.pdf").is_file())
+
+    def test_a_bad_step_refuses_the_whole_plan(self):
+        good = {"action": "create-folder", "path": "Documentos/Nova"}
+        trash = {"action": "trash-file", "path": "Documentos/notas.txt"}
+        before = self.tree()
+        for reason, steps in (("invalid", []), ("invalid", [good] * 6), ("invalid", "x"), ("invalid", [good, {"action": "read-file", "path": "a"}]),
+                              ("invalid", [good, {"action": "run", "ticket": "x"}]), ("invalid", [good, {**trash, "force": True}]),
+                              ("private", [good, {"action": "trash-file", "path": "../state"}]), ("overlap", [good, good]), ("overlap", [trash, trash]),
+                              ("overlap", [trash, {"action": "move-file", "from": "notas", "to": "Imagens"}])):
+            self.refused(reason, "plan", steps=steps)
+        self.write("Documentos/Casa/a.txt", "x")
+        self.refused("overlap", "plan", steps=[{"action": "move-file", "from": "Casa/a", "to": "Imagens"}, {"action": "trash-file", "path": "Documentos/Casa"}])
+        (self.root / "Documentos/Casa/a.txt").unlink()
+        (self.root / "Documentos/Casa").rmdir()
+        self.assertEqual(self.tree(), before)
+
+    def test_a_plan_stops_at_the_first_surprise(self):
+        plan = self.plan("plan", steps=[{"action": "create-folder", "path": "Documentos/Nova"}, {"action": "trash-file", "path": "contrato de aluguel"}])
+        (self.root / "Documentos/Nova").mkdir()
+        self.assertEqual(self.post("run", ticket=plan["ticket"])[1], {"done": 0, "stopped": "exists"})
+        self.assertTrue((self.root / "Downloads/Contrato de Aluguel.pdf").exists())
 
     def do(self, action, **values):
         return self.post("run", ticket=self.plan(action, **values)["ticket"])[1]

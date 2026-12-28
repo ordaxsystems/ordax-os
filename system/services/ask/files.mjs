@@ -1,6 +1,7 @@
 // The owner's files, notes and reminders in "Peça ao OrdaX". The host finds
 // every item, says what a change would do and keeps that plan; the button only
 // sends its ticket back.
+import { ACTIONS } from "./actions.mjs";
 import { explainFailure } from "./requests.mjs";
 import { receiver } from "./voice.mjs";
 
@@ -23,6 +24,7 @@ const PROBLEMS = Object.freeze({
   "note-missing": "Não achei uma nota com esse título.",
   "notes-busy": "O app Notas ainda está gravando. Abra as Notas uma vez e peça de novo.",
   organized: "Não há nada para organizar em Downloads. O que acabou de chegar espera um minuto.",
+  overlap: "Dois passos mexem no mesmo item. Peça um de cada vez.",
   private: "Isso fica fora do meu alcance: itens ocultos, atalhos e arquivos de senha ou chave.",
   "private-inside": "Essa pasta tem itens ocultos, atalhos ou arquivos de senha, então não mexo nela. Use o app Arquivos.",
   "secret-text": "Esse arquivo parece ter uma senha ou chave, então não envio para a IA.",
@@ -76,22 +78,34 @@ export function createFileActions({ send, openFolder, setup, notesOpen = () => f
   const nothing = { label: "Cancelar", run: () => ({ text: "Certo, não mexi em nada." }) };
   const open = (path) => ({ label: `Abrir ${nameOf(path)}`, run: () => { openFolder(path); return { text: `Abrindo ${nameOf(path)}.` }; } });
 
-  const change = (action) => ({ kind: _kind, label: _label, ...fields }) => attempt(async () => {
-    const { ticket, steps } = await send({ action, ...fields });
-    const last = steps.at(-1);
+  /** The host's changes, then what is done `here`: one list, one button. */
+  const plan = ({ host, here }) => attempt(async () => {
+    const { ticket, steps } = host.length === 0 ? { steps: [] } : await send({
+      action: "plan",
+      steps: host.map(({ kind, label: _label, ...fields }) => ({ action: kind, ...fields, ...(kind === "create-reminder" ? { timeZone: timeZone() } : {}) })),
+    });
+    const organizes = host.some(({ kind }) => kind === "organize-downloads");
+    const total = steps.length + here.length;
     const run = () => attempt(async () => {
       if (steps.some((step) => step.do === "note" || step.do === "append") && notesOpen()) {
         return { text: "Feche a janela das Notas primeiro, para uma cópia não apagar a outra.", choices: [{ label: "Já fechei, fazer", run }, nothing] };
       }
-      const { done, stopped } = await send({ action: "run", ticket });
-      if (stopped) return { text: `Parei no meio: ${done} de ${steps.length} feitos. O item seguinte mudou, já existe lá ou não pôde ser mexido.` };
-      if (AFTER[last.do]) return { text: AFTER[last.do] };
-      return { text: "Pronto.", choices: [open(action === "organize-downloads" ? "/Downloads" : last.to.slice(0, last.to.lastIndexOf("/")))] };
+      const { done, stopped } = ticket ? await send({ action: "run", ticket }) : { done: 0 };
+      if (stopped) return { text: `Parei no meio: ${done} de ${total} feitos. O item seguinte mudou, já existe lá ou não pôde ser mexido.` };
+      const said = [];
+      for (const step of here) {
+        const { text, error } = await step.run();
+        if (error) return { text: `Parei no meio: ${done + said.length} de ${total} feitos. ${text}`, error };
+        said.push(text);
+      }
+      if (total > 1 && !organizes) return { text: ["Pronto, fiz tudo.", ...said].join(" ") };
+      if (total === 1 && (AFTER[steps[0]?.do] ?? said[0])) return { text: AFTER[steps[0]?.do] ?? said[0] };
+      return { text: "Pronto.", choices: [open(organizes ? "/Downloads" : steps[0].to.slice(0, steps[0].to.lastIndexOf("/")))] };
     });
     return {
-      text: action === "organize-downloads" ? "Vou fazer só isto. O que não está na lista fica onde está:" : "Vou fazer só isto:",
-      items: steps.map((step) => DESCRIBE[step.do](step)),
-      choices: [{ label: steps.length === 1 ? "Fazer isto" : `Fazer os ${steps.length} passos`, run }, nothing],
+      text: organizes ? "Vou fazer só isto. O que não está na lista fica onde está:" : "Vou fazer só isto:",
+      items: [...steps.map((step) => DESCRIBE[step.do](step)), ...here.map((step) => step.label)],
+      choices: [{ label: total === 1 ? "Fazer isto" : `Fazer os ${total} passos`, run }, nothing],
     };
   });
 
@@ -115,14 +129,9 @@ export function createFileActions({ send, openFolder, setup, notesOpen = () => f
         choices: [open(found.path)],
       };
     }),
-    "create-folder": change("create-folder"),
-    "move-file": change("move-file"),
-    "rename-file": change("rename-file"),
-    "trash-file": change("trash-file"),
-    "organize-downloads": change("organize-downloads"),
-    "create-note": change("create-note"),
-    "append-note": change("append-note"),
-    "create-reminder": (request) => change("create-reminder")({ ...request, timeZone: timeZone() }),
+    plan,
+    ...Object.fromEntries(Object.keys(ACTIONS).filter((action) => ACTIONS[action].onHost)
+      .map((action) => [action, (request) => plan({ host: [request], here: [] })])),
     "read-file": ({ path, question }) => attempt(async () => answer(await send({ action: "read-file", path, question }))),
   });
 }

@@ -40,6 +40,7 @@ KIND_OF = {ending: kind for kind, endings in KINDS.items() for ending in endings
 TICKET_SECONDS = 300
 SETTLED_SECONDS = 60  # a download still arriving changes all the time
 MAX_LISTED = 40
+MAX_STEPS = 5
 MAX_MOVES = 100
 MAX_INSIDE = 2000
 MAX_DEPTH = 32
@@ -191,60 +192,62 @@ class AskFiles:
             raise AskFilesError("main-folder")
         return path
 
-    def _step(self, do: str, source: str | None, target: str | None) -> dict:
+    # `new` holds the folders that earlier steps of the same plan will create.
+
+    def _into(self, path: object, new: list[str]) -> str:
+        wanted = fold("/".join(self._segments(path)))
+        return next((folder for folder in new if wanted in (fold(folder[1:]), fold(split(folder)[1]))), None) or self.find(path)
+
+    def _step(self, do: str, source: str | None, target: str | None, new: list[str]) -> dict:
         marks = self.look(source) if source else []
-        if target and self._exists(target):
+        if target and split(target)[0] not in new and self._exists(target):
             raise AskFilesError("exists")
         return {"do": do, "from": source, "to": target, "marks": marks}
 
-    def _create_folder(self, path: object) -> list[dict]:
+    def _create_folder(self, new: list[str], path: object) -> list[dict]:
         *above, name = self._segments(path)
         if not above:
             raise AskFilesError("where")
-        return [self._step("create", None, f"{self.find('/'.join(above))}/{name}")]
+        return [self._step("create", None, f"{self._into('/'.join(above), new)}/{name}", new)]
 
-    def _move_file(self, source: object, target: object) -> list[dict]:
-        source, target = self._own(self.find(source)), self.find(target)
+    def _move_file(self, new: list[str], source: object, target: object) -> list[dict]:
+        source, target = self._own(self.find(source)), self._into(target, new)
         try:
-            os.close(self._folder(target))
+            if target not in new:
+                os.close(self._folder(target))
         except NotADirectoryError:
             raise AskFilesError("not-folder") from None
         if f"{target}/".startswith(f"{source}/"):
             raise AskFilesError("inside-itself")
-        return [self._step("move", source, f"{target}/{split(source)[1]}")]
+        return [self._step("move", source, f"{target}/{split(source)[1]}", new)]
 
-    def _rename_file(self, path: object, name: object) -> list[dict]:
+    def _rename_file(self, new: list[str], path: object, name: object) -> list[dict]:
         source = self._own(self.find(path))
         if not reachable(name):
             raise AskFilesError("name")
         ending = os.path.splitext(source)[1]
         if ending and not os.path.splitext(name)[1] and not self.look(source)[0][1]:
             name += ending  # "muda para contrato" keeps the .pdf
-        return [self._step("rename", source, f"{split(source)[0]}/{name}")]
+        return [self._step("rename", source, f"{split(source)[0]}/{name}", new)]
 
-    def _trash_file(self, path: object) -> list[dict]:
-        return [self._step("trash", self._own(self.find(path)), None)]
+    def _trash_file(self, new: list[str], path: object) -> list[dict]:
+        return [self._step("trash", self._own(self.find(path)), None, new)]
 
-    def _organize_downloads(self) -> list[dict]:
+    def _organize_downloads(self, _new: list[str]) -> list[dict]:
         base, steps, made = "/Downloads", [], {}
         entries = self._entries(base)
-        folders = {fold(entry["name"]): entry["name"] for entry in entries if entry["kind"] == "directory"}
+        folders = {fold(entry["name"]): f"{base}/{entry['name']}" for entry in entries if entry["kind"] == "directory"}
         for entry in entries:
             kind = KIND_OF.get(os.path.splitext(entry["name"])[1][1:].lower())
             if entry["kind"] != "file" or not kind or time.time() - entry["modifiedAt"] / 1000 < SETTLED_SECONDS:
                 continue
             if len(steps) >= MAX_MOVES:
                 break
-            name = folders.get(fold(kind), kind)
+            folder = folders.get(fold(kind), f"{base}/{kind}")
             try:
-                if fold(kind) not in folders and kind not in made:
-                    made[kind] = self._step("create", None, f"{base}/{kind}")
-                target = f"{base}/{name}/{entry['name']}"
-                if kind in made:  # the folder comes with this same plan
-                    steps.append({"do": "move", "from": f"{base}/{entry['name']}", "to": target,
-                                  "marks": self.look(f"{base}/{entry['name']}")})
-                else:
-                    steps.append(self._step("move", f"{base}/{entry['name']}", target))
+                if fold(kind) not in folders and folder not in made:
+                    made[folder] = self._step("create", None, folder, [])
+                steps.append(self._step("move", f"{base}/{entry['name']}", f"{folder}/{entry['name']}", list(made)))
             except AskFilesError as error:
                 if str(error) != "exists":
                     raise
@@ -252,13 +255,13 @@ class AskFiles:
             raise AskFilesError("organized")
         return [*made.values(), *steps]
 
-    def _create_note(self, title: object, text: object) -> list[dict]:
+    def _create_note(self, _new: list[str], title: object, text: object) -> list[dict]:
         title, text = words(title, 120), words(text, MAX_WORDS)
         if "\n" in title:
             raise AskFilesError("text")
         return [{"do": "note", "from": None, "to": title, "text": text}]
 
-    def _append_note(self, title: object, text: object) -> list[dict]:
+    def _append_note(self, _new: list[str], title: object, text: object) -> list[dict]:
         text, wanted = words(text, MAX_WORDS), words(title, 120)
         notes = owner_ask_notes.Notes(self.notes_root)
         found = notes.named(lambda name: name == wanted) or notes.named(lambda name: fold(name.strip()) == fold(wanted))
@@ -267,8 +270,7 @@ class AskFiles:
         return [{"do": "append", "from": None, "to": found[0]["title"], "text": text,
                  "note": (found[0]["id"], found[0]["updatedAt"])}]
 
-    @staticmethod
-    def _create_reminder(text: object, when: object, zone: object) -> list[dict]:
+    def _create_reminder(self, _new: list[str], text: object, when: object, zone: object) -> list[dict]:
         text = words(text, 200)
         return [{"do": "remind", "from": None, "to": when, "text": text, "at": owner_ask_notes.moment(when, zone), "zone": zone}]
 
@@ -284,11 +286,33 @@ class AskFiles:
             self.waiting = (ticket, self.clock() + TICKET_SECONDS, work)
         return ticket
 
-    def plan(self, action: str, values: dict) -> dict:
-        make, names = self.CHANGES[action]
-        if set(values) != set(names):
+    @staticmethod
+    def _apart(steps: list[dict]) -> bool:
+        """No step touches what another one touches, so each still means what was shown."""
+        def inside(path: str, folder: str) -> bool:
+            return path.startswith(f"{folder}/")
+        touched = [(path, step["do"] == "create", number) for number, step in enumerate(steps) if "marks" in step
+                   for path in (step["from"], step["to"]) if path]
+        for path, made, number in touched:
+            for other, other_made, other_number in touched:
+                if number < other_number and (path == other or (inside(other, path) and not made) or (inside(path, other) and not other_made)):
+                    return False
+        notes = [step["note"][0] for step in steps if "note" in step]
+        return len(set(notes)) == len(notes)
+
+    def plan(self, wanted: object) -> dict:
+        if not isinstance(wanted, list) or not 1 <= len(wanted) <= MAX_STEPS:
             raise AskFilesError("invalid")
-        steps = make.__get__(self, AskFiles)(*(values[name] for name in names))
+        steps: list[dict] = []
+        for choice in wanted:
+            values = dict(choice) if isinstance(choice, dict) else {}
+            action = values.pop("action", None)
+            make, names = self.CHANGES.get(action if isinstance(action, str) else None, (None, ()))
+            if make is None or set(values) != set(names):
+                raise AskFilesError("invalid")
+            steps += make(self, [step["to"] for step in steps if step["do"] == "create"], *(values[name] for name in names))
+        if not self._apart(steps):
+            raise AskFilesError("overlap")
         return {"ticket": self._hold(lambda state_root: self.carry_out(steps, state_root)), "steps": [
             {"do": step["do"], "from": step["from"], "to": step["to"], "text": step.get("text"),
              "inside": len(step["marks"]) - 1 if step.get("marks") and step["marks"][0][1] else None} for step in steps]}
@@ -397,8 +421,8 @@ class AskFiles:
 
     def serve(self, payload: dict, state_root) -> dict | None:
         action = payload.pop("action", None)
-        if isinstance(action, str) and action in self.CHANGES:
-            return self.plan(action, payload)
+        if action == "plan" and set(payload) == {"steps"}:
+            return self.plan(payload["steps"])
         if action == "list-folder" and set(payload) == {"path"}:
             return self.list(payload["path"])
         if action == "read-file" and set(payload) == {"path", "question"}:

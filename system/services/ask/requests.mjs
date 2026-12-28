@@ -2,7 +2,7 @@
 // device. The rules need no account, network or model. What they do not
 // understand goes to the AI the owner configured; without one it says so and
 // offers the web instead of guessing.
-import { APPS, SITES, checkAction, searchUrl } from "./actions.mjs";
+import { APPS, SITES, checkAction, checkPlan, searchUrl } from "./actions.mjs";
 
 /** This first version speaks only Portuguese, like the requests it reads. */
 export const ASK_COPY = Object.freeze({
@@ -44,6 +44,7 @@ const MAX_REPLY = 700;
 // names, networks and the state of the device stay here.
 const SHARED = new Set(["open-app", "open-site", "volume", "volume-step", "mute"]);
 const MAX_HISTORY = 3;
+const MAX_REMEMBERED = 1500;
 
 const fold = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
   .replace(/[?!…"“”]/g, " ").replace(/[.,;:]+(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
@@ -300,6 +301,7 @@ export function createAsk({ ports, actions, brain = null, files = null, setup = 
   let history = [];
   let readFile = false; // since then, whatever the AI wants to change waits for a click
   const remember = (list, text, decision) => {
+    if (JSON.stringify(decision).length > MAX_REMEMBERED) return; // a long note would fill the next questions
     list.push({ text, decision });
     if (list.length > MAX_HISTORY) list.shift();
   };
@@ -328,6 +330,11 @@ export function createAsk({ ports, actions, brain = null, files = null, setup = 
       const reply = full.length > MAX_REPLY ? `${full.slice(0, MAX_REPLY)}…` : full;
       remember(current, query, { reply });
       return { text: reply, choices: [web(query)], fromAi: true };
+    }
+    const plan = decision?.steps ? checkPlan(decision) : null;
+    if (plan) {
+      remember(current, query, decision);
+      return { ...await perform({ ...plan, here: plan.here.map(({ request, label }) => ({ label, run: () => perform(request) })) }), fromAi: true };
     }
     const checked = checkAction(decision);
     if (!checked) return { text: "A IA respondeu algo que não sei usar. Posso pesquisar para você:", choices: [web(query)] };
