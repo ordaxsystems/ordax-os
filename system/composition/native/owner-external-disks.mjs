@@ -79,6 +79,7 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
       else row.append(make("span", NOTES[disk.state]));
       if (disk.state === "open") {
         row.append(button("Remover com segurança", disk, "remove", "Terminando de gravar. Não tire o disco ainda…"));
+        if (!disk.readOnly) row.append(button("Guardar cópia dos meus arquivos", disk, "save-mine", ""));
         if (chosen && chosen !== `/${disk.folder}`) {
           const to = chosen.startsWith(`/${disk.folder}/`) ? "Downloads" : disk.name;
           row.append(button(`Copiar “${short(chosen.split("/").at(-1))}” para ${short(to)}`, disk, "copy", ""));
@@ -136,13 +137,14 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
       const answer = await response.json().catch(() => ({}));
       if (response.ok) {
         folder = answer.folder;
-        copying ||= action === "copy";
+        copying ||= action === "copy" || action === "save-mine";
         if (action === "remove") outcome = `Pronto. Já pode tirar “${disk.name}”.`;
       } else {
         outcome = FAILURES[answer.reason] ?? {
           open: "Não consegui abrir este disco. Ele pode estar com defeito.",
           remove: "Não consegui terminar de gravar. Não tire o disco ainda.",
           copy: "Não consegui começar a cópia.",
+          "save-mine": "Não consegui começar a cópia.",
         }[action];
       }
     } catch {

@@ -62,6 +62,10 @@ test("a disk shows up, opens when asked and leaves safely", async () => {
   assert.deepEqual((await space.list("/")).entries.map(({ name }) => name), ["Disco USB FOTOS", "Documentos"]);
   assert.deepEqual((await space.list("/Documentos")).entries.map(({ name }) => name), ["Documentos"]);
 
+  state.answer = () => ({ ok: true, json: async () => ({}) });
+  await state.press("Guardar cópia dos meus arquivos");
+  assert.deepEqual(state.posts.at(-1), { action: "save-mine", id: "sdb1-9" });
+
   state.answer = () => ({ ok: false, json: async () => ({ reason: "busy" }) });
   await state.press("Remover com segurança");
   assert.match(state.view.textContent, /ainda está em uso/);

@@ -32,11 +32,29 @@ class DiskCopyTests(unittest.TestCase):
         self.copy = owner_disk_copy.DiskCopy(str(self.home))
 
     def run_copy(self, path):
-        self.copy.start(path, DISK)
+        self.copy.start(path, DISK) if path else self.copy.save_mine(DISK)
         end = time.monotonic() + 20
         while self.copy.state["state"] == "running" and time.monotonic() < end:
             time.sleep(0.01)
         return self.copy.state
+
+    def test_a_backup_takes_files_and_notes_and_leaves_the_browser(self):
+        for name in ("browser", ".oculta", "audio-state"):
+            (self.home / name).mkdir()
+            (self.home / name / "cookies").write_text("segredo")
+        with tempfile.TemporaryDirectory() as notes:
+            self.copy.notes_root = notes
+            for title in ("Lista: casa/rua?", "Lista: casa/rua?"):
+                owner_disk_copy.owner_ask_notes.Notes(notes).create(title, "pão")
+            self.assertEqual(self.run_copy(None)["state"], "done")
+            self.assertEqual(self.run_copy(None)["state"], "done")
+        first, second = sorted(os.listdir(self.disk), key=len)
+        self.assertRegex(first, r"^Cópia do OrdaX \d{4}-\d\d-\d\d$")
+        self.assertEqual(second, f"{first} (2)")
+        self.assertEqual(sorted(os.listdir(self.disk / first)), ["Downloads", "Imagens", "Notas"])
+        self.assertEqual((self.disk / first / "Imagens/férias/b.txt").read_text(), "b")
+        self.assertEqual(sorted(os.listdir(self.disk / first / "Notas")), ["Lista casa rua (2).txt", "Lista casa rua.txt"])
+        self.assertEqual((self.disk / first / "Notas/Lista casa rua.txt").read_text(), "pão")
 
     def test_a_folder_goes_and_comes_back_whole_and_replaces_nothing(self):
         os.symlink("/etc", self.home / "Imagens/férias/atalho")

@@ -11,11 +11,16 @@ import errno
 import os
 import stat
 import threading
+import time
 
 import owner_activity
+import owner_ask_notes
+import owner_dev_apps
 import owner_external_disks
 
 TEMPORARY = ".ordax-copiando"
+# The browser's own data, cookies included, and the sound's: not the owner's files.
+NOT_MINE = ("audio-state", "browser")
 STEP = 1024 * 1024
 FLUSH_EVERY = 32
 # The system runs from the owner's side: it never gets filled to the last byte.
@@ -34,6 +39,7 @@ class DiskCopy:
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.state: dict | None = None
+        self.notes_root = owner_dev_apps.DATA_ROOT
 
     def start(self, path: object, folder: str) -> None:
         """An item of that disk goes to Downloads; any other goes to the disk."""
@@ -41,11 +47,18 @@ class DiskCopy:
         if not valid_logical_file_path(path) or path in ("/", f"/{folder}"):
             raise ValueError("invalid copy source")
         parent, _slash, name = path.rpartition("/")
-        target = "/Downloads" if path.startswith(f"/{folder}/") else f"/{folder}"
+        self._begin(parent or "/", name, "/Downloads" if path.startswith(f"/{folder}/") else f"/{folder}", self._one)
+
+    def save_mine(self, folder: str) -> None:
+        """The owner's folders and notes, whole, into a new folder of that disk."""
+        self._begin("/", f"Cópia do OrdaX {time.strftime('%Y-%m-%d')}", f"/{folder}", self._mine)
+
+    def _begin(self, parent: str, name: str, target: str, work) -> None:
+        from native_host_server import open_user_directory
         with self.lock:
             if self.state and self.state["state"] == "running":
                 raise owner_external_disks.ExternalDiskError("copying")
-            source = open_user_directory(self.user_root, parent or "/")
+            source = open_user_directory(self.user_root, parent)
             try:
                 place = open_user_directory(self.user_root, target)
             except OSError:
@@ -53,13 +66,13 @@ class DiskCopy:
                 raise
             self.stop.clear()
             self.state = {"name": name, "to": target, "bytes": 0, "skipped": 0, "state": "running"}
-            threading.Thread(target=self._run, args=(source, name, place), name="ordax-disk-copy", daemon=True).start()
+            threading.Thread(target=self._run, args=(work, source, name, place), name="ordax-disk-copy", daemon=True).start()
 
-    def _run(self, source: int, name: str, place: int) -> None:
+    def _run(self, work, source: int, name: str, place: int) -> None:
         outcome = "failed"
         owner_activity.mark_copy()
         try:
-            self._item(source, name, place, self._free_name(place, name))
+            work(source, name, place)
             os.fsync(place)
             outcome = "done"
         except Stopped:
@@ -72,6 +85,44 @@ class DiskCopy:
             owner_activity.forget_copy()
             self.state = {**self.state, "state": outcome}
 
+    def _one(self, source: int, name: str, place: int) -> None:
+        self._item(source, name, place, self._free_name(place, name))
+
+    def _mine(self, source: int, name: str, place: int) -> None:
+        name = self._free_name(place, name)
+        os.mkdir(name, 0o700, dir_fd=place)
+        there = os.open(name, _FOLDER, dir_fd=place)
+        try:
+            self._items(source, there, [entry for entry in os.listdir(source) if not entry.startswith(".") and entry not in NOT_MINE])
+            self._notes(there)
+            os.fsync(there)
+        finally:
+            os.close(there)
+
+    def _notes(self, place: int) -> None:
+        """Plain text, so any computer opens them."""
+        try:
+            notes = owner_ask_notes.Notes(self.notes_root).named(lambda _title: True)
+        except Exception:  # noqa: BLE001 - unreadable notes must not lose the files
+            self.state["skipped"] += 1
+            return
+        if not notes:
+            return
+        os.mkdir("Notas", 0o700, dir_fd=place)
+        there = os.open("Notas", _FOLDER, dir_fd=place)
+        try:
+            for note in notes:
+                title = owner_external_disks.clean_name("".join(" " if letter in '<>:"|?*' else letter for letter in note["title"]))
+                new = os.open(self._free_name(there, f"{title or 'Nota'}.txt"),
+                              os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=there)
+                with open(new, "w", encoding="utf-8") as handle:
+                    handle.write(note["body"])
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            os.fsync(there)
+        finally:
+            os.close(there)
+
     @staticmethod
     def _free_name(place: int, name: str) -> str:
         stem, dot, ending = name.rpartition(".")
@@ -83,6 +134,16 @@ class DiskCopy:
             candidate = f"{stem} ({number}){dot}{ending}"
         return candidate
 
+    def _items(self, source: int, place: int, names: list[str]) -> None:
+        for name in sorted(names):
+            try:
+                self._item(source, name, place, name)
+            except OSError as error:
+                # One bad name or file does not lose the rest.
+                if error.errno in ENDS_THE_COPY:
+                    raise
+                self.state["skipped"] += 1
+
     def _item(self, source: int, name: str, place: int, new_name: str) -> None:
         kind = os.stat(name, dir_fd=source, follow_symlinks=False).st_mode
         if stat.S_ISREG(kind):
@@ -93,14 +154,7 @@ class DiskCopy:
                 os.mkdir(new_name, 0o700, dir_fd=place)
                 there = os.open(new_name, _FOLDER, dir_fd=place)
                 try:
-                    for entry in sorted(os.listdir(inside)):
-                        try:
-                            self._item(inside, entry, there, entry)
-                        except OSError as error:
-                            # One bad name or file does not lose the rest.
-                            if error.errno in ENDS_THE_COPY:
-                                raise
-                            self.state["skipped"] += 1
+                    self._items(inside, there, os.listdir(inside))
                     os.fsync(there)
                 finally:
                     os.close(there)
