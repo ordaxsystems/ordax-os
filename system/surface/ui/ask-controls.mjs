@@ -21,12 +21,13 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
   const answer = node("div", "ordax-ask-answer", { hidden: true });
   const words = node("p", "");
   words.setAttribute("role", "status");
+  const items = node("ul", "ordax-ask-items", { tabIndex: 0 });
   const choices = node("div", "ordax-ask-choices");
   const setup = node("div", "");
   const origin = node("small", "ordax-ask-origin", { hidden: true, textContent: copy.fromAi });
   const adjust = node("button", "", { type: "button", textContent: copy.adjust, hidden: !ask.setup });
   origin.append(adjust);
-  answer.append(words, choices, setup, origin);
+  answer.append(words, items, choices, setup, origin);
   const microphone = node("button", "ordax-ask-microphone", { type: "button", hidden: !voice, innerHTML: MICROPHONE });
   launcher.before(area);
   form.append(input, microphone, launcher);
@@ -38,6 +39,8 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
   let hearing = null; // null, "starting" or "live": the microphone may be open
   const show = (reply) => {
     words.textContent = reply?.text ?? "";
+    items.replaceChildren(...(reply?.items ?? []).map((item) => node("li", "", { textContent: item })));
+    items.hidden = !reply?.items?.length;
     choices.replaceChildren(...(reply?.choices ?? []).map((choice) => {
       const button = node("button", "", { type: "button", textContent: choice.label });
       button.addEventListener("click", () => run(async () => choice.run()), { signal: listeners.signal });

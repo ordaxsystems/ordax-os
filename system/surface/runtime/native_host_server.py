@@ -54,6 +54,7 @@ from native_local_ai_bridge import (
 from native_account_gateway import NativeAccountGateway, NativeAccountGatewayError, verified_account_session_reply
 from native_account_vault import AccountVaultError
 import owner_ai
+import owner_ask_files
 import owner_ask_voice
 import owner_brain
 import owner_dev_apps
@@ -336,7 +337,7 @@ LOCKED_SENSITIVE_POST_PATHS = frozenset({
     AUDIO_OUTPUTS_PATH, DEVTOOLS_PATH, OWNER_NOTES_PATH,
     CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH,
     OWNER_VOICE_PATH, OWNER_ROUTINES_PATH,
-    owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH,
+    owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH, owner_ask_files.PATH,
     SYNC_STATE_PATH, SYNC_CHECKPOINT_PATH, PROJECT_STATE_PATH,
     MEMORY_PATH, DIAGNOSTIC_JOURNAL_PATH, NETWORK_MANAGEMENT_PATH,
 })
@@ -5679,6 +5680,7 @@ class NativeHostServer(ThreadingHTTPServer):
         self.ask_assistant = owner_ai.Assistant()
         self.ask_recorder = owner_ask_voice.Recorder(
             lambda: self.audio_outputs_provider.microphone(), lambda: self.local_session_locked)
+        self.ask_files = owner_ask_files.AskFiles(self)
         self.owner_dev_apps = None
         self.external_disks = None
         self.disk_copy = None
@@ -5992,6 +5994,19 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             self._empty(400)
             return
         self._write_local_ai_result(status, response_body)
+
+    def _serve_ask_files(self) -> None:
+        if self.server.owner_dev_apps is None or self.path != owner_ask_files.PATH:
+            self._empty(404)
+            return
+        try:
+            answer = self.server.ask_files.serve(
+                self._read_json_body(owner_ask_files.MAX_BODY) or {}, _owner_state_root(self.server))
+            self._empty(204) if answer is None else self._write_json(200, answer)
+        except owner_brain.BrainError as exc:
+            self._write_json(502, {"reason": str(exc), "retryAfter": exc.retry_after})
+        except (owner_ask_files.AskFilesError, FileSpaceTextTooLargeError, FileSpaceTextEncodingError, OSError, ValueError) as exc:
+            self._write_json(409, {"reason": owner_ask_files.reason_of(exc)})
 
     def _serve_owner_brain(self, parsed_path: str) -> None:
         if self.server.owner_dev_apps is None or self.path != parsed_path:
@@ -7440,6 +7455,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path in (owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH):
             self._serve_owner_brain(parsed_path)
+            return
+        if parsed_path == owner_ask_files.PATH:
+            self._serve_ask_files()
             return
         if parsed_path == owner_external_disks.PATH:
             self._serve_external_disks(self._read_json_body() or {})
