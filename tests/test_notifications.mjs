@@ -497,3 +497,15 @@ test("a throwing notification subscriber breaks neither publish nor other subscr
   assert.deepEqual(seen, [1]);
   assert.equal(runtime.getSnapshot().entries.length, 1);
 });
+
+test("a newer applied update replaces the unread older one, and nothing else", () => {
+  let clock = 1;
+  const center = createNotificationsRuntime({ now: () => clock++ });
+  const applied = (deliveryNumber) => ({
+    sourceId: "system-updates", level: "success", title: "Atualização aplicada", message: `Entrega ${deliveryNumber}`,
+    presentation: { id: "system-updates.applied", values: { deliveryNumber } }, destination: { appId: "system", target: "updates" },
+  });
+  center.publish({ sourceId: "owner-reminder", level: "info", title: "Lembrete", message: "Testar o pendrive" });
+  for (const number of [1, 2, 3]) center.publish(applied(number));
+  assert.deepEqual(center.getSnapshot().entries.map(({ message }) => message), ["Entrega 3", "Testar o pendrive"]);
+});

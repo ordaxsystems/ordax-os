@@ -95,7 +95,7 @@ test("navigation menu indexes app descriptions like the launcher does", () => {
       ["aparencia", "Ajustes"],
       ["rede", "Ajustes"],
       ["conectividade", "Sistema"],
-      ["entrega", "Sistema"],
+      ["atualiza", "Sistema"],
     ]) {
       assert.ok(
         items.some((item) => item.label === label && fold(haystack(item)).includes(query)),

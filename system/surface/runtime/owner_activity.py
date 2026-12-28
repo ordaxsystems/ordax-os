@@ -70,6 +70,9 @@ class OwnerActivity:
             self.used = False
             self.last_input = now
         if self.playing() or copy_running():
+            # An ad or a stalled stream is silent for a moment: the pause
+            # starts counting when the sound ends, not at the last click.
+            self.last_input = now
             return "playing"
         # Untouched since it opened: a pending update may enter right away.
         return "86400" if self.last_input is None else str(int(now - self.last_input))

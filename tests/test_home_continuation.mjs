@@ -172,7 +172,7 @@ test("Home continuation validates owner snapshots instead of accepting malformed
 test("Home pending summary aggregates only real unread notifications and queued local sync mutations", () => {
   const presentation = createHomePendingPresentation({
     notifications: notifications(),
-    syncRuntime: syncRuntime(),
+    syncRuntime: syncRuntime({ accountContinuity: "active" }),
   });
 
   assert.equal(presentation.visible, true);
@@ -207,12 +207,13 @@ test("Home pending summary is explicit about muted attention and session-only qu
       persistence: "session",
       doNotDisturb: true,
     }),
-    syncRuntime: syncRuntime({ queuePersistence: "session" }),
+    syncRuntime: syncRuntime({ queuePersistence: "session", accountContinuity: "active" }),
   });
+  assert.equal(createHomePendingPresentation({ syncRuntime: syncRuntime() }).visible, false, "no account, nothing pending");
 
   assert.ok(presentation.items[0].detailMessageIds.includes("home.pending.notifications.detail.dnd"));
   assert.ok(presentation.items[0].detailMessageIds.includes("home.pending.notifications.detail.session"));
-  assert.ok(presentation.items[1].detailMessageIds.includes("home.pending.sync.account.inactive"));
+  assert.ok(presentation.items[1].detailMessageIds.includes("home.pending.sync.account.active"));
   assert.ok(presentation.items[1].detailMessageIds.includes("home.pending.sync.queue.session"));
 });
 
