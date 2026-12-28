@@ -3,5 +3,5 @@
   "purpose": "Owner Development USB only: run first-party apps from an exact ordax-apps commit, without a signed slot (owner decision, 2026-12-27). Stable images ignore this file.",
   "repository": "https://github.com/ordaxsystems/ordax-apps",
   "commit": "325fd6162315d8c17e9a840da34a81fb15ce5680",
-  "apps": ["internet", "files", "image-viewer", "pdf-viewer", "media-player", "text-viewer"]
+  "apps": ["internet", "files", "image-viewer", "pdf-viewer", "media-player", "text-viewer", "notes", "calculator"]
 }

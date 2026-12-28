@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  createFileOpener, createOwnerDevWindows, createStreamedPreviews, createTidyFileSpace, mountFileOpening,
+  createFileOpener, createOwnerDevAppData, createOwnerDevWindows, createStreamedPreviews, createTidyFileSpace, mountFileOpening,
 } from "../system/composition/native/owner-dev-windows.mjs";
 
 const manifest = (appId, ...extensions) => ({
@@ -165,4 +165,18 @@ test("an app is read when its window opens and let go when it closes", async () 
   await settle();
   assert.deepEqual(failures, [["broken", true]]);
   windows.destroy();
+});
+
+test("notes are kept in the drawer of the unsigned apps", async () => {
+  const asked = [];
+  const data = createOwnerDevAppData({
+    btoa, atob,
+    fetch: async (url, options) => {
+      asked.push(url, JSON.parse(options.body).action);
+      return new Response(JSON.stringify({ revision: 0, keys: [], bytesUsed: 0, quotaBytes: 9, maxKeys: 9 }));
+    },
+  }, "notes");
+  assert.equal(data.identity.appId, "notes");
+  assert.equal((await data.list()).revision, 0);
+  assert.deepEqual(asked, ["/__ordax/native/dev-app-data/notes", "list"]);
 });

@@ -23,6 +23,11 @@ from pathlib import Path
 PREFIX = "/__ordax/native/dev-app/"
 INDEX_PATH = "/__ordax/native/dev-apps"
 FILE_PATH = "/__ordax/native/dev-file"
+DATA_PATH = "/__ordax/native/dev-app-data/"
+# Kept apart from the signed apps' data, which only a verified install may open.
+DATA_ROOT = "/var/lib/ordax/dev-app-data"
+DATA_APPS = ("notes",)
+DATA_QUOTA = (64 * 1024 * 1024, 2048)
 # What the viewers open straight from the disk, in pieces, without a size cap.
 FILE_TYPES = {
     ".avif": "image/avif", ".bmp": "image/bmp", ".gif": "image/gif", ".jpeg": "image/jpeg",
@@ -147,6 +152,15 @@ class OwnerDevApps:
             }
         return {"schema": SCHEMA, "commit": self.commit, "ready": self.ready(),
                 "apps": [entry(app) for app in self.apps if (self.root / app / "app.json").is_file()]}
+
+    def data(self, app: str, body: bytes, root: str | None = None) -> dict:
+        """The notes themselves, in the same store format the signed app uses."""
+        if app not in DATA_APPS or app not in self.apps:
+            raise PermissionError("this app keeps no data here")
+        from native_app_data_endpoint import handle_app_data_request
+        return handle_app_data_request(
+            body, identity={"publisherId": "ordax-official", "appId": app, "ownerScope": "device"},
+            root=root or DATA_ROOT, quota_bytes=DATA_QUOTA[0], max_keys=DATA_QUOTA[1])
 
     def file(self, request_path: str) -> tuple[str, bytes] | None:
         parts = request_path.removeprefix(PREFIX).split("/")
