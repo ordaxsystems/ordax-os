@@ -17,8 +17,9 @@ saying it stays out. This module removes those barriers fail-soft:
   ``lpstat``/``lp``/``lpinfo``/``lpadmin``/``cancel`` when present;
   honest ``available: False`` reason when not (missing package vs
   cupsd not answering are distinct). Never raises. cupsd itself is
-  started fail-soft by ordax-surface with its config/spool on the
-  persistent state bind, because the runtime EROFS is read-only.
+  started by the first printing request (``on_demand_services``) with
+  its config/spool on the persistent state bind, because the runtime
+  EROFS is read-only.
 - ``scanner_status`` / ``scan_document``: SANE via ``scanimage`` when
   present; scans land in the owner home ``scans/`` directory.
 - ``brightness_status`` / ``set_brightness``: display backlight
@@ -41,6 +42,8 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, Callable
+
+from on_demand_services import ensure_printing
 
 SCHEMA = "ordax.owner-devices/1"
 MIN_INSTALL_BYTES = 8 * 1024**3
@@ -258,6 +261,8 @@ def _run(argv: list[str], runner: Runner | None, **kw: Any) -> subprocess.Comple
     # locale made every printer invisible ("impressora X está ociosa").
     # Pin the C locale for the tools we parse, never for the owner session.
     env = {**os.environ, "LC_ALL": "C", "LANG": "C"}
+    if argv[0] != "scanimage":
+        ensure_printing()
     return (runner or subprocess.run)(argv, capture_output=True, text=True,
                                       timeout=10, check=False, env=env, **kw)
 

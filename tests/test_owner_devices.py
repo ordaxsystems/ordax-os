@@ -329,7 +329,7 @@ class Wiring(unittest.TestCase):
         defconfig = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_defconfig").read_text()
         # Lean profile (2026-12-14): printing/scanning userspace is in
         # the full profile layer, not the boot-critical runtime; the
-        # kernel support (USB_PRINTER above) and the launcher code
+        # kernel support (USB_PRINTER above) and the launcher state
         # below stay. cupsd is a forbidden path in the lean contract.
         full = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_full_defconfig.txt").read_text()
         for symbol in ("BR2_PACKAGE_CUPS=y\n", "BR2_PACKAGE_GUTENPRINT=y\n",
@@ -343,7 +343,7 @@ class Wiring(unittest.TestCase):
             self.assertNotIn(p, source["required_runtime_paths"])
         self.assertIn("usr/sbin/cupsd", source["forbidden_runtime_paths"])
         surface = (ROOT / "system/surface/bin/ordax-surface").read_text()
-        self.assertIn("start_cups_service", surface)
+        self.assertIn("prepare_printing_state", surface)
         self.assertIn("ServerRoot /var/lib/ordax/cups/etc", surface)
         host = (ROOT / "system/surface/runtime/native_host_server.py").read_text()
         for path in ("owner-devices", "owner-printer", "owner-scanner",
