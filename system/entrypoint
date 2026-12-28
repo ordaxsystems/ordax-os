@@ -1509,6 +1509,9 @@ while :; do
 
     started_at=$(epoch_now)
     stale_restart=0
+    # A notebook without a clock battery gets the real time from the network
+    # seconds after boot, often before the first check below: that jump counts too.
+    case "$started_at" in ''|*[!0-9]*) ;; *) LAST_GUARDIAN_NOW=$started_at ;; esac
 
     while is_pid "$SUPERVISOR_PID" && kill -0 "$SUPERVISOR_PID" >/dev/null 2>&1; do
         if wait_guardian_interval; then
