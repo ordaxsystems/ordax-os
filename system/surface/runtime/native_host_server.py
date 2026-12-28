@@ -254,7 +254,7 @@ FILE_IMPORT_PATH = "/__ordax/native/file-import"
 USER_FILE_PATHS = frozenset({
     FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH,
     IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH,
-    FILE_IMPORT_PATH,
+    FILE_IMPORT_PATH, owner_dev_apps.FILE_PATH,
 })
 METRICS_PATH = "/__ordax/native/metrics"
 RECOVERY_STATUS_PATH = "/__ordax/native/recovery-status"
@@ -4859,7 +4859,7 @@ def read_user_media_preview(
     return name, mime, payload
 
 
-def open_user_media_preview(user_root: str, logical_path: str):
+def open_user_media_preview(user_root: str, logical_path: str, types: dict = MEDIA_PREVIEW_TYPES):
     """Open media for range streaming: (name, mime, fd, size, etag).
 
     Unlike read_user_media_preview this never loads the file into memory
@@ -4872,7 +4872,7 @@ def open_user_media_preview(user_root: str, logical_path: str):
         raise ValueError("invalid media preview path")
     requested_name = logical_path.rsplit("/", 1)[-1]
     extension = os.path.splitext(requested_name)[1].lower()
-    mime = MEDIA_PREVIEW_TYPES.get(extension)
+    mime = types.get(extension)
     if mime is None:
         raise FileSpaceMediaPreviewTypeError("unsupported media preview type")
     parent_path, name = logical_path.rsplit("/", 1)
@@ -6087,7 +6087,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         self._write_stream_body(payload)
 
     def _write_media_preview(self, mime, descriptor, size, etag,
-                             head_only=False) -> None:
+                             head_only=False, skip=0) -> None:
         if not self._session_stream_admitted():
             self._empty(423)
             return
@@ -6125,7 +6125,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         if head_only or length == 0:
             return
         remaining = length
-        offset = start
+        offset = skip + start
         try:
             while remaining > 0:
                 if not self._session_stream_admitted():
@@ -6290,7 +6290,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         handler()
 
     def do_HEAD(self) -> None:  # noqa: N802
-        if urlsplit(self.path).path == MEDIA_PREVIEW_PATH:
+        if urlsplit(self.path).path in (MEDIA_PREVIEW_PATH, owner_dev_apps.FILE_PATH):
             # Players probe media with HEAD before ranging into it.
             self._serve_unlocked_user_file_request(
                 lambda: self._do_GET(head_only=True))
@@ -6944,13 +6944,17 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             self._write_image_preview(mime, payload)
             return
 
-        if parsed_path == MEDIA_PREVIEW_PATH:
+        if parsed_path in (MEDIA_PREVIEW_PATH, owner_dev_apps.FILE_PATH):
+            if parsed_path == owner_dev_apps.FILE_PATH and self.server.owner_dev_apps is None:
+                self._empty(404)
+                return
             descriptor = None
             try:
-                logical_path = requested_file_path(self.path, MEDIA_PREVIEW_PATH)
+                logical_path = requested_file_path(self.path, parsed_path)
                 _name, mime, descriptor, size, etag = open_user_media_preview(
                     self.server.user_root,
                     logical_path,
+                    MEDIA_PREVIEW_TYPES if parsed_path == MEDIA_PREVIEW_PATH else owner_dev_apps.FILE_TYPES,
                 )
             except FileSpaceMediaPreviewTypeError:
                 self._empty(415)
@@ -6969,8 +6973,11 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 self._empty(500)
                 return
             try:
+                skip = 0
+                if parsed_path == owner_dev_apps.FILE_PATH and mime == "audio/mpeg":
+                    skip, size = owner_dev_apps.sound_span(descriptor, size)
                 self._write_media_preview(
-                    mime, descriptor, size, etag, head_only=head_only)
+                    mime, descriptor, size, etag, head_only=head_only, skip=skip)
             finally:
                 os.close(descriptor)
             return

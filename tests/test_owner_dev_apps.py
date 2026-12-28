@@ -70,6 +70,28 @@ class OwnerDevAppsTests(unittest.TestCase):
         self.assertTrue(kind.startswith("text/javascript"))
         self.assertEqual(body, b"export {};")
 
+    def test_an_app_already_here_opens_while_a_new_one_is_fetched(self):
+        apps = self.create()
+        shutil.copytree(self.origin / "apps/internet", apps.root / "internet", symlinks=True)
+        (apps.root / "internet/associations").mkdir()
+        (apps.root / "internet/associations/manifest.json").write_text('{"extensions": ["pdf"]}')
+        self.write_pin(apps=["internet", "files"])
+        index = self.create().index()
+        self.assertFalse(index["ready"])
+        self.assertEqual([(app["id"], app["texts"], app["associations"]) for app in index["apps"]],
+                         [("internet", False, {"extensions": ["pdf"]})])
+
+    def test_a_song_starts_after_its_label(self):
+        sound = b"\xff\xfb" + bytes(998)
+        label = b"ID3\x04\x00\x00" + bytes([0, 0, 1, 2]) + bytes(130)
+        path = self.base / "a.mp3"
+        for content, expected in ((sound, (0, 1000)), (label + sound, (140, 1000)),
+                                  (label + sound + b"TAG" + bytes(125), (140, 1000)),
+                                  (b"ID3\x04\x00\x00\x7f\x7f\x7f\x7f", (0, 10)), (b"", (0, 0))):
+            path.write_bytes(content)
+            with path.open("rb") as song:
+                self.assertEqual(dev_apps.sound_span(song.fileno(), len(content)), expected)
+
     def test_nothing_outside_the_app_is_served(self):
         apps = self.create()
         apps.root.parent.mkdir()

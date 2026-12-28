@@ -6,11 +6,20 @@ import { createNativeBrowserPageSelection } from "../../adapters/native/browser-
 import { createNativeBrowserSearchPreferencesStore } from "../../adapters/native/browser-search-preferences.mjs";
 import { defineExternalFirstPartyApp } from "../../apps/external-app-definition.mjs";
 import { createAppRuntimeCatalog } from "../../apps/runtime-catalog.mjs";
+import { createFileOpener, createOwnerDevWindows } from "./owner-dev-windows.mjs";
 
 const INDEX_URL = "/__ordax/native/dev-apps";
 const RETRY_MS = 20000;
 const WATCH_MS = 1000;
 const SLOT = "internet-browser";
+// Files says "Visualizar texto"; here the same button opens any file.
+const openingTexts = (open, noApp) => ({
+  "files.action.previewText": open, "files.preview.invalidUtf8": noApp, "files.preview.tooLarge": noApp,
+});
+const OPENING_TEXTS = Object.freeze({
+  source: openingTexts("Abrir", "Ainda não há aplicativo para abrir este arquivo."),
+  english: openingTexts("Open", "There is no app for this file yet."),
+});
 const EVENTS = ["click", "keyup", "ordax:quick-panel-open", "ordax:quick-panel-close"];
 
 // Menus and panels are at least 200 pixels wide, so this grid meets them all.
@@ -48,16 +57,19 @@ export function createCoveredBrowserSession(session, documentObject) {
   });
 }
 
+/** The apps' pinned SDK still knows reading and changing projects as one port. */
+export const createProjectsPort = (projects, projectMutations) => (
+  projects && projectMutations ? Object.freeze({ ...projectMutations, ...projects }) : null);
+
 /** The browser services the host already owns, handed to the Internet app. */
 export function createInternetContext(windowRef, {
   browserSession, projects, projectMutations, projectReferences, ...ports
 }) {
-  const editable = projects && projectMutations;
+  const editable = createProjectsPort(projects, projectMutations);
   return {
     ...ports,
     browserSession: createCoveredBrowserSession(browserSession, windowRef.document),
-    // The app's pinned SDK still knows reading and changing as one port.
-    projects: editable ? Object.freeze({ ...projectMutations, ...projects }) : null,
+    projects: editable,
     projectReferences: editable ? projectReferences : null,
     createPageSelectionPort: () => createNativeBrowserPageSelection(windowRef),
     createPageFindPort: () => createNativeBrowserPageFind(windowRef),
@@ -86,7 +98,9 @@ export function withAppMessages(localization, { source = {}, english = {} }) {
  * Apps run from an exact ordax-apps commit instead of a signed slot, in the
  * Surface realm, exactly like the bundled apps did before they moved out.
  */
-export function mountOwnerDevApps({ windowRef, root, surface, contextFor, onReady, onError }) {
+export function mountOwnerDevApps({
+  windowRef, root, surface, appActivation, recentFiles, contextFor, onReady, onError,
+}) {
   let destroyed = false;
   let timer = null;
   const mounted = [];
@@ -100,6 +114,32 @@ export function mountOwnerDevApps({ windowRef, root, surface, contextFor, onRead
   // machines still move the layout long after the click that opened the app.
   const viewportMoved = createViewportWatch(root.ownerDocument, () => root.querySelector("[data-browser-viewport]"));
   let watch = null;
+
+  const has = (appId) => apps.some((app) => app.id === appId);
+  const textsFor = async ({ base, texts }) => {
+    if (!texts) return surface.localization;
+    const module = await import(new URL(`${base}src/i18n/messages.mjs`, windowRef.location.origin).href);
+    const pack = (suffix) => Object.entries(module).find(([name]) => name.endsWith(suffix))?.[1] ?? {};
+    return withAppMessages(surface.localization, {
+      source: { ...pack("_SOURCE_MESSAGES"), ...OPENING_TEXTS.source },
+      english: { ...pack("_ENGLISH_MESSAGES"), ...OPENING_TEXTS.english },
+    });
+  };
+  const opener = createFileOpener({
+    appActivation, recentFiles, isAppAvailable: has, onError: (error) => onError("recent-files", error),
+  });
+  const windows = createOwnerDevWindows({
+    windowRef, root, surface, appActivation, opener, textsFor,
+    onError(appId, error, { failed = false } = {}) {
+      onError(appId, error);
+      if (!failed || destroyed) return;
+      // The simple window takes over from an app that did not start.
+      apps = apps.filter((app) => app.id !== appId);
+      onReady();
+      root.querySelector(`[data-owner-tool="${appId}"]`)?.click();
+    },
+  });
+  const releaseWindows = surface.subscribeRender(() => windows.sync());
 
   // The app draws inside its own named slot, which the catalog names after it.
   const provideSlot = () => {
@@ -125,47 +165,55 @@ export function mountOwnerDevApps({ windowRef, root, surface, contextFor, onRead
   const onRender = () => {
     provideSlot();
     windowRef.queueMicrotask(giveRoom);
-    const button = root.querySelector('[data-owner-tool="browser"]');
-    if (button && apps.length > 0) button.dataset.active = String(surface.getActiveAppId() === "internet");
+    for (const [tool, appId] of [["browser", "internet"], ["files", "files"]]) {
+      const button = has(appId) ? root.querySelector(`[data-owner-tool="${tool}"]`) : null;
+      if (button) button.dataset.active = String(surface.getActiveAppId() === appId);
+    }
   };
 
+  const mountInternet = async (entry, context) => {
+    const module = await import(new URL(`${entry.base}src/runtime.mjs`, windowRef.location.origin).href);
+    const localization = await textsFor(entry);
+    const release = surface.subscribeRender(onRender);
+    const runtime = await module.componentRuntime.mount({
+      root, ...context, surfaceLifecycle: Object.freeze({ ...surface, localization }),
+    });
+    mounted.push({ destroy() { runtime.destroy(); release?.(); } });
+    for (const name of EVENTS) root.addEventListener(name, poke, true);
+    watch = windowRef.setInterval(() => {
+      if (surface.getActiveAppId() === "internet" && viewportMoved()) poke();
+    }, WATCH_MS);
+  };
+
+  const seen = new Set();
   const load = async () => {
     const response = await windowRef.fetch(INDEX_URL, { cache: "no-store", credentials: "same-origin" });
     if (response.status === 404) return true;
     if (!response.ok) return false;
     const index = await response.json();
-    if (index.ready !== true) return false;
+    let added = false;
     for (const entry of index.apps) {
       if (destroyed) return true;
+      if (seen.has(entry.id)) continue;
+      seen.add(entry.id);
       try {
         const context = contextFor(entry.id);
         if (context === null) continue;
         const app = defineExternalFirstPartyApp(entry.component, entry.presentation);
-        const module = await import(new URL(`${entry.base}src/runtime.mjs`, windowRef.location.origin).href);
-        const texts = await import(new URL(`${entry.base}src/i18n/messages.mjs`, windowRef.location.origin).href);
-        const pack = (suffix) => Object.entries(texts).find(([name]) => name.endsWith(suffix))?.[1] ?? {};
-        const release = surface.subscribeRender(onRender);
-        const runtime = await module.componentRuntime.mount({ root, ...context, surfaceLifecycle: Object.freeze({
-          ...surface,
-          localization: withAppMessages(surface.localization, {
-            source: pack("_SOURCE_MESSAGES"), english: pack("_ENGLISH_MESSAGES"),
-          }),
-        }) });
-        mounted.push({ destroy() { runtime.destroy(); release?.(); } });
+        if (entry.id === "internet") await mountInternet(entry, context);
+        else windows.add({ ...entry, context });
+        if (entry.associations) opener.learn(entry.associations);
         apps = [...apps, app];
+        added = true;
       } catch (error) {
         onError(entry.id, error);
       }
     }
-    if (!destroyed && apps.length > 0) {
-      for (const name of EVENTS) root.addEventListener(name, poke, true);
-      watch = windowRef.setInterval(() => {
-        if (surface.getActiveAppId() === "internet" && viewportMoved()) poke();
-      }, WATCH_MS);
+    if (!destroyed && added) {
       onReady();
       onRender();
     }
-    return true;
+    return index.ready === true;
   };
   const attempt = async () => {
     if (destroyed) return;
@@ -186,9 +234,12 @@ export function mountOwnerDevApps({ windowRef, root, surface, contextFor, onRead
         external: [...others.filter((app) => app.presentation), ...apps],
       });
     },
-    has: (appId) => apps.some((app) => app.id === appId),
+    has,
+    openFile: opener.open,
     destroy() {
       destroyed = true;
+      releaseWindows?.();
+      windows.destroy();
       if (timer !== null) windowRef.clearTimeout(timer);
       if (watch !== null) windowRef.clearInterval(watch);
       for (const name of EVENTS) root.removeEventListener(name, poke, true);
