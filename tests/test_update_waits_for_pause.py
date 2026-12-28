@@ -94,6 +94,10 @@ class OwnerActivityTests(unittest.TestCase):
             self.assertEqual(published(), "240")
             playing[0] = True
             self.assertEqual(published(), "playing")
+            now[0], playing[0] = 5000, True
+            self.assertEqual(published(), "playing")
+            now[0], playing[0] = 5015, False
+            self.assertEqual(published(), "15", "a silent ad is not a pause")
         self.assertTrue(activity.publish(), "a missing folder never stops the screen")
 
 

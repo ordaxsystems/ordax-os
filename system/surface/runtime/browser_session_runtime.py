@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 
-from browser_session_store import StoredBrowserSession, load_browser_session, save_browser_session
+from browser_session_store import MAX_TITLE_CHARS, StoredBrowserSession, load_browser_session, save_browser_session
 
 
 class InternetBrowserSession:
@@ -22,7 +22,7 @@ class InternetBrowserSession:
         self.max_tabs = max_tabs
         self.activated = False
         self.restoring = False
-        self._last_persisted: tuple[tuple[str, ...], int | None] | None = None
+        self._last_persisted: tuple | None = None
 
     def begin_restore(self) -> StoredBrowserSession | None:
         if self.activated:
@@ -32,7 +32,7 @@ class InternetBrowserSession:
         )
         self.activated = True
         self.restoring = True
-        self._last_persisted = (state.urls, state.active_index) if state.urls else None
+        self._last_persisted = (state.urls, state.active_index, dict(state.titles)) if state.urls else None
         return state
 
     def finish_restore(self) -> None:
@@ -59,11 +59,12 @@ class InternetBrowserSession:
              if tab_id == active_tab_id),
             None,
         )
-        key = (tuple(url for _, url in persisted_tabs), active_index)
+        urls = tuple(url for _, url in persisted_tabs)
+        key = (urls, active_index, {url: titles[url][:MAX_TITLE_CHARS] for url in urls if titles and titles.get(url)})
         if key == self._last_persisted:
             return
         saved = save_browser_session(
             self.path, key[0], active_index,
             allow_url=self.allow_url, max_tabs=self.max_tabs, titles=titles,
         )
-        self._last_persisted = (saved.urls, saved.active_index)
+        self._last_persisted = (saved.urls, saved.active_index, dict(saved.titles))
