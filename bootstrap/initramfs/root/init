@@ -426,6 +426,13 @@ attempt_hibernate_resume() {
 attempt_hibernate_resume
 TIMING_RESUME_CHECKED=$(boot_uptime)
 
+# A copy installed on the machine's own disk says so in its boot entry. Each
+# medium only ever finds itself: the stick stays usable as a spare next to it.
+case "$CMDLINE" in
+    *" ordax.root=internal "*) OWNER_ROOT_REMOVABLE=0; OWNER_ROOT_MEDIUM="internal disk" ;;
+    *) OWNER_ROOT_REMOVABLE=1; OWNER_ROOT_MEDIUM="removable" ;;
+esac
+
 discover_owner_development_device() {
     ORDAX_DEVICE=""
     ORDAX_DEVICE_MATCHES=0
@@ -437,7 +444,7 @@ discover_owner_development_device() {
             *) continue ;;
         esac
         case "$(cat "$sys/../removable" 2>/dev/null || true)" in
-            1) ;;
+            "$OWNER_ROOT_REMOVABLE") ;;
             *) continue ;;
         esac
 
@@ -514,7 +521,7 @@ case "$OWNER_DEVELOPMENT" in
                 1) break ;;
                 0)
                     case "$attempts_left" in
-                        "") rescue "owner-development USB root not found on exactly one removable ORDAX/ORDAX-ESP device" ;;
+                        "") rescue "owner-development USB root not found on exactly one $OWNER_ROOT_MEDIUM ORDAX/ORDAX-ESP device" ;;
                         *) poll_pause ;;
                     esac
                     ;;

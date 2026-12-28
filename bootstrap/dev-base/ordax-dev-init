@@ -431,6 +431,11 @@ provision_swap_resume() {
     # stick whose hibernate can never activate.
     removable_flag=$(cat "${ORDAX_SYS_DEV_BLOCK:-/sys/dev/block}/$media_majmin/../removable" 2>/dev/null || true)
     [ -n "$removable_flag" ] || removable_flag=$(cat "${ORDAX_SYS_DEV_BLOCK:-/sys/dev/block}/$media_majmin/removable" 2>/dev/null || true)
+    # `noresume` in the boot entry: the initramfs will not look for an image,
+    # so writing one would only cost space and wear.
+    case " $(cat "${ORDAX_CMDLINE_FILE:-/proc/cmdline}" 2>/dev/null || true) " in
+        *" noresume "*) removable_flag=1 ;;
+    esac
     if [ "$removable_flag" = 1 ]; then
         awk -v path="$swap_file" '$1 == path { found=1 } END { exit !found }' \
             "$swaps_file" 2>/dev/null || rm -f "$swap_file" 2>/dev/null || true
