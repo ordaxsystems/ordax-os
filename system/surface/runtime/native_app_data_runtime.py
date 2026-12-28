@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from functools import partial
 
 import owner_dev_apps
+import owner_disk_copy
 import owner_external_disks
 from native_app_data_host import NativeAppDataHostHandler, NativeAppDataHostServer
 from native_app_data_port_bootstrap import (
@@ -184,6 +185,7 @@ def _serve_native_host(args) -> int:
     if server.owner_dev_apps is not None:
         server.owner_dev_apps.start()
         server.external_disks = owner_external_disks.ExternalDisks(args.user_root)
+        server.disk_copy = owner_disk_copy.DiskCopy(args.user_root)
 
     if server.account_gateway is not None:
         server.account_gateway = compose_product_device_account_gateway(

@@ -5681,6 +5681,7 @@ class NativeHostServer(ThreadingHTTPServer):
             lambda: self.audio_outputs_provider.microphone(), lambda: self.local_session_locked)
         self.owner_dev_apps = None
         self.external_disks = None
+        self.disk_copy = None
         self.component_channel_bin = component_channel_bin
         self.component_trust_path = component_trust_path
         self.component_slot_root = component_slot_root
@@ -7325,7 +7326,13 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         try:
             if payload is None:
-                self._write_json(200, disks.read())
+                self._write_json(200, {**disks.read(), "copy": self.server.disk_copy.state})
+            elif payload == {"action": "stop-copy"}:
+                self.server.disk_copy.stop.set()
+                self._write_json(200, {})
+            elif set(payload) == {"action", "id", "path"} and payload["action"] == "copy":
+                self.server.disk_copy.start(payload["path"], disks.opened(payload["id"]))
+                self._write_json(202, {})
             elif set(payload) != {"action", "id"} or payload["action"] not in ("open", "remove"):
                 self._empty(400)
             elif payload["action"] == "open":
@@ -7335,7 +7342,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 self._write_json(200, {"folder": None})
         except owner_external_disks.ExternalDiskError as exc:
             self._write_json(409, {"reason": str(exc)})
-        except (OSError, ValueError) as exc:
+        except ValueError:
+            self._empty(400)
+        except OSError as exc:
             print(f"ordax-native-host: external disks unavailable: {exc}", file=sys.stderr, flush=True)
             self._empty(503)
 

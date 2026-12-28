@@ -19,7 +19,7 @@ class Node {
 }
 
 function desk() {
-  const state = { disks: [], here: "/", went: [], refreshed: 0, posts: [], answer: null, tick: null };
+  const state = { copy: null, chosen: null, disks: [], here: "/", went: [], refreshed: 0, posts: [], answer: null, tick: null };
   const panel = new Node("div");
   panel.ownerDocument = { hidden: false, createElement: (tag) => new Node(tag) };
   const windowRef = {
@@ -27,13 +27,13 @@ function desk() {
     clearInterval: (id) => { state.cleared = id; },
     fetch: async (url, options) => {
       assert.equal(url, "/__ordax/native/external-disks");
-      if (options.method !== "POST") return { ok: true, json: async () => structuredClone({ disks: state.disks }) };
+      if (options.method !== "POST") return { ok: true, json: async () => structuredClone({ disks: state.disks, copy: state.copy }) };
       state.posts.push(JSON.parse(options.body));
       return state.answer();
     },
   };
   state.bar = mountExternalDisks(windowRef, panel, {
-    currentFolder: () => state.here, goTo: (path) => { state.went.push(path); state.here = path; }, refresh: () => { state.refreshed += 1; },
+    currentFolder: () => state.here, chosenItem: () => state.chosen, goTo: (path) => { state.went.push(path); state.here = path; }, refresh: () => { state.refreshed += 1; },
   });
   state.view = panel.children[0];
   state.press = (label) => state.view.buttons().find((item) => item.textContent === label).click();
@@ -90,5 +90,43 @@ test("a Windows disk is explained, never offered", async () => {
   state.disks = [{ ...fotos, state: "ntfs" }];
   await state.look();
   assert.match(state.view.textContent, /formato NTFS, do Windows/);
-  assert.equal(state.view.buttons().length, 0);
+  assert.doesNotMatch(state.view.textContent, /Abrir/);
+});
+
+test("the chosen item is copied to the other side, with progress and an end", async () => {
+  const state = desk();
+  state.disks = [opened];
+  await state.look();
+  const label = () => state.view.buttons().map((item) => item.textContent).find((text) => text.startsWith("Copiar"));
+  assert.equal(label(), undefined);
+  state.chosen = "/Disco USB FOTOS";
+  state.bar.look();
+  assert.equal(label(), undefined, "a disk is not copied into itself");
+  state.chosen = "/Imagens/férias";
+  state.bar.look();
+  assert.equal(label(), "Copiar “férias” para FOTOS");
+
+  state.copy = { name: "antiga", to: "/", bytes: 1, skipped: 0, state: "done" };
+  await state.look();
+  assert.doesNotMatch(state.view.textContent, /antiga/, "an old copy is not news");
+  state.answer = () => {
+    state.copy = { name: "férias", to: "/Disco USB FOTOS", bytes: 320e6, skipped: 0, state: "running" };
+    return { ok: true, json: async () => ({}) };
+  };
+  await state.press(label());
+  assert.deepEqual(state.posts, [{ action: "copy", id: "sdb1-9", path: "/Imagens/férias" }]);
+  assert.match(state.view.textContent, /Copiando “férias”… 320 MB Parar/);
+  state.here = "/Disco USB FOTOS";
+  state.copy = { ...state.copy, state: "done", skipped: 2 };
+  const before = state.refreshed;
+  await state.look();
+  assert.match(state.view.textContent, /“férias” foi copiado\. 2 itens ficaram de fora\./);
+  assert.equal(state.refreshed, before + 1);
+
+  state.chosen = "/Disco USB FOTOS/filme.mkv";
+  state.bar.look();
+  assert.equal(label(), "Copiar “filme.mkv” para Downloads");
+  state.answer = () => { state.copy = { ...state.copy, state: "running" }; return { ok: true, json: async () => ({}) }; };
+  await state.press("Parar");
+  assert.deepEqual(state.posts.at(-1), { action: "stop-copy" });
 });

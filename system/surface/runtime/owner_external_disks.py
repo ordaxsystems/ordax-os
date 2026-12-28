@@ -31,7 +31,7 @@ _DISK = re.compile(r"sd[a-z]{1,2}")
 
 
 class ExternalDiskError(Exception):
-    """The reason is one of: gone, format, busy, failed."""
+    """The reason is one of: gone, format, busy, failed, copying."""
 
 
 def folder(name: str) -> str | None:
@@ -182,6 +182,13 @@ class ExternalDisks:
                 else "ntfs" if row["kind"] == "ntfs" else "unknown",
                 "folder": row["folder"],
             } for row in self._volumes()]}
+
+    def opened(self, identifier: object) -> str:
+        with self.lock:
+            folder_name = self._find(identifier)["folder"]
+        if not folder_name:
+            raise ExternalDiskError("gone")
+        return folder_name
 
     def open(self, identifier: object) -> str:
         with self.lock:

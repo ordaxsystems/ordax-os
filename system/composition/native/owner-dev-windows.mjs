@@ -206,10 +206,13 @@ export function createOwnerDevWindows({ windowRef, root, surface, appActivation,
     if (id === "files") {
       const disks = mountExternalDisks(windowRef, current.panel, {
         currentFolder: () => holder.querySelector("[data-file-space-path]")?.dataset.fileSpacePath,
+        chosenItem: () => holder.querySelector('[data-file-select-path][data-selected="true"]')?.dataset.fileSelectPath,
         goTo: (target) => appActivation.publish({ appId: "files", target }),
         refresh: () => holder.querySelector("[data-file-refresh]")?.click(),
       });
-      cleanups.push(disks.destroy);
+      const choices = new windowRef.MutationObserver(disks.look);
+      choices.observe(holder, { childList: true, subtree: true, attributeFilter: ["data-selected"] });
+      cleanups.push(disks.destroy, () => choices.disconnect());
       ports.fileSpace = createTidyFileSpace(ports.fileSpace, disks.folders);
       cleanups.push(mountFileOpening(windowRef, holder, opener.open), mountDownloadRefresh(windowRef, holder));
     } else if (ports.fileSpace && id !== "notes") { // a note holds many small pictures, not one big file

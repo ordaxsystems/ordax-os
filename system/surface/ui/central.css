@@ -359,7 +359,7 @@
 .ordax-app-extension:has(> .ordax-external-disks) { display:flex; flex-direction:column; }
 .ordax-external-disks + .ordax-owner-app { flex:1; }
 .ordax-external-disks:not([hidden]) { flex:none; padding:.5rem 1rem; border-bottom:1px solid var(--ct-glass-line); }
-.ordax-external-disks > div > div { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .75rem; min-height:2.75rem; }
+.ordax-external-disks > div:not([hidden], :first-child), .ordax-external-disks > div > div { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .75rem; min-height:2.75rem; }
 .ordax-external-disks strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ordax-external-disks p { margin:.25rem 0; }
 .ordax-external-disks p:empty { display:none; }
