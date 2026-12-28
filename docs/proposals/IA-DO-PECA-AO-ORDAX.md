@@ -30,6 +30,15 @@ A escolha é um arquivo privado no pendrive (`chmod 600`), lido a cada pedido:
 Serve qualquer endereço https no formato "chat completions". Sem o arquivo nada
 é enviado. A chave não passa pela tela nem pelos registros.
 
+## Voz
+
+O microfone do campo grava só entre o toque do dono e o fim da fala (2 s de
+silêncio, segundo toque ou 30 s), com `pw-record`, na memória do servidor local.
+O som vai para a transcrição do provedor ligado e é descartado em seguida:
+`whisper-large-v3` na Groq, `gpt-transcribe` na OpenAI. Outros provedores ainda
+não servem. O aceite do dono fica no mesmo arquivo da chave e é pedido de novo
+quando ele troca de IA.
+
 ## Caminhos avaliados
 
 | Caminho | Situação |

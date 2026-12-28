@@ -340,6 +340,12 @@ class PipeWirePulseOutputProvider:
         with self._lock:
             return self._read_locked()
 
+    def microphone(self) -> dict[str, Any] | None:
+        """The physical input to record from: the default one, or the first."""
+        with self._lock:
+            inputs, default_id, _reason = self._read_inputs_locked()
+        return next((item for item in inputs if item["id"] == default_id), inputs[0] if inputs else None)
+
     def _require_output_locked(self, output_id: str) -> dict[str, Any]:
         if not isinstance(output_id, str) or not OUTPUT_ID.fullmatch(output_id):
             raise AudioOutputError("audio output identity is invalid")

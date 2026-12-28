@@ -34,11 +34,12 @@ REASONS = {400: "misconfigured", 401: "refused", 402: "credit", 403: "refused", 
 
 
 class BrainError(Exception):
-    """str(error) is a value of REASONS or unavailable. Never the answer or the key."""
+    """str(error) is one word for the Surface to explain. Never the answer or the key."""
 
-    def __init__(self, reason: str, retry_after: int | None = None) -> None:
+    def __init__(self, reason: str, retry_after: int | None = None, url: str | None = None) -> None:
         super().__init__(reason)
         self.retry_after = retry_after
+        self.url = url
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -75,7 +76,10 @@ def load(state_root: str | os.PathLike) -> dict | None:
         info = os.fstat(handle.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
             raise ValueError("ask-brain.json must be a private file (chmod 600)")
-        return checked(json.loads(handle.read(8192)))
+        config = json.loads(handle.read(8192))
+    voice = config.pop("voice", False) if isinstance(config, dict) else False
+    config = checked(config)
+    return {**config, "voice": True} if voice is True else config
 
 
 def describe(state_root: str | os.PathLike) -> dict:
@@ -99,6 +103,17 @@ def save(state_root: str | os.PathLike, config: object, opener=_open) -> None:
     """Keep the choice only after that AI has answered with it."""
     config = checked(config)
     answer(config, TEST, opener)
+    _store(state_root, config)
+
+
+def allow_voice(state_root: str | os.PathLike) -> None:
+    """The owner agreed to send recordings to this AI; another one asks again."""
+    config = load(state_root)
+    if config is not None and not config.get("voice"):
+        _store(state_root, {**config, "voice": True})
+
+
+def _store(state_root: str | os.PathLike, config: dict) -> None:
     path = Path(state_root) / CONFIG
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     path.parent.chmod(0o700)
@@ -136,6 +151,26 @@ def valid(payload: object) -> bool:
         and _texts({name: value for name, value in payload.items() if name != "history"}, {"system", "user"})
 
 
+def exchange(request: urllib.request.Request, read, opener=None) -> str:
+    """Send the request and return the text that `read` finds in the JSON answer."""
+    try:
+        with (opener or _open)(request, timeout=TIMEOUT_SECONDS) as response:
+            raw = response.read(MAX_ANSWER + 1)
+        if len(raw) > MAX_ANSWER:
+            raise ValueError("answer is too large")
+        text = read(json.loads(raw))
+        if not isinstance(text, str):
+            raise ValueError("answer has no text")
+        return text
+    except urllib.error.HTTPError as exc:
+        wait = (exc.headers.get("Retry-After") or "").strip()
+        exc.close()
+        raise BrainError(REASONS.get(exc.code, "unavailable"),
+                         int(wait) if exc.code == 429 and wait.isascii() and wait.isdecimal() and len(wait) < 8 else None) from None
+    except (OSError, ValueError, KeyError, IndexError, TypeError, http.client.HTTPException):
+        raise BrainError("unavailable") from None
+
+
 def answer(config: dict, payload: dict, opener=_open) -> str:
     messages = [("system", payload["system"])]
     for turn in payload["history"]:
@@ -149,19 +184,7 @@ def answer(config: dict, payload: dict, opener=_open) -> str:
         }).encode("utf-8"),
         headers={"Authorization": f"Bearer {config['key']}", "Content-Type": "application/json",
                  "User-Agent": "ordax-ask/1"})
-    try:
-        with opener(request, timeout=TIMEOUT_SECONDS) as response:
-            raw = response.read(MAX_ANSWER + 1)
-        if len(raw) > MAX_ANSWER:
-            raise ValueError("answer is too large")
-        text = json.loads(raw)["choices"][0]["message"]["content"]
-        if not isinstance(text, str) or not text.strip():
-            raise ValueError("answer is empty")
-        return text
-    except urllib.error.HTTPError as exc:
-        wait = (exc.headers.get("Retry-After") or "").strip()
-        exc.close()
-        raise BrainError(REASONS.get(exc.code, "unavailable"),
-                         int(wait) if exc.code == 429 and wait.isascii() and wait.isdecimal() and len(wait) < 8 else None) from None
-    except (OSError, ValueError, KeyError, IndexError, TypeError, http.client.HTTPException):
-        raise BrainError("unavailable") from None
+    text = exchange(request, lambda reply: reply["choices"][0]["message"]["content"], opener)
+    if not text.strip():
+        raise BrainError("unavailable")
+    return text

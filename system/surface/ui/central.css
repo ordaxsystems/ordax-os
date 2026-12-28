@@ -401,6 +401,14 @@
 /* The bar around it already shows the focus. */
 .meridian-native-workspace .ordax-home-panel .ordax-ask-input:focus-visible { outline:0; }
 .meridian-native-workspace .ordax-ask-input::placeholder { color:#cfc7b8; opacity:1; }
+.meridian-native-workspace .ordax-ask-microphone {
+  flex:none; display:grid; place-items:center; width:2.75rem; height:2.75rem; padding:0; border:1px solid transparent; border-radius:14px;
+  background:transparent; color:var(--ct-ink); cursor:pointer;
+}
+.meridian-native-workspace .ordax-ask-microphone[hidden] { display:none; }
+.meridian-native-workspace .ordax-ask-microphone svg { width:1.375rem; height:1.375rem; }
+.meridian-native-workspace .ordax-ask-microphone:hover { border-color:var(--ct-glass-line); }
+.meridian-native-workspace .ordax-ask-microphone[aria-pressed="true"] { background:#c62828; color:#fff; box-shadow:0 0 0 4px rgb(198 40 40 / 35%); }
 .meridian-native-workspace .ordax-ask .ordax-home-search {
   width:auto; min-height:2.75rem; margin:0; padding:0; border:0; background:transparent; box-shadow:none;
   -webkit-backdrop-filter:none; backdrop-filter:none;

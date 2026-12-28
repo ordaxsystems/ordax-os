@@ -14,6 +14,10 @@ export const ASK_COPY = Object.freeze({
   failed: "Não consegui fazer isso agora.",
   fromAi: "Com ajuda da IA",
   adjust: "Trocar ou desligar",
+  speak: "Falar o pedido",
+  stopSpeaking: "Terminar de falar",
+  listening: "Gravando. Pode falar; toque no microfone para terminar ou Esc para cancelar.",
+  understanding: "Entendendo o que você disse…",
 });
 
 const span = (seconds) => {
