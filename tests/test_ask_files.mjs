@@ -28,7 +28,7 @@ test("a change shows from where to where and only the button sends the ticket", 
   const reply = await ask("coloca o contrato na pasta da casa");
   assert.deepEqual(reply.items, ["Mover contrato.pdf: de Downloads para Documentos/Casa"]);
   assert.deepEqual(reply.choices.map((choice) => choice.label), ["Fazer isto", "Cancelar"]);
-  assert.deepEqual(sent, [{ action: "move-file", from: "contrato", to: "Documentos/Casa" }]);
+  assert.deepEqual(sent, [{ action: "plan", steps: [{ action: "move-file", from: "contrato", to: "Documentos/Casa" }] }]);
   assert.match(reply.choices[1].run().text, /não mexi/);
   assert.equal(sent.length, 1);
   const after = await reply.choices[0].run();
@@ -46,6 +46,88 @@ test("deleting one named thing means the trash; everything is still refused", as
   assert.match((await reply.choices[0].run()).text, /Lixeira/);
   assert.match((await ask("apaga tudo dos documentos")).text, /não apago nada de vez/);
   assert.equal(asked.length, 1);
+});
+
+test("notes and reminders show their words, and an open Notes window comes first", async () => {
+  const sent = [];
+  let open = true;
+  const steps = { "create-note": [{ do: "note", to: "Compras", text: "café" }], "create-reminder": [{ do: "remind", to: "2030-01-02T15:30", text: "dentista" }] };
+  const files = createFileActions({ setup: () => null, openFolder() {}, timeZone: () => "America/Bahia", notesOpen: () => open,
+    send: async (message) => { sent.push(message); return message.action === "run" ? { done: 1, stopped: null } : { ticket: "t", steps: steps[message.steps[0].action] }; } });
+  const note = await files["create-note"]({ kind: "create-note", title: "Compras", text: "café" });
+  assert.deepEqual(note.items, ["Criar a nota “Compras”:\ncafé"]);
+  const waiting = await note.choices[0].run();
+  assert.match(waiting.text, /Feche a janela das Notas/);
+  assert.equal(sent.length, 1);
+  open = false;
+  assert.match((await waiting.choices[0].run()).text, /app Notas/);
+  const reminder = await files["create-reminder"]({ kind: "create-reminder", text: "dentista", when: "2030-01-02T15:30" });
+  assert.equal(reminder.items[0], "Lembrar em quarta-feira, 2 de janeiro de 2030 às 15:30: dentista");
+  assert.equal(sent.at(-1).steps[0].timeZone, "America/Bahia");
+});
+
+test("a plan is one list and one button, and stops before the rest", async () => {
+  const wanted = { steps: [{ action: "volume", percent: 20 }, { action: "move-file", from: "contrato", to: "Casa" }, { action: "open-site", url: "https://exemplo.com/" }] };
+  let stopped = null;
+  const { ask, sent, done, asked } = computer((message) => (message.action === "run" ? { done: stopped ? 0 : 1, stopped } : { ticket: "t", steps: [MOVE] }), [wanted, wanted, { reply: "oi" }]);
+  const reply = await ask("guarda o contrato, abaixa o som e abre o exemplo");
+  assert.deepEqual(reply.items, ["Mover contrato.pdf: de Downloads para Documentos/Casa", "Pôr o volume em 20%", "Abrir exemplo.com (https://exemplo.com/)"]);
+  assert.deepEqual([sent.length, done], [1, []]);
+  assert.equal((await reply.choices[0].run()).text, "Pronto, fiz tudo. Volume em 20%. Abrindo exemplo.com.");
+  assert.deepEqual(done, [["volume", 20], ["site", "https://exemplo.com/"]]);
+  stopped = "changed";
+  assert.match((await (await ask("de novo, guarda o contrato")).choices[0].run()).text, /Parei no meio: 0 de 3/);
+  assert.equal(done.length, 2);
+  await ask("quem descobriu a penicilina");
+  assert.deepEqual(asked[2].history[0].decision, wanted);
+});
+
+test("the record says what was done, and undoing also waits for the button", async () => {
+  const entries = [
+    { id: "e2", at: Date.UTC(2030, 0, 2, 15), total: 1, steps: [{ do: "volume", from: null, to: null }], undone: false, canUndo: false },
+    { id: "e1", at: Date.UTC(2030, 0, 2, 14), total: 7, steps: [MOVE], undone: false, canUndo: true }];
+  const back = { ticket: "u", left: 1, steps: [{ do: "move", from: MOVE.to, to: MOVE.from, inside: null }, { do: "trash-empty", from: "/Documentos/Casa", to: null }] };
+  const answers = { history: { entries }, undo: back, run: { done: 2, stopped: null, undo: null }, plan: { ticket: "t", steps: [MOVE] } };
+  const { ask, sent } = computer((message) => answers[message.action]);
+  const shown = await ask("o que você já fez?");
+  assert.deepEqual(shown.items.map((item) => item.text), ["02/01/2030, 15:00 · Mudei o volume", "02/01/2030, 14:00 · Movi contrato.pdf de Downloads para Documentos/Casa; e mais 6"]);
+  assert.deepEqual(shown.items.map((item) => item.label), [undefined, "Desfazer"]);
+  for (const start of [shown.items[1].run, () => ask("desfazer")]) {
+    const reply = await start();
+    assert.match(reply.text, /1 item mudou depois/);
+    assert.deepEqual(reply.items, ["Mover contrato.pdf: de Documentos/Casa para Downloads", "Mandar a pasta Documentos/Casa para a Lixeira, se estiver vazia"]);
+    assert.deepEqual(sent.at(-1), { action: "undo", id: "e1" });
+    assert.equal((await reply.choices[0].run()).text, "Pronto, desfeito.");
+  }
+  answers.run = { done: 1, stopped: null, undo: "e9" };
+  const done = await (await ask("organizar downloads")).choices[0].run();
+  assert.deepEqual(done.choices.map((choice) => choice.label), ["Abrir Downloads", "Desfazer"]);
+  await done.choices[1].run();
+  assert.deepEqual(sent.at(-1), { action: "undo", id: "e9" });
+  entries.length = 0;
+  assert.match((await ask("desfazer")).text, /Não há nada/);
+});
+
+test("what the AI does on this side goes to the record; what the rules do does not", async () => {
+  const kept = [];
+  const audio = { read: async () => ({ available: true, defaultOutputId: "s", outputs: [{ id: "s", muted: false, volumePercent: 40 }] }), setVolume: async () => {} };
+  const decisions = [{ action: "volume", percent: 5 }, { action: "volume-status" }];
+  const ask = createAsk({ ports: { audio }, actions: {}, brain: async () => decisions.shift(), did: (kind) => { kept.push(kind); } });
+  await ask("volume 30");
+  await ask("tá alto demais isso");
+  await ask("tá alto ainda, viu");
+  assert.deepEqual(kept, ["volume"]);
+});
+
+test("one bad step refuses the plan", async () => {
+  const good = { action: "volume", percent: 20 };
+  for (const steps of [[], Array(6).fill(good), "x", [good, { action: "shell", command: "ls" }], [good, { action: "read-file", path: "a" }],
+    [good, { action: "wifi-off" }], [good, { steps: [good] }], [good, null], [good, { ...good, extra: 1 }]]) {
+    const { ask, sent, done } = computer(() => null, [{ steps }]);
+    assert.match((await ask("faz tudo isso")).text, /não sei usar/, JSON.stringify(steps));
+    assert.deepEqual([sent, done], [[], []]);
+  }
+  assert.match((await computer(() => null, [{ steps: [good], reply: "x" }]).ask("faz tudo isso")).text, /não sei usar/);
 });
 
 test("the simple ones need no AI, and problems are said in plain words", async () => {
@@ -100,11 +182,12 @@ test("the screen lists every step as plain text", async () => {
     return node;
   } });
   const root = { ownerDocument: documentObject, closest: () => null, querySelector: () => documentObject.createElement("launcher") };
-  mountAskControls(root, async () => ({ text: "Vou fazer só isto:", items: ["<b>um</b>", "dois"] }), { copy: ASK_COPY });
+  mountAskControls(root, async () => ({ text: "Vou fazer só isto:", items: ["<b>um</b>", { text: "dois", label: "Desfazer", run: () => null }] }), { copy: ASK_COPY });
   const list = made.find((node) => node.className === "ordax-ask-items");
   made.find((node) => node.className === "ordax-ask-input").value = "x";
   made.find((node) => node.className === "ordax-ask-bar").dispatchEvent(new Event("submit"));
   assert.equal(list.hidden, true);
   await new Promise((resolve) => { setImmediate(resolve); });
   assert.deepEqual([list.hidden, list.children.map((node) => node.textContent)], [false, ["<b>um</b>", "dois"]]);
+  assert.deepEqual(list.children.map((node) => node.children.map((button) => button.textContent)), [[], ["Desfazer"]]);
 });

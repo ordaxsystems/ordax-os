@@ -1,5 +1,7 @@
-// The owner's files in "Peça ao OrdaX". The host finds every item, says what a
-// change would do and keeps that plan; the button only sends its ticket back.
+// The owner's files, notes and reminders in "Peça ao OrdaX". The host finds
+// every item, says what a change would do and keeps that plan; the button only
+// sends its ticket back.
+import { ACTIONS } from "./actions.mjs";
 import { explainFailure } from "./requests.mjs";
 import { receiver } from "./voice.mjs";
 
@@ -17,12 +19,20 @@ const PROBLEMS = Object.freeze({
   name: "Esse nome não pode ser usado.",
   "not-folder": "O destino não é uma pasta.",
   "not-text": "Só consigo ler arquivos de texto simples.",
+  "note-ambiguous": "Há mais de uma nota com esse título. Mude o título de uma delas no app Notas.",
+  "note-full": "Essa nota não cabe mais nada. Crie outra.",
+  "note-missing": "Não achei uma nota com esse título.",
+  "notes-busy": "O app Notas ainda está gravando. Abra as Notas uma vez e peça de novo.",
   organized: "Não há nada para organizar em Downloads. O que acabou de chegar espera um minuto.",
+  overlap: "Dois passos mexem no mesmo item. Peça um de cada vez.",
   private: "Isso fica fora do meu alcance: itens ocultos, atalhos e arquivos de senha ou chave.",
   "private-inside": "Essa pasta tem itens ocultos, atalhos ou arquivos de senha, então não mexo nela. Use o app Arquivos.",
   "secret-text": "Esse arquivo parece ter uma senha ou chave, então não envio para a IA.",
+  text: "Esse texto está vazio, longo demais ou tem símbolos que não sei guardar.",
   "too-big": "Esse arquivo é grande demais para eu ler (até 256 KB).",
   "too-many": "Essa pasta tem itens demais para eu conferir. Use o app Arquivos.",
+  when: "Diga um dia e uma hora que ainda não passaram, em até um ano.",
+  "undo-gone": "Não dá mais para desfazer: o item mudou de lugar ou foi alterado depois.",
   where: "Diga em qual pasta: Documentos, Imagens ou Downloads.",
 });
 
@@ -32,18 +42,56 @@ const folderOf = (path) => place(path.slice(0, path.lastIndexOf("/")));
 const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
 const inside = ({ inside: count }) => (count === null ? "" : count === 0 ? " (pasta vazia)" : ` (pasta com ${count} ${count === 1 ? "item" : "itens"})`);
 
+const spoken = (when) => new Date(`${when}Z`).toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short", timeZone: "UTC" });
+
 const DESCRIBE = Object.freeze({
   create: ({ to }) => `Criar a pasta ${place(to)}`,
   move: (step) => `Mover ${nameOf(step.from)}${inside(step)}: de ${folderOf(step.from)} para ${folderOf(step.to)}`,
   rename: (step) => `Renomear ${place(step.from)}${inside(step)} para ${nameOf(step.to)}`,
+  note: ({ to, text }) => `Criar a nota “${to}”:\n${text}`,
+  append: ({ to, text }) => `Acrescentar ao fim da nota “${to}”:\n${text}`,
+  remind: ({ to, text }) => `Lembrar em ${spoken(to)}: ${text}`,
+  restore: ({ to }) => `Tirar da Lixeira e devolver para ${place(to)}`,
+  "trash-empty": ({ from }) => `Mandar a pasta ${place(from)} para a Lixeira, se estiver vazia`,
+  "trash-note": ({ to }) => `Mandar a nota “${to}” para a lixeira das Notas`,
+  "take-back": ({ to }) => `Tirar o último trecho da nota “${to}”`,
+  silence: ({ to }) => `Desligar o lembrete de ${spoken(to)}. Ele continua no calendário, sem avisar`,
   trash: (step) => `Mandar para a Lixeira: ${place(step.from)}${inside(step)}`,
+});
+
+// The record says what happened, with fewer details than the plan had.
+const DID = Object.freeze({
+  create: ({ to }) => `Criei a pasta ${place(to)}`,
+  move: ({ from, to }) => `Movi ${nameOf(from)} de ${folderOf(from)} para ${folderOf(to)}`,
+  rename: ({ from, to }) => `Renomeei ${place(from)} para ${nameOf(to)}`,
+  trash: ({ from }) => `Mandei para a Lixeira: ${place(from)}`,
+  note: ({ to }) => `Criei a nota “${to}”`,
+  append: ({ to }) => `Acrescentei texto na nota “${to}”`,
+  remind: ({ to }) => `Criei um lembrete para ${spoken(to)}`,
+  read: ({ from, to }) => `Enviei o texto de ${place(from)} para a IA (${receiver(to)})`,
+  "open-app": () => "Abri um app",
+  "open-site": () => "Abri uma página",
+  volume: () => "Mudei o volume",
+  "volume-step": () => "Mudei o volume",
+  mute: () => "Liguei ou desliguei o som",
+  "wifi-on": () => "Conectei o Wi-Fi",
+});
+const NOTE_STEPS = ["note", "append", "trash-note", "take-back"];
+
+const AFTER = Object.freeze({
+  trash: "Está na Lixeira. Dá para restaurar no app Arquivos.",
+  note: "Pronto. A nota está no app Notas.",
+  append: "Pronto. O texto está no fim da nota.",
+  remind: "Pronto. Na hora, o aviso aparece no sino. Se o computador estiver desligado, aparece quando ligar, em até 7 dias.",
 });
 
 /**
  * send(message) => the host's answer, or null when no AI is connected; it
- * throws { reason }. Returns one handler for each file action of the list.
+ * throws { reason }. Returns one handler for each action of the list that lives here.
+ * notesOpen() => true while the Notes window holds its own copy of the notes,
+ * which would replace what is written meanwhile. timeZone() is the owner's.
  */
-export function createFileActions({ send, openFolder, setup }) {
+export function createFileActions({ send, openFolder, setup, notesOpen = () => false, timeZone = () => "UTC" }) {
   const attempt = async (work) => {
     try {
       return await work();
@@ -55,19 +103,63 @@ export function createFileActions({ send, openFolder, setup }) {
   const nothing = { label: "Cancelar", run: () => ({ text: "Certo, não mexi em nada." }) };
   const open = (path) => ({ label: `Abrir ${nameOf(path)}`, run: () => { openFolder(path); return { text: `Abrindo ${nameOf(path)}.` }; } });
 
-  const change = (action) => ({ kind: _kind, label: _label, ...fields }) => attempt(async () => {
-    const { ticket, steps } = await send({ action, ...fields });
-    const last = steps.at(-1);
+  /** One list and one button for what the host planned, then what is done `here`. */
+  const show = ({ ticket, steps }, { here = [], intro = "Vou fazer só isto:", after }) => {
+    const total = steps.length + here.length;
+    const run = () => attempt(async () => {
+      if (steps.some((step) => NOTE_STEPS.includes(step.do)) && notesOpen()) {
+        return { text: "Feche a janela das Notas primeiro, para uma cópia não apagar a outra.", choices: [{ label: "Já fechei, fazer", run }, nothing] };
+      }
+      const { done, stopped, undo: entry = null } = ticket ? await send({ action: "run", ticket }) : { done: 0 };
+      const back = entry ? [{ label: "Desfazer", run: () => undo(entry) }] : [];
+      if (stopped) return { text: `Parei no meio: ${done} de ${total} feitos. O item seguinte mudou, já existe lá ou não pôde ser mexido.`, choices: back };
+      const said = [];
+      for (const step of here) {
+        const { text, error } = await step.run();
+        if (error) return { text: `Parei no meio: ${done + said.length} de ${total} feitos. ${text}`, choices: back, error };
+        said.push(text);
+      }
+      const reply = after(said);
+      return { ...reply, choices: [...(reply.choices ?? []), ...back] };
+    });
     return {
-      text: action === "organize-downloads" ? "Vou fazer só isto. O que não está na lista fica onde está:" : "Vou fazer só isto:",
-      items: steps.map((step) => DESCRIBE[step.do](step)),
-      choices: [{ label: steps.length === 1 ? "Fazer isto" : `Fazer os ${steps.length} passos`, run: () => attempt(async () => {
-        const { done, stopped } = await send({ action: "run", ticket });
-        if (stopped) return { text: `Parei no meio: ${done} de ${steps.length} feitos. O item seguinte mudou, já existe lá ou não pôde ser mexido.` };
-        return last.do === "trash" ? { text: "Está na Lixeira. Dá para restaurar no app Arquivos." }
-          : { text: "Pronto.", choices: [open(action === "organize-downloads" ? "/Downloads" : last.to.slice(0, last.to.lastIndexOf("/")))] };
-      }) }, nothing],
+      text: intro, items: [...steps.map((step) => DESCRIBE[step.do](step)), ...here.map((step) => step.label)],
+      choices: [{ label: total === 1 ? "Fazer isto" : `Fazer os ${total} passos`, run }, nothing],
     };
+  };
+
+  const plan = ({ host, here }) => attempt(async () => {
+    const planned = host.length === 0 ? { steps: [] } : await send({
+      action: "plan",
+      steps: host.map(({ kind, label: _label, ...fields }) => ({ action: kind, ...fields, ...(kind === "create-reminder" ? { timeZone: timeZone() } : {}) })),
+    });
+    const [first] = planned.steps;
+    if (host.some(({ kind }) => kind === "organize-downloads")) {
+      return show(planned, { here, intro: "Vou fazer só isto. O que não está na lista fica onde está:", after: () => ({ text: "Pronto.", choices: [open("/Downloads")] }) });
+    }
+    return show(planned, { here, after(said) {
+      if (planned.steps.length + here.length > 1) return { text: ["Pronto, fiz tudo.", ...said].join(" ") };
+      const text = AFTER[first?.do] ?? said[0];
+      return text ? { text } : { text: "Pronto.", choices: [open(first.to.slice(0, first.to.lastIndexOf("/")))] };
+    } });
+  });
+
+  const undo = (id) => attempt(async () => {
+    const planned = await send({ action: "undo", id });
+    return show(planned, {
+      intro: `Para desfazer, vou fazer só isto:${planned.left > 0 ? ` (${planned.left} ${planned.left === 1 ? "item mudou depois e fica como está" : "itens mudaram depois e ficam como estão"})` : ""}`,
+      after: () => ({ text: "Pronto, desfeito." }),
+    });
+  });
+
+  const when = (at) => new Date(at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: timeZone() });
+  const history = () => attempt(async () => {
+    const { entries } = await send({ action: "history" });
+    if (entries.length === 0) return { text: "Ainda não fiz nada por aqui." };
+    return { text: "O que já fiz, do mais novo para o mais antigo:", items: entries.map((entry) => ({
+      text: `${when(entry.at)} · ${entry.steps.map((step) => DID[step.do](step)).join("; ")}${entry.total > entry.steps.length ? `; e mais ${entry.total - entry.steps.length}` : ""}${entry.undone ? " · desfeito" : ""}`,
+      ...(entry.canUndo ? { label: "Desfazer", run: () => undo(entry.id) } : {}),
+    })) };
   });
 
   const answer = (result) => {
@@ -90,11 +182,14 @@ export function createFileActions({ send, openFolder, setup }) {
         choices: [open(found.path)],
       };
     }),
-    "create-folder": change("create-folder"),
-    "move-file": change("move-file"),
-    "rename-file": change("rename-file"),
-    "trash-file": change("trash-file"),
-    "organize-downloads": change("organize-downloads"),
+    plan,
+    history,
+    "undo-last": () => attempt(async () => {
+      const last = (await send({ action: "history" })).entries.find((entry) => entry.canUndo);
+      return last ? undo(last.id) : { text: "Não há nada que eu possa desfazer." };
+    }),
+    ...Object.fromEntries(Object.keys(ACTIONS).filter((action) => ACTIONS[action].onHost)
+      .map((action) => [action, (request) => plan({ host: [request], here: [] })])),
     "read-file": ({ path, question }) => attempt(async () => answer(await send({ action: "read-file", path, question }))),
   });
 }

@@ -49,6 +49,7 @@ const integer = (minimum, maximum) => Object.freeze({ type: "integer", minimum, 
  * Wi-Fi off and changing files have none here because their handlers already
  * ask everyone. `afterReading` is the button for the rest of what changes
  * something: from the moment a file was read, those wait for the owner too.
+ * `onHost` changes are planned, shown and done by the host (files.mjs).
  */
 export const ACTIONS = Object.freeze({
   "open-app": { does: "abre um app do sistema", fields: { appId: { type: "string", enum: APPS.map(([id]) => id) } }, afterReading: ({ label }) => `Abrir ${label}` },
@@ -63,12 +64,15 @@ export const ACTIONS = Object.freeze({
   "wifi-off": { does: "desconecta o Wi-Fi", fields: none },
   "find-file": { does: "procura um arquivo da pessoa pelo nome", fields: { query: text(100) } },
   "list-folder": { does: "mostra o que há em uma pasta", fields: { path: text(300) } },
-  "create-folder": { does: "cria a pasta desse caminho", fields: { path: text(300) } },
-  "move-file": { does: "move um arquivo ou pasta para outra pasta", fields: { from: text(300), to: text(300) } },
-  "rename-file": { does: "troca o nome de um arquivo ou pasta", fields: { path: text(300), name: text(200) } },
-  "trash-file": { does: "manda um arquivo ou pasta para a Lixeira", fields: { path: text(300) } },
-  "organize-downloads": { does: "separa Downloads em pastas por tipo", fields: none },
+  "create-folder": { onHost: true, does: "cria a pasta desse caminho", fields: { path: text(300) } },
+  "move-file": { onHost: true, does: "move um arquivo ou pasta para outra pasta", fields: { from: text(300), to: text(300) } },
+  "rename-file": { onHost: true, does: "troca o nome de um arquivo ou pasta", fields: { path: text(300), name: text(200) } },
+  "trash-file": { onHost: true, does: "manda um arquivo ou pasta para a Lixeira", fields: { path: text(300) } },
+  "organize-downloads": { onHost: true, does: "separa Downloads em pastas por tipo", fields: none },
   "read-file": { does: "lê um arquivo de texto para resumir ou responder sobre ele", fields: { path: text(300) } },
+  "create-note": { onHost: true, does: "cria uma nota", fields: { title: text(120), text: text(4000) } },
+  "append-note": { onHost: true, does: "acrescenta texto ao fim de uma nota que já existe", fields: { title: text(120), text: text(4000) } },
+  "create-reminder": { onHost: true, does: "avisa a pessoa em um dia e hora", fields: { text: text(200), when: { ...text(16), hint: "AAAA-MM-DDTHH:MM" } } },
   status: { does: "diz temperatura, memória, espaço e rede do computador", fields: none },
 });
 
@@ -105,4 +109,21 @@ export function checkAction(choice) {
   }
   const label = action === "open-app" ? { label: APPS.find(([id]) => id === values.appId)[1] } : {};
   return { request: { kind: action, ...values, ...label }, confirm, afterReading: afterReading?.({ ...values, ...label }) };
+}
+
+/**
+ * A short plan, { steps: [choice, …] }: each step passes the same list, and one
+ * bad step refuses them all. Looking and reading are not steps, and the Wi-Fi
+ * is never cut in the middle of a plan. Null when it is not one.
+ */
+export function checkPlan({ steps, ...rest }) {
+  if (!Array.isArray(steps) || steps.length < 1 || steps.length > 5 || Object.keys(rest).length > 0) return null;
+  const checked = steps.map(checkAction);
+  if (!checked.every((step) => step && (ACTIONS[step.request.kind].onHost || step.confirm || step.afterReading))) return null;
+  const here = checked.filter((step) => !ACTIONS[step.request.kind].onHost);
+  return {
+    kind: "plan",
+    host: checked.filter((step) => !here.includes(step)).map((step) => step.request),
+    here: here.map((step) => ({ request: step.request, label: `${step.confirm ?? step.afterReading}${step.detail ? ` (${step.detail})` : ""}` })),
+  };
 }

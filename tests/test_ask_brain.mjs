@@ -129,7 +129,7 @@ test("anything outside the closed list does nothing", async () => {
 });
 
 test("every listed action has a handler and is taught to the model", async () => {
-  const sample = { appId: "settings", url: "https://www.youtube.com/results?search_query=gatos", percent: 10, step: 5, muted: true, query: "contrato", path: "Downloads/a.txt", from: "Downloads/a.txt", to: "Documentos", name: "b.txt" };
+  const sample = { appId: "settings", url: "https://www.youtube.com/results?search_query=gatos", percent: 10, step: 5, muted: true, query: "contrato", path: "Downloads/a.txt", from: "Downloads/a.txt", to: "Documentos", name: "b.txt", title: "Compras", text: "café", when: "2030-01-01T10:00" };
   for (const [action, { fields }] of Object.entries(ACTIONS)) {
     const decision = { action, ...Object.fromEntries(Object.keys(fields).map((name) => [name, sample[name]])) };
     assert.ok(checkAction(decision), action);

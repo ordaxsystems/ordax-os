@@ -2,7 +2,7 @@
 // device. The rules need no account, network or model. What they do not
 // understand goes to the AI the owner configured; without one it says so and
 // offers the web instead of guessing.
-import { APPS, SITES, checkAction, searchUrl } from "./actions.mjs";
+import { ACTIONS, APPS, SITES, checkAction, checkPlan, searchUrl } from "./actions.mjs";
 
 /** This first version speaks only Portuguese, like the requests it reads. */
 export const ASK_COPY = Object.freeze({
@@ -14,6 +14,7 @@ export const ASK_COPY = Object.freeze({
   failed: "Não consegui fazer isso agora.",
   fromAi: "Com ajuda da IA",
   adjust: "Trocar ou desligar",
+  history: "O que já fiz",
   speak: "Falar o pedido",
   stopSpeaking: "Terminar de falar",
   listening: "Gravando. Pode falar; toque no microfone para terminar ou Esc para cancelar.",
@@ -44,6 +45,7 @@ const MAX_REPLY = 700;
 // names, networks and the state of the device stay here.
 const SHARED = new Set(["open-app", "open-site", "volume", "volume-step", "mute"]);
 const MAX_HISTORY = 3;
+const MAX_REMEMBERED = 1500;
 
 const fold = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
   .replace(/[?!…"“”]/g, " ").replace(/[.,;:]+(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
@@ -84,6 +86,8 @@ const isOrder = (said) => ORDER.test(said) && strangers(said.replace(/ (?:que|po
 const FILES = "(?:(?:o|a|os|as|de|da|do|em|no|na|meus|minha|minhas|pasta|arquivos|itens) )*";
 const ORGANIZE = new RegExp(`^(?:organiza|organizar|organize|arruma|arrumar|arrume) ${FILES}downloads$`);
 const LIST = new RegExp(`^(?:lista|listar|liste|o que tem|o que ha|quais arquivos tem) ${FILES}(documentos|imagens|downloads)$`);
+const HISTORY = /^(?:(?:mostra|mostrar|mostre|ver) )?(?:o que (?:voce|a ia|o ordax) (?:ja )?fez|(?:o )?(?:historico|registro)(?: da ia| do ordax)?)$/;
+const UNDO = /^(?:desfaz|desfazer|desfaca)(?: (?:isso|o ultimo|a ultima|o que (?:voce )?fez))?$/;
 const TRASH = /\b(?:apaga|apagar|exclui|excluir|deleta|deletar)\b/;
 
 const clamp = (value) => Math.max(0, Math.min(100, value));
@@ -127,6 +131,8 @@ export function understand(text) {
   if (!said) return { kind: "empty" };
   if (AI_SETUP.test(said)) return { kind: "ai-setup", query: original };
   if (ORGANIZE.test(said)) return { kind: "organize-downloads" };
+  if (HISTORY.test(said)) return { kind: "history" };
+  if (UNDO.test(said)) return { kind: "undo-last" };
   const list = said.match(LIST);
   if (list) return { kind: "list-folder", path: list[1] };
 
@@ -184,10 +190,11 @@ const signalWord = (dbm) => (dbm === null ? "" : dbm >= -60 ? ", sinal forte" : 
  * brain, optional: ({ text, device, history }) => null when no AI is configured,
  * or { reply } or { action, ...fields }. Its word is never trusted, only checked.
  * files, optional: the handlers of the file actions (files.mjs).
+ * did, optional: (kind) => keeps in the record that the AI did this here.
  * setup, optional: () => the reply that lets the owner choose, change or remove it.
  * The last exchanges live only in the returned function; its forget() drops them.
  */
-export function createAsk({ ports, actions, brain = null, files = null, setup = null }) {
+export function createAsk({ ports, actions, brain = null, files = null, did = null, setup = null }) {
   const web = (query) => ({ label: "Pesquisar na internet", run: () => actions.openSite(searchUrl(query)) });
   const adjust = (label) => (setup ? [{ label, run: setup }] : []);
   const output = async () => {
@@ -297,9 +304,18 @@ export function createAsk({ ports, actions, brain = null, files = null, setup = 
     }
   };
 
+  /** What the AI chose: the host records its own part, this side tells the rest. */
+  const performForAi = async (request) => {
+    const reply = await perform(request);
+    const { confirm, afterReading } = ACTIONS[request.kind];
+    if (!reply.error && (confirm || afterReading)) did?.(request.kind);
+    return reply;
+  };
+
   let history = [];
   let readFile = false; // since then, whatever the AI wants to change waits for a click
   const remember = (list, text, decision) => {
+    if (JSON.stringify(decision).length > MAX_REMEMBERED) return; // a long note would fill the next questions
     list.push({ text, decision });
     if (list.length > MAX_HISTORY) list.shift();
   };
@@ -329,6 +345,11 @@ export function createAsk({ ports, actions, brain = null, files = null, setup = 
       remember(current, query, { reply });
       return { text: reply, choices: [web(query)], fromAi: true };
     }
+    const plan = decision?.steps ? checkPlan(decision) : null;
+    if (plan) {
+      remember(current, query, decision);
+      return { ...await perform({ ...plan, here: plan.here.map(({ request, label }) => ({ label, run: () => performForAi(request) })) }), fromAi: true };
+    }
     const checked = checkAction(decision);
     if (!checked) return { text: "A IA respondeu algo que não sei usar. Posso pesquisar para você:", choices: [web(query)] };
     remember(current, query, decision);
@@ -337,10 +358,10 @@ export function createAsk({ ports, actions, brain = null, files = null, setup = 
       checked.request.question = query;
     }
     const button = checked.confirm ?? (readFile ? checked.afterReading : null);
-    if (!button) return { ...await perform(checked.request), fromAi: true };
+    if (!button) return { ...await performForAi(checked.request), fromAi: true };
     return {
       text: `Entendi que você quer isto. Posso fazer?${checked.detail ? ` ${checked.detail}` : ""}`,
-      choices: [{ label: button, run: () => perform(checked.request) }],
+      choices: [{ label: button, run: () => performForAi(checked.request) }],
       fromAi: true,
     };
   };
@@ -358,5 +379,5 @@ export function createAsk({ ports, actions, brain = null, files = null, setup = 
     }
     return done;
   };
-  return Object.assign(ask, { setup, forget() { history = []; readFile = false; } });
+  return Object.assign(ask, { setup, history: files?.history, forget() { history = []; readFile = false; } });
 }
