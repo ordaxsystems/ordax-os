@@ -32,6 +32,10 @@ export function explainFailure({ reason, retryAfter } = {}) {
   if (reason === "refused") return "A IA recusou a chave.";
   if (reason === "credit") return "A conta dessa IA está sem crédito.";
   if (reason === "misconfigured") return "A IA não aceitou a configuração. Confira a chave, o endereço e o modelo.";
+  if (reason === "forge-refused") return "O Forge não reconheceu este notebook. Conecte de novo em Acesso remoto.";
+  if (reason === "forge-unpaired") return "Este notebook ainda não está ligado ao Forge. Abra Acesso remoto e digite o código.";
+  if (reason === "forge-old") return "O Forge ainda não oferece IA para o notebook: falta a atualização dele.";
+  if (reason === "forge-off") return "Nenhuma IA está ligada no Forge: ligue no PC, em Segurança > Conexões do Forge > Groq.";
   if (reason === "storage") return "Não consegui gravar no pendrive.";
   return "A IA não respondeu agora.";
 }
@@ -303,7 +307,7 @@ export function createAsk({ ports, actions, brain = null, setup = null }) {
     try {
       decision = await brain({ text: query, device: await device(), history: [...current] });
     } catch (error) {
-      const fixable = ["refused", "misconfigured", "credit"].includes(error?.reason);
+      const fixable = ["refused", "misconfigured", "credit", "forge-off"].includes(error?.reason);
       return { text: `${explainFailure(error)} Posso pesquisar para você:`, choices: [web(query), ...(fixable ? adjust("Ajustar a IA") : [])], error };
     }
     if (decision === null) return null;

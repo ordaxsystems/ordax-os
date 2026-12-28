@@ -8,7 +8,7 @@ const HEALTH_URL = "/__ordax/native/dev-health";
 const BRAIN_URL = "/__ordax/native/dev-ask";
 const SETUP_URL = "/__ordax/native/dev-ask-setup";
 const VOICE_URL = "/__ordax/native/dev-ask-voice";
-const BRAIN_WAIT_MS = 25_000;
+const BRAIN_WAIT_MS = 30_000; // the host gives up on the AI before this
 const RECORDING_WAIT_MS = 45_000; // the host stops by itself at 30 s
 
 async function post(windowRef, url, message, waitMs) {
@@ -22,7 +22,7 @@ async function post(windowRef, url, message, waitMs) {
     if (response.status === 204 || response.status === 404) return null;
     const answer = await response.json();
     if (response.ok) return answer;
-    throw Object.assign(new Error("The AI gave no answer"), { reason: answer.reason, retryAfter: answer.retryAfter, url: answer.url });
+    throw Object.assign(new Error("The AI gave no answer"), { reason: answer.reason, retryAfter: answer.retryAfter, provider: answer.provider });
   } finally {
     windowRef.clearTimeout(timer);
   }

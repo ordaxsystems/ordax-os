@@ -27,11 +27,13 @@ test("the first time it says where the voice goes, and records only after the ye
   let allowed = false;
   const voice = createVoice({ setup: () => null, send: async (action) => {
     if (action === "allow") allowed = true;
-    else if (!allowed) throw Object.assign(new Error("x"), { reason: "consent", url: "https://api.groq.com/openai/v1/chat/completions" });
+    else if (!allowed) throw Object.assign(new Error("x"), { reason: "consent", provider: "https://api.groq.com/openai/v1/chat/completions" });
     return action === "transcribe" ? { text: "oi" } : {};
   } });
   const { reply } = await voice.listen(quiet);
   assert.match(reply.text, /gravada .* enviada à IA ligada \(Groq\)/);
+  const byForge = await createVoice({ setup: () => null, send: failing({ reason: "consent", provider: "forge:Groq" }) }).listen(quiet);
+  assert.match(byForge.reply.text, /\(Groq, passando pelo Forge\)/);
   assert.deepEqual(await reply.choices[0].run(), { listen: true });
   assert.deepEqual(await voice.listen(quiet), { said: "oi" });
 });

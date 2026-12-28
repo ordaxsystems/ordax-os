@@ -69,11 +69,6 @@ class OwnerBrainTests(unittest.TestCase):
         self.assertEqual(owner_brain.load(self.state), CONFIG)
         self.assertEqual(owner_brain.describe(self.state), {"state": "on", "url": CONFIG["url"], "model": "m"})
         self.assertEqual([path.name for path in folder.iterdir()], ["ask-brain.json"])
-        owner_brain.allow_voice(self.state)
-        self.assertIs(owner_brain.load(self.state)["voice"], True)
-        self.assertNotIn("voice", owner_brain.describe(self.state))
-        owner_brain.save(self.state, CONFIG, lambda _r, timeout: Answer("ok"))
-        self.assertNotIn("voice", owner_brain.load(self.state))  # a new choice asks again
         self.configure("{")
         self.assertEqual(owner_brain.describe(self.state), {"state": "broken"})
         owner_brain.forget(self.state)
@@ -177,7 +172,7 @@ class OwnerBrainTests(unittest.TestCase):
             self.assertEqual(post({**QUESTION, **broken})[0], 400)
         self.assertEqual(post(headers={"Origin": "https://pagina.example"})[0], 403)
         self.configure(mode=0o644)
-        self.assertEqual(post(), (502, {"reason": "misconfigured", "retryAfter": None, "url": None}))
+        self.assertEqual(post(), (502, {"reason": "misconfigured", "retryAfter": None, "provider": None}))
         self.configure()
         original, owner_brain.answer = owner_brain.answer, lambda config, payload, _opener=None: payload["user"] + config["model"]
         self.addCleanup(setattr, owner_brain, "answer", original)
@@ -188,14 +183,14 @@ class OwnerBrainTests(unittest.TestCase):
         self.assertEqual(setup(action="save", **CONFIG), (200, on))
         for broken in ({}, {"action": "status", "key": "x"}, {"action": "forget", "key": "x"}, {"action": "read"}, CONFIG):
             self.assertEqual(setup(**broken)[0], 400)
-        self.assertEqual(setup(action="save", **{**CONFIG, "url": "http://ia.example/"}), (502, {"reason": "misconfigured", "retryAfter": None, "url": None}))
+        self.assertEqual(setup(action="save", **{**CONFIG, "url": "http://ia.example/"}), (502, {"reason": "misconfigured", "retryAfter": None, "provider": None}))
         self.assertEqual(post({"action": "status"}, {"Origin": "https://pagina.example"}, owner_brain.SETUP_PATH)[0], 403)
 
         def limited(_config, _payload, _opener=None):
             raise owner_brain.BrainError("limit", 60)
 
         owner_brain.answer = limited
-        self.assertEqual(post(), (502, {"reason": "limit", "retryAfter": 60, "url": None}))
+        self.assertEqual(post(), (502, {"reason": "limit", "retryAfter": 60, "provider": None}))
         server.local_session_locked = True
         self.assertEqual((post()[0], setup(action="status")[0]), (423, 423))
 

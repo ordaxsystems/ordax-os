@@ -4,7 +4,7 @@ import { createAsk, understand } from "../system/services/ask/requests.mjs";
 import { PROVIDERS, SETUP_COPY, createSetup } from "../system/services/ask/setup.mjs";
 import { createAskSetupForm } from "../system/surface/ui/ask-setup.mjs";
 
-const GROQ = PROVIDERS[0];
+const [FORGE, GROQ] = PROVIDERS;
 const host = (answers) => {
   const sent = [];
   return { sent, setup: createSetup({
@@ -46,21 +46,37 @@ test("the owner sees which AI is on, changes it and turns it off", async () => {
   const now = await setup();
   assert.equal(now.text, "IA ligada: Groq, modelo openai/gpt-oss-120b.");
   assert.deepEqual(now.choices.map((choice) => choice.label), ["Trocar", "Desligar a IA"]);
-  assert.match((await now.choices[1].run()).text, /Apaguei a chave/);
+  assert.equal((await now.choices[1].run()).text, "Apaguei a chave deste pendrive. A IA está desligada.");
   assert.deepEqual(sent.map((message) => message.action), ["status", "forget"]);
   assert.match((await host({ status: { state: "broken" } }).setup()).text, /defeito/);
 });
 
-test("the free one comes first and every address is plain https", () => {
-  assert.deepEqual(PROVIDERS.map((item) => item.id), ["groq", "claude", "chatgpt", "gemini", "other"]);
+test("an AI turned on in the Forge says so, and where to turn it off", async () => {
+  const on = { state: "forge", name: "Groq", model: "m" };
+  const { setup } = host({ status: on });
+  const now = await setup();
+  assert.equal(now.text, "Ligada pelo Forge (Groq). Para desligar, use o Forge no PC: Segurança > Conexões do Forge.");
+  assert.deepEqual(now.choices.map((choice) => choice.label), ["Colar outra chave aqui"]);
+  const pasted = await host({ status: { state: "on", url: GROQ.url, model: "m" }, forget: on }).setup();
+  assert.match((await pasted.choices[1].run()).text, /Agora vale a IA ligada pelo Forge \(Groq\)/);
+  const check = async (answer) => (await host({ status: { state: "off" }, "check-forge": answer }).setup()).form.check();
+  assert.match((await check(on)).text, /Ligada pelo Forge \(Groq\)/);
+  assert.match((await check({ ...on, pasted: true })).text, /vale primeiro/);
+  assert.match((await check(Object.assign(new Error("x"), { reason: "forge-off" }))).problem, /Conexões do Forge > Groq/);
+  assert.match((await check(Object.assign(new Error("x"), { reason: "forge-old" }))).problem, /falta a atualização dele\.$/);
+  assert.match((await check(Object.assign(new Error("x"), { reason: "forge-unpaired" }))).problem, /Acesso remoto/);
+});
+
+test("the Forge comes first, then the free one, and every address is plain https", () => {
+  assert.deepEqual(PROVIDERS.map((item) => item.id), ["forge", "groq", "claude", "chatgpt", "gemini", "other"]);
   assert.match(GROQ.hint, /tem plano grátis, com limite por dia/);
-  for (const item of PROVIDERS.slice(0, -1)) {
+  for (const item of PROVIDERS.slice(1, -1)) {
     assert.match(item.url, /^https:\/\/[a-z.]+\/[\w./]*chat\/completions$/);
     assert.match(item.keys, /^https:\/\//);
   }
 });
 
-function page(save) {
+function page(save, check) {
   const every = [];
   const documentObject = { createElement: (tag) => {
     const made = Object.assign(new EventTarget(), {
@@ -72,11 +88,12 @@ function page(save) {
     return made;
   } };
   const done = [];
-  const { form, destroy } = createAskSetupForm(documentObject, { providers: PROVIDERS, copy: SETUP_COPY, openPage: () => {}, save },
+  const { form, destroy } = createAskSetupForm(documentObject, { providers: PROVIDERS, copy: SETUP_COPY, openPage: () => {}, save, check },
     { finish: (reply) => done.push(reply), cancel: () => done.push("cancel") });
   const [url, model, key] = every.filter((item) => item.tag === "input");
   return {
     destroy, done, url, model, key,
+    keyHidden: () => every.find((item) => item.tag === "label" && item.children.includes(key)).hidden,
     status: () => every.find((item) => item.attributes.role === "status").textContent,
     pick: (name) => every.find((item) => item.children[0]?.textContent === name && item.tag === "button").dispatchEvent(new Event("click")),
     submit: async () => { form.dispatchEvent(new Event("submit", { cancelable: true })); await new Promise((resolve) => { setImmediate(resolve); }); },
@@ -88,6 +105,7 @@ test("the form keeps the key masked, sends it once and drops it", async () => {
   let result = { problem: "A IA recusou a chave." };
   const view = page(async (values) => { saved.push(values); return result; });
   assert.equal(view.key.type, "password");
+  view.pick("Groq");
   await view.submit();
   assert.deepEqual([saved, view.status()], [[], SETUP_COPY.incomplete]);
   view.key.value = " chave ";
@@ -102,6 +120,17 @@ test("the form keeps the key masked, sends it once and drops it", async () => {
   view.key.value = "outra";
   await view.submit();
   assert.equal(saved.length, 2);
+});
+
+test("the Forge option asks for nothing and only checks", async () => {
+  let checks = 0;
+  const view = page(() => assert.fail("nothing to save"), async () => { checks += 1; return { text: "Pronto" }; });
+  assert.equal(view.keyHidden(), true);
+  await view.submit();
+  assert.deepEqual([checks, view.done], [1, [{ text: "Pronto" }]]);
+  view.pick(GROQ.name);
+  assert.equal(view.keyHidden(), false);
+  assert.equal(FORGE.url, undefined);
 });
 
 test("changing the provider clears the key, and another one needs address and model", async () => {
