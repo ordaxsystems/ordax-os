@@ -437,6 +437,22 @@ supervise_forge_link() {
     FORGE_LINK_PID=$!
 }
 
+# Once per engine image, after the first healthy screen: keep the list of what
+# this boot read, so the next one reads it ahead (services/boot-readahead).
+BOOT_READAHEAD_PENDING=1
+record_boot_readahead() {
+    [ "$BOOT_READAHEAD_PENDING" -eq 1 ] && [ -s /run/ordax-update/healthy-sha ] || return 0
+    BOOT_READAHEAD_PENDING=0
+    [ "$DISTRIBUTION_PROFILE" = owner-development ] && [ "$PRODUCT_MODE" = usb ] || return 0
+    recorded_image=""
+    IFS= read -r recorded_image 2>/dev/null <"$STATE_ROOT/runtime/native-surface/boot-readahead.list" || true
+    [ "$recorded_image" != "ordax.boot-readahead/1 $VERIFIED_RUNTIME_SHA256" ] || return 0
+    /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 /srv/ordax-system/services/boot-readahead/record.py \
+        /ordax/state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs \
+        /ordax/state/ordax/runtime/native-surface/boot-readahead.list \
+        "$VERIFIED_RUNTIME_SHA256" >>"$HOST_LOG" 2>&1 </dev/null &
+}
+
 ensure_mcp_agent() {
     # Owner tool: pre-provisioned key only, outbound long-poll, fail-soft.
     # The seeded key is the gate, not the profile: any image carrying a
@@ -2120,6 +2136,7 @@ while kill -0 "$GRAPHICS_PID" >/dev/null 2>&1; do
     fi
     supervise_mcp_agent || true
     supervise_forge_link || true
+    record_boot_readahead || true
     /bin/busybox sleep 1
 done
 wait "$GRAPHICS_PID" 2>/dev/null || host_rc=$?

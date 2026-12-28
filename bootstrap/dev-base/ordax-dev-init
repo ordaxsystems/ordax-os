@@ -1024,6 +1024,12 @@ if [ "$boot_pid" -eq 1 ]; then
     enable_crash_core_dumps || true
 fi
 
+# The engine is read from the stick while the boot computes. Optional, in
+# background, measured by an earlier boot; absent list or script: nothing.
+if [ "$boot_pid" -eq 1 ] && [ -f "$WORKTREE/system/services/boot-readahead/replay.sh" ]; then
+    /bin/sh "$WORKTREE/system/services/boot-readahead/replay.sh" </dev/null >/dev/null 2>&1 &
+fi
+
 # Verbose/recovery keeps the development banner; a quiet boot leaves
 # the initramfs splash on screen until ordax-run redraws the desktop
 # stage, so the splash holds for the whole dev-init stretch instead
