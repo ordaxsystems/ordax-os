@@ -120,3 +120,20 @@ class AudioSessionSupervisionTests(unittest.TestCase):
         # Supervision watches the Surface too and preserves its exit status.
         self.assertIn('while kill -0 "$surface_pid"', session)
         self.assertIn('wait "$surface_pid" || session_status=$?', session)
+
+
+class ProcessorWithoutAvxTests(unittest.TestCase):
+    def options(self, flags):
+        launcher = (ROOT / "system/surface/bin/ordax-surface").read_text(encoding="utf-8")
+        start = launcher.index("if ! /bin/busybox grep -qw avx")
+        snippet = launcher[start:launcher.index("\nfi\n", start) + 4].replace("/bin/busybox ", "")
+        with tempfile.TemporaryDirectory() as directory:
+            cpuinfo = Path(directory, "cpuinfo")
+            cpuinfo.write_text(f"model name\t: x\nflags\t\t: {flags}\n", encoding="utf-8")
+            return subprocess.run(["sh", "-eu", "-c", f"ORDAX_CPUINFO={cpuinfo}\n{snippet}env"], env={"PATH": "/usr/bin:/bin"},
+                                  capture_output=True, text=True, check=True).stdout
+
+    def test_webassembly_avoids_avx_only_where_the_processor_lacks_it(self):
+        for name in ("JSC_useWasmIPIntLoopOSR=0", "JSC_useOMGJIT=0"):
+            self.assertIn(name, self.options("fpu sse4_2 popcnt aes"))
+            self.assertNotIn(name, self.options("fpu sse4_2 avx avx2"))
