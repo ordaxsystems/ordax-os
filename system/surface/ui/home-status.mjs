@@ -93,6 +93,7 @@ const UPDATE_PHASES = Object.freeze({
   validating: ["home.status.updates.validating", "pending"],
   activating: ["home.status.updates.activating", "pending"],
   "health-wait": ["home.status.updates.finalizing", "pending"],
+  "waiting-pause": ["home.status.updates.waitingPause", "neutral"],
   rollback: ["home.status.updates.rollback", "warning"],
   blocked: ["home.status.updates.blocked", "warning"],
   error: ["home.status.updates.error", "warning"],

@@ -52,6 +52,7 @@ from browser_password_vault import (
     build_autofill_script,
 )
 from native_internet_downloads import InternetDownloadHost
+from owner_activity import OwnerActivity
 from owner_browser import OWNER_BROWSER_TAB_ID, OwnerBrowserWindow
 from owner_files import OwnerFilesWindow
 from overlay_placement import ExactPlacement  # type: ignore  # noqa: E402
@@ -530,6 +531,14 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.window.show_all()
         if self.distribution_profile == "owner-development":
             self.start_profile_consent_listener()
+            self.owner_activity = OwnerActivity(self.owner_is_playing)
+            self.owner_activity.start()
+
+    def owner_is_playing(self) -> bool:
+        """Sound on any page or a download under way."""
+        tabs = [*self.tabs.values(), *filter(None, (self.owner_browser.tab,))]
+        return (any(view.is_playing_audio() for view in (self.surface_view, *(tab.view for tab in tabs)))
+                or any(item["status"] == "downloading" for item in self.downloads.values()))
 
     @property
     def external_context(self) -> WebKit2.WebContext:

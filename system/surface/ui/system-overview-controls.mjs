@@ -108,6 +108,7 @@ const UPDATE_PHASE_MESSAGE_IDS = Object.freeze({
   activating: "system.updates.phase.activating",
   "restart-required": "system.updates.phase.restartRequired",
   "health-wait": "system.updates.phase.healthWait",
+  "waiting-pause": "system.updates.phase.waitingPause",
   rollback: "system.updates.phase.rollback",
   blocked: "system.updates.phase.blocked",
   error: "system.updates.phase.error",
@@ -932,7 +933,8 @@ export function mountSystemOverviewControls(
         "ordax-system-action",
         manualUpdatePending || updateSnapshot.manualCheckPending
           ? t("system.updates.manual.pending")
-          : t("system.updates.manual.action"),
+          : t(updateSnapshot.phase === "waiting-pause"
+            ? "system.updates.manual.now" : "system.updates.manual.action"),
       );
       action.type = "button";
       action.dataset.systemManualUpdate = "";
@@ -982,6 +984,8 @@ export function mountSystemOverviewControls(
       : !alerting && ["running", "applied"].includes(updateSnapshot.status)
         && updateSnapshot.phase === "idle"
         ? t("system.updates.hero.upToDate")
+        : updateSnapshot.phase === "waiting-pause"
+          ? t("system.updates.phase.waitingPause")
         : t(overviewUpdateSummaryMessageId(updateSnapshot));
     hero.append(node(documentObject, "strong", "ordax-system-update-hero-title", heroTitle));
     const connectivityMessageId = hostSnapshot.connectivity === "online"

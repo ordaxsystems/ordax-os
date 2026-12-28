@@ -63,6 +63,7 @@ MANUAL_CHECK_REQUEST=$UPDATE_RUN_DIR/manual-check-request
 HEALTH_FILE=$UPDATE_RUN_DIR/healthy-sha
 SURFACE_HEALTH_STATE_FILE=$UPDATE_RUN_DIR/surface-health-state
 SURFACE_HEARTBEAT_FILE=$UPDATE_RUN_DIR/surface-heartbeat.json
+OWNER_ACTIVITY_FILE=$UPDATE_RUN_DIR/owner-activity
 GIT_BIN=${ORDAX_GIT_BIN:-/usr/bin/git}
 # Remote git (ls-remote/fetch) needs the https transport, which only the
 # shared-libs Surface runtime can build; the static owner base cannot.
@@ -119,6 +120,12 @@ INITIAL_SURFACE_HEALTH_TIMEOUT=${ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS:-3
 RELOAD_HEALTH_TIMEOUT=${ORDAX_RELOAD_HEALTH_TIMEOUT_SECONDS:-8}
 RELOAD_FALLBACK_HEALTH_TIMEOUT=${ORDAX_RELOAD_FALLBACK_HEALTH_TIMEOUT_SECONDS:-$SURFACE_HEALTH_TIMEOUT}
 SURFACE_STALE_SECONDS=${ORDAX_SURFACE_STALE_SECONDS:-90}
+# A ready update waits for a pause in the owner's use, never past the limit.
+UPDATE_PAUSE_SECONDS=180
+UPDATE_WAIT_LIMIT=1800
+UPDATE_WAIT_LIMIT_PLAYING=10800
+UPDATE_WAITING_SINCE=0
+UPDATE_READY_SHA=""
 UPDATE_TARGET_SHA=""
 UPDATE_PHASE=idle
 # Selected from the already-authorized runtime profile, never from untrusted UI input.
@@ -1075,6 +1082,24 @@ refresh_dev_helpers() {
     return 0
 }
 
+# True while applying would interrupt the owner. The browser host publishes
+# seconds since the last key, click or touch, or "playing" during sound and
+# downloads. No report (older host, no screen) never holds an update back.
+update_waits_for_pause() {
+    [ "${DISTRIBUTION_PROFILE:-}" = owner-development ] || return 1
+    [ "${OWNER_MANUAL_CHECK:-0}" -ne 1 ] || return 1
+    pause_limit=${UPDATE_WAIT_LIMIT:-1800}
+    owner_activity=$(read_state_value "${OWNER_ACTIVITY_FILE:-/nonexistent}")
+    case "$owner_activity" in
+        playing) pause_limit=${UPDATE_WAIT_LIMIT_PLAYING:-10800} ;;
+        ''|*[!0-9]*) return 1 ;;
+        *) [ "$owner_activity" -lt "${UPDATE_PAUSE_SECONDS:-180}" ] 2>/dev/null || return 1 ;;
+    esac
+    pause_now=$(monotonic_seconds)
+    [ "${UPDATE_WAITING_SINCE:-0}" -gt 0 ] || UPDATE_WAITING_SINCE=$pause_now
+    [ $((pause_now - UPDATE_WAITING_SINCE)) -lt "$pause_limit" ]
+}
+
 apply_remote_checkout() {
     checkout_previous_sha=$1
     checkout_target_sha=$2
@@ -1177,6 +1202,14 @@ apply_remote_checkout() {
         "$PULL_BIN" --acquire-candidate "$checkout_target_sha" >>"$UPDATE_LOG" 2>&1; then
         CHECKOUT_ERROR=candidate-objects-failed
         log "candidate sparse payload could not be materialized for $checkout_target_sha"
+        return 1
+    fi
+
+    # Everything slow is done; what follows replaces the running screen.
+    if [ "$APPLY_MODE" != none ] && update_waits_for_pause; then
+        UPDATE_READY_SHA=$checkout_target_sha
+        CHECKOUT_ERROR=waiting-pause
+        log "update $checkout_target_sha is ready; waiting for a pause in use"
         return 1
     fi
 
@@ -3510,6 +3543,12 @@ check_for_update() {
         return 0
     fi
 
+    if [ "${UPDATE_READY_SHA:-}" = "$remote_sha" ] && update_waits_for_pause; then
+        set_update_context waiting-pause "$remote_sha" "" ""
+        write_update_state "$current" running none
+        return 0
+    fi
+
     old_sha=$current
     attempt_id=$(utc_now)
     write_state_value "$ATTEMPT_STARTED_EPOCH_FILE" "$(epoch_now)"
@@ -3519,6 +3558,12 @@ check_for_update() {
 
     if ! apply_remote_checkout "$old_sha" "$remote_sha"; then
         reason=${CHECKOUT_ERROR:-checkout-failed}
+        if [ "$reason" = waiting-pause ]; then
+            rm -f "$ATTEMPT_STARTED_EPOCH_FILE"
+            set_update_context waiting-pause "$remote_sha" "" ""
+            write_update_state "$old_sha" running none
+            return 0
+        fi
         log "automatic supervisor-owned Git update failed ($reason); keeping running Surface"
         set_update_context error "$remote_sha" "$attempt_id" "$reason"
         # A helper failure occurs AFTER the atomic Git checkout was committed.
@@ -3549,6 +3594,8 @@ check_for_update() {
         return 0
     fi
 
+    UPDATE_WAITING_SINCE=0
+    UPDATE_READY_SHA=""
     new_sha=$(current_sha)
     if [ "$new_sha" = "$old_sha" ] || [ "$new_sha" = unknown ]; then
         set_update_context error "$remote_sha" "$attempt_id" "checkout-sha-invalid"
