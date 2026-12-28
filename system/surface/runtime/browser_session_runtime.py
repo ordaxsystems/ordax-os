@@ -6,7 +6,7 @@ is activated on demand and persists only public navigation state.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 
 from browser_session_store import StoredBrowserSession, load_browser_session, save_browser_session
 
@@ -46,7 +46,8 @@ class InternetBrowserSession:
         self._last_persisted = None
 
     def persist(
-        self, tabs: Iterable[tuple[str, str]], active_tab_id: str | None
+        self, tabs: Iterable[tuple[str, str]], active_tab_id: str | None,
+        titles: Mapping[str, str] | None = None,
     ) -> None:
         if not self.activated or self.restoring:
             return
@@ -63,6 +64,6 @@ class InternetBrowserSession:
             return
         saved = save_browser_session(
             self.path, key[0], active_index,
-            allow_url=self.allow_url, max_tabs=self.max_tabs,
+            allow_url=self.allow_url, max_tabs=self.max_tabs, titles=titles,
         )
         self._last_persisted = (saved.urls, saved.active_index)

@@ -1625,6 +1625,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.browser_session.persist(
                 ((tab_id, tab.url) for tab_id, tab in self.tabs.items()),
                 self.active_tab_id,
+                {tab.url: tab.title for tab in self.tabs.values()},
             )
         except (OSError, ValueError) as exc:
             print(f"ordax-browser-host: could not persist tab session: {exc}", file=sys.stderr, flush=True)
@@ -1642,7 +1643,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         previous_active = self.active_tab_id
         try:
             for index, url in enumerate(state.urls, start=1):
-                self.open_tab(f"tab-{index}", url)
+                self.open_tab(f"tab-{index}", url, parked_title=state.titles.get(url, ""))
             if state.active_index is not None:
                 self.activate_tab(f"tab-{state.active_index + 1}")
         except Exception:

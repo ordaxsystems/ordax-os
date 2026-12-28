@@ -122,6 +122,9 @@ class BrowserTab:
     loading: bool = False
     guarded: bool = False
     guarding: bool = False
+    # A tab from the last session keeps only its address until it is on screen.
+    parked: bool = False
+    waking: bool = False
 
     def snapshot(self) -> dict:
         return {
@@ -161,7 +164,7 @@ class InternetNavigationHost:
         view.hide()
         return view
 
-    def open_tab(self, tab_id_value: object, url_value: object) -> None:
+    def open_tab(self, tab_id_value: object, url_value: object, parked_title: str | None = None) -> None:
         tab_id = self.valid_tab_id(tab_id_value)
         # Reject first: an invalid external target must not create a ghost tab
         # or activate a different existing tab before the host rejects it.
@@ -174,10 +177,11 @@ class InternetNavigationHost:
         if len(self.tabs) >= MAX_TABS:
             raise ValueError("tab limit reached")
         view = self.create_external_view(tab_id)
-        tab = BrowserTab(tab_id=tab_id, view=view)
+        parked = parked_title is not None
+        tab = BrowserTab(tab_id=tab_id, view=view, url=url_value if parked else "", title=parked_title or "", parked=parked)
         self.tab_registry.attach(tab_id, tab)
         self.update_visibility()
-        if url_value:
+        if url_value and not parked:
             self.navigate(tab_id, url_value)
         else:
             self.emit_snapshot()
@@ -323,6 +327,7 @@ class InternetNavigationHost:
             raise ValueError("unknown tab")
         if not isinstance(url_value, str) or not allowed_external_uri(url_value):
             raise ValueError("only public external http/https addresses are allowed")
+        self.tabs[tab_id].parked = self.tabs[tab_id].waking = False
         if self.find_active_tab_id == tab_id:
             self.finish_page_find()
         tab = self.tabs[tab_id]
@@ -345,7 +350,7 @@ class InternetNavigationHost:
         def ready(ok: bool) -> None:
             tab.guarding = False
             tab.guarded = ok
-            if self.tabs.get(tab.tab_id) is not tab:
+            if self.tabs.get(tab.tab_id) is not tab or tab.parked:
                 return
             if ok:
                 tab.view.load_uri(tab.url)
@@ -354,6 +359,15 @@ class InternetNavigationHost:
                 self.emit_snapshot()
 
         self.external_content.guard(tab.view, ready)
+
+    def wake_tab(self, tab: BrowserTab) -> None:
+        tab.parked, tab.waking, tab.loading = False, True, True
+        self.load_guarded(tab)
+
+    def park_tab(self, tab: BrowserTab) -> None:
+        """Left before its page arrived: it must not compete with the one asked for."""
+        tab.parked, tab.waking, tab.loading = True, False, False
+        tab.view.stop_loading()
 
     def capture_page_selection(self, request_id: object, tab_id_value: object) -> None:
         # Only the trusted Surface bridge may request this one-shot action.
@@ -480,8 +494,12 @@ class InternetNavigationHost:
             if visible:
                 self.placement.put(tab.view, self.viewport)
                 tab.view.show()
+                if tab.parked:
+                    self.wake_tab(tab)
             else:
                 tab.view.hide()
+                if tab.waking:
+                    self.park_tab(tab)
 
     def on_view_state(self, view: WebKit2.WebView, _spec: object, tab_id: str) -> None:
         tab = self.tabs.get(tab_id)
@@ -506,6 +524,8 @@ class InternetNavigationHost:
         tab = self.tabs.get(tab_id)
         if tab is None:
             return
+        if event in (WebKit2.LoadEvent.COMMITTED, WebKit2.LoadEvent.FINISHED):
+            tab.waking = False
         if event != WebKit2.LoadEvent.FINISHED and self.find_active_tab_id == tab_id:
             self.finish_page_find()
         tab.loading = event != WebKit2.LoadEvent.FINISHED
