@@ -2,6 +2,7 @@ import { APP_ACTIVATION_SCHEMA } from "../../contracts/app-activation.mjs";
 import { FILE_SPACE_SCHEMA } from "../../contracts/file-space.mjs";
 import { createNativeBoundAppDataPort } from "../../adapters/native/bound-app-data.mjs";
 import { createFileOpenRegistry } from "../../services/files/file-open-registry.mjs";
+import { mountExternalDisks } from "./owner-external-disks.mjs";
 
 const DATA_URL = "/__ordax/native/dev-app-data/";
 const FILE_URL = "/__ordax/native/dev-file";
@@ -40,11 +41,15 @@ export function createFileOpener({ appActivation, recentFiles, isAppAvailable, o
 /**
  * The owner's folder also holds the browser's own data, cookies included, and
  * hidden folders. None of it is theirs to open, move or throw away by accident.
+ * USB disks show up here only: search and backup never walk into them.
  */
-export function createTidyFileSpace(fileSpace) {
+export function createTidyFileSpace(fileSpace, extraFolders = () => []) {
   const tidy = (listing) => (!Array.isArray(listing?.entries) || typeof listing.path !== "string" ? listing
-    : Object.freeze({ ...listing, entries: Object.freeze(listing.entries.filter(({ name }) =>
-      !name.startsWith(".") && !(listing.path === "/" && SYSTEM_FOLDERS.includes(name)))) }));
+    : Object.freeze({ ...listing, entries: Object.freeze([
+      ...(listing.path === "/" ? extraFolders() : []),
+      ...listing.entries.filter(({ name }) =>
+        !name.startsWith(".") && !(listing.path === "/" && SYSTEM_FOLDERS.includes(name))),
+    ]) }));
   return Object.freeze(Object.fromEntries(Object.entries(fileSpace).map(([name, value]) => [
     name, typeof value === "function" ? async (...args) => tidy(await value(...args)) : value,
   ])));
@@ -157,11 +162,12 @@ function giveNoteRoom(windowRef, holder) {
   return () => observer.disconnect();
 }
 
-/** What the owner just downloaded shows up without pressing "Atualizar". */
+/** What the owner just downloaded or captured shows up without pressing "Atualizar". */
 function mountDownloadRefresh(windowRef, holder) {
   const onHostEvent = ({ detail }) => {
-    if (detail?.type !== "browser-download" || detail.status !== "saved") return;
-    if (holder.querySelector("[data-file-space-path]")?.dataset.fileSpacePath === "/Downloads") {
+    const folder = detail?.type === "browser-download" && detail.status === "saved" ? "/Downloads"
+      : detail?.type === "owner-screenshot" && detail.name ? "/Imagens" : null;
+    if (folder && holder.querySelector("[data-file-space-path]")?.dataset.fileSpacePath === folder) {
       holder.querySelector("[data-file-refresh]")?.click();
     }
   };
@@ -197,8 +203,18 @@ export function createOwnerDevWindows({ windowRef, root, surface, appActivation,
     if (current.closed) return;
     const { holder, cleanups } = current;
     const ports = { ...context, appActivation: createWindowActivation(id, appActivation, surface) };
-    if (ports.fileSpace) ports.fileSpace = createTidyFileSpace(ports.fileSpace);
+    if (ports.fileSpace && id !== "files") ports.fileSpace = createTidyFileSpace(ports.fileSpace);
     if (id === "files") {
+      const disks = mountExternalDisks(windowRef, current.panel, {
+        currentFolder: () => holder.querySelector("[data-file-space-path]")?.dataset.fileSpacePath,
+        chosenItem: () => holder.querySelector('[data-file-select-path][data-selected="true"]')?.dataset.fileSelectPath,
+        goTo: (target) => appActivation.publish({ appId: "files", target }),
+        refresh: () => holder.querySelector("[data-file-refresh]")?.click(),
+      });
+      const choices = new windowRef.MutationObserver(disks.look);
+      choices.observe(holder, { childList: true, subtree: true, attributeFilter: ["data-selected"] });
+      cleanups.push(disks.destroy, () => choices.disconnect());
+      ports.fileSpace = createTidyFileSpace(ports.fileSpace, disks.folders);
       cleanups.push(mountFileOpening(windowRef, holder, opener.open), mountDownloadRefresh(windowRef, holder));
     } else if (ports.fileSpace && id !== "notes") { // a note holds many small pictures, not one big file
       const previews = createStreamedPreviews(windowRef, holder, ports.fileSpace, { mayPlay: opener.wasUsed });

@@ -1,0 +1,181 @@
+const DISKS_URL = "/__ordax/native/external-disks";
+const LOOK_MS = 3000;
+const NOTES = Object.freeze({
+  ntfs: "Este disco usa o formato NTFS, do Windows, que o OrdaX ainda não abre. Nada nele foi alterado.",
+  unknown: "O OrdaX não reconhece o formato deste disco. Nada nele foi alterado.",
+});
+const FAILURES = Object.freeze({
+  gone: "Este disco não está mais ligado.",
+  busy: "O disco ainda está em uso. Feche os arquivos abertos dele e tente de novo.",
+  copying: "Já existe uma cópia em andamento. Espere ela terminar.",
+});
+const COPY_ENDS = Object.freeze({
+  stopped: "Cópia parada. O que já tinha sido copiado ficou lá.",
+  full: "Acabou o espaço no destino. A cópia ficou incompleta.",
+  "too-big": "Este disco não aceita um arquivo desse tamanho. Em FAT32, o limite é 4 GB.",
+  failed: "A cópia parou por causa de um erro. O original não foi alterado.",
+});
+
+const short = (name) => (name.length > 32 ? `${name.slice(0, 31)}…` : name);
+const sizeOf = (bytes) => {
+  const giga = bytes / 1e9;
+  return giga >= 1 ? `${giga.toLocaleString("pt-BR", { maximumFractionDigits: giga < 10 ? 1 : 0 })} GB`
+    : `${Math.round(bytes / 1e6)} MB`;
+};
+
+/**
+ * The disks plugged into USB, above the owner's files. Nothing opens by itself:
+ * the owner presses "Abrir", and "Remover com segurança" before unplugging.
+ */
+export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem, goTo, refresh }) {
+  const documentObject = panel.ownerDocument;
+  const make = (tag, text = "") => Object.assign(documentObject.createElement(tag), { textContent: text });
+  const bar = make("section");
+  bar.className = "ordax-external-disks";
+  bar.setAttribute("aria-label", "Discos USB");
+  const list = make("div");
+  const message = make("p");
+  message.setAttribute("role", "status");
+  const progress = make("div");
+  progress.hidden = true;
+  const progressText = make("span");
+  const stop = make("button", "Parar");
+  stop.type = "button";
+  stop.addEventListener("click", () => void send({ action: "stop-copy" }).catch(() => {}));
+  progress.append(progressText, stop);
+  bar.append(list, progress, message);
+  bar.hidden = true;
+  panel.prepend(bar);
+
+  let disks = [];
+  let shown = "[]";
+  let chosen = "";
+  let copying = false;
+  let turn = 0;
+  let busy = false;
+  let destroyed = false;
+
+  const say = (text) => {
+    message.textContent = text;
+    bar.hidden = !text && disks.length === 0;
+  };
+  const send = (request) => windowRef.fetch(DISKS_URL, {
+    method: "POST", cache: "no-store", credentials: "same-origin",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
+  });
+  const button = (label, disk, action, working) => {
+    const item = make("button", label);
+    item.type = "button";
+    item.disabled = busy;
+    item.setAttribute("aria-label", `${label}: ${disk.name}`);
+    item.addEventListener("click", () => act(disk, action, working));
+    return item;
+  };
+  const draw = () => {
+    list.replaceChildren(...disks.map((disk) => {
+      const row = make("div");
+      row.append(make("strong", disk.name), make("span", sizeOf(disk.size) + (disk.readOnly ? " · somente leitura" : "")));
+      if (disk.state === "ready" || disk.state === "open") row.append(button("Abrir", disk, "open", "Abrindo o disco…"));
+      else row.append(make("span", NOTES[disk.state]));
+      if (disk.state === "open") {
+        row.append(button("Remover com segurança", disk, "remove", "Terminando de gravar. Não tire o disco ainda…"));
+        if (chosen && chosen !== `/${disk.folder}`) {
+          const to = chosen.startsWith(`/${disk.folder}/`) ? "Downloads" : disk.name;
+          row.append(button(`Copiar “${short(chosen.split("/").at(-1))}” para ${short(to)}`, disk, "copy", ""));
+        }
+      }
+      return row;
+    }));
+  };
+  const showCopy = (copy) => {
+    const running = copy?.state === "running";
+    if (running) progressText.textContent = `Copiando “${short(copy.name)}”… ${sizeOf(copy.bytes)}`;
+    // Only the end of a copy seen here is news.
+    if (copying && !running && copy) {
+      const left = copy.skipped ? ` ${copy.skipped} ${copy.skipped === 1 ? "item ficou" : "itens ficaram"} de fora.` : "";
+      say((COPY_ENDS[copy.state] ?? `“${short(copy.name)}” foi copiado.`) + left);
+      if (currentFolder() === copy.to) refresh();
+    }
+    copying = running;
+    progress.hidden = !running;
+  };
+  const open = () => disks.filter((disk) => disk.folder);
+
+  const look = async () => {
+    const asked = turn;
+    const response = await windowRef.fetch(DISKS_URL, { cache: "no-store", credentials: "same-origin" });
+    if (!response.ok || destroyed) return;
+    const { disks: next, copy } = await response.json();
+    // What was read before the owner's last order is already old.
+    if (destroyed || asked !== turn) return;
+    showCopy(copy);
+    if (JSON.stringify(next) === shown) return;
+    const before = open();
+    if (next.length > disks.length) message.textContent = "";
+    disks = next;
+    shown = JSON.stringify(next);
+    draw();
+    bar.hidden = disks.length === 0 && !message.textContent;
+    const folders = new Set(open().map((disk) => disk.folder));
+    const here = currentFolder();
+    const lost = before.filter((disk) => !folders.has(disk.folder));
+    if (lost.some(({ folder }) => here === `/${folder}` || here?.startsWith(`/${folder}/`))) goTo("/");
+    else if (here === "/" && (lost.length > 0 || folders.size !== before.length)) refresh();
+  };
+  const quietly = () => look().catch(() => {});
+
+  async function act(disk, action, working) {
+    if (busy) return;
+    busy = true;
+    draw();
+    say(working);
+    let outcome = "";
+    let folder = null;
+    try {
+      const response = await send({ action, id: disk.id, ...(action === "copy" ? { path: chosen } : {}) });
+      const answer = await response.json().catch(() => ({}));
+      if (response.ok) {
+        folder = answer.folder;
+        copying ||= action === "copy";
+        if (action === "remove") outcome = `Pronto. Já pode tirar “${disk.name}”.`;
+      } else {
+        outcome = FAILURES[answer.reason] ?? {
+          open: "Não consegui abrir este disco. Ele pode estar com defeito.",
+          remove: "Não consegui terminar de gravar. Não tire o disco ainda.",
+          copy: "Não consegui começar a cópia.",
+        }[action];
+      }
+    } catch {
+      outcome = "O OrdaX não respondeu. Tente de novo.";
+    }
+    busy = false;
+    turn += 1;
+    if (destroyed) return;
+    draw();
+    say(outcome);
+    await quietly();
+    if (folder) goTo(`/${folder}`);
+  }
+
+  const timer = windowRef.setInterval(() => {
+    if (!busy && !documentObject.hidden) void quietly();
+  }, LOOK_MS);
+  void quietly();
+
+  return Object.freeze({
+    /** The owner may have chosen another item in the list. */
+    look() {
+      const now = chosenItem() ?? "";
+      if (now === chosen) return;
+      chosen = now;
+      if (!busy) draw();
+    },
+    /** Open disks, as folders of the owner's space. */
+    folders: () => open().map(({ folder }) => ({ name: folder, kind: "directory", size: 0, modifiedAt: Date.now() })),
+    destroy() {
+      destroyed = true;
+      windowRef.clearInterval(timer);
+      bar.remove();
+    },
+  });
+}
