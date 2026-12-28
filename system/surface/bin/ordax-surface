@@ -1087,9 +1087,6 @@ configure_graphics_host() {
     }
     [ -f "$SYSTEM_ROOT/surface/runtime/ordax_browser_host.py" ] || return 1
     mkdir -p "$RUNTIME_ROOT/tmp/ordax-web-cache-$SOURCE_SHA" || return 1
-    # The media engine keeps plain mp4 pages in /var/tmp while they play; the
-    # image has none, and those videos refused to start.
-    mkdir -p "$RUNTIME_ROOT/var/tmp" 2>/dev/null && chmod 1777 "$RUNTIME_ROOT/var/tmp" 2>/dev/null || true
 }
 
 # The ordinary /sys bind intentionally does not include its submounts.

@@ -100,6 +100,7 @@ class PageTools:
         self.host = host
         self.fullscreen_view: object | None = None
         self.media_sites: set[tuple[str, bool]] = set()
+        self.page_asking = False
 
     def attach(self, view: object) -> None:
         view.connect("enter-fullscreen", self.on_enter_fullscreen)
@@ -194,12 +195,19 @@ class PageTools:
 
     # -- PDF --------------------------------------------------------------
     def on_print(self, view: object, _operation: object) -> bool:
-        self.ask_for_pdf(view)
+        # A page may call print() in a loop: one question at a time.
+        if not self.page_asking:
+            self.ask_for_pdf(view)
         return True
 
     def ask_for_pdf(self, view: object) -> None:
-        self.ask("Salvar esta página como PDF?", "O arquivo vai para Downloads.", "Salvar",
-                 lambda yes: yes and self.save_pdf(view))
+        def answered(yes: bool) -> None:
+            self.page_asking = False
+            if yes:
+                self.save_pdf(view)
+
+        self.page_asking = True
+        self.ask("Salvar esta página como PDF?", "O arquivo vai para Downloads.", "Salvar", answered)
 
     def save_pdf(self, view: object) -> None:
         try:
@@ -253,8 +261,12 @@ class PageTools:
         if not site or (site, camera) in self.media_sites:
             request.allow() if site else request.deny()
             return True
+        if self.page_asking:
+            request.deny()
+            return True
 
         def answered(yes: bool) -> None:
+            self.page_asking = False
             # Until the next restart; a refusal may be asked again.
             if yes:
                 self.media_sites.add((site, camera))
@@ -264,6 +276,7 @@ class PageTools:
 
         what = "a câmera" if camera and not request.get_property("is-for-audio-device") else \
             "a câmera e o microfone" if camera else "o microfone"
+        self.page_asking = True
         self.ask(f"Permitir que {site} use {what}?", "Vale até você reiniciar o sistema.", "Permitir", answered)
         return True
 
