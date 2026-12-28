@@ -59,6 +59,10 @@ class ExternalWebContent:
             base_cache_directory=profile_cache,
         )
         context = WebKit2.WebContext.new_with_website_data_manager(manager)
+        # Without a file the engine keeps cookies in memory: every update of the
+        # system signed the owner out of every site.
+        context.get_cookie_manager().set_persistent_storage(
+            os.path.join(profile_data, "cookies.sqlite"), WebKit2.CookiePersistentStorage.SQLITE)
         context.set_preferred_languages(["pt-BR", "en-US"])
         context.connect("download-started", self.download_started)
         self._context = context
