@@ -12,6 +12,7 @@ import os
 import stat
 import threading
 
+import owner_activity
 import owner_external_disks
 
 TEMPORARY = ".ordax-copiando"
@@ -56,6 +57,7 @@ class DiskCopy:
 
     def _run(self, source: int, name: str, place: int) -> None:
         outcome = "failed"
+        owner_activity.mark_copy()
         try:
             self._item(source, name, place, self._free_name(place, name))
             os.fsync(place)
@@ -67,6 +69,7 @@ class DiskCopy:
         finally:
             os.close(source)
             os.close(place)
+            owner_activity.forget_copy()
             self.state = {**self.state, "state": outcome}
 
     @staticmethod
@@ -129,6 +132,7 @@ class DiskCopy:
                         if steps % FLUSH_EVERY == 0:
                             # Keeps the memory free and the progress honest.
                             os.fdatasync(writing)
+                            owner_activity.mark_copy()
                     os.fsync(writing)
                 finally:
                     os.close(writing)

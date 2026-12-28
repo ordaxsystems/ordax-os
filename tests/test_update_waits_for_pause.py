@@ -1,6 +1,7 @@
 """A ready update never cuts a video or a sentence, and never waits forever."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -11,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SUPERVISOR = (ROOT / "system/supervisor").read_text(encoding="utf-8")
 sys.path.insert(0, str(ROOT / "system/surface/runtime"))
 
-from owner_activity import OwnerActivity  # noqa: E402
+from owner_activity import COPYING_SECONDS, OwnerActivity, copy_running, forget_copy, mark_copy  # noqa: E402
 
 CURRENT, READY, NEWER = "a" * 40, "b" * 40, "c" * 40
 
@@ -94,6 +95,23 @@ class OwnerActivityTests(unittest.TestCase):
             playing[0] = True
             self.assertEqual(published(), "playing")
         self.assertTrue(activity.publish(), "a missing folder never stops the screen")
+
+
+class DiskCopyPauseTests(unittest.TestCase):
+    def test_a_running_copy_holds_the_update_and_a_leftover_mark_does_not(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mark = os.path.join(directory, "owner-copying")
+            self.assertFalse(copy_running(mark))
+            mark_copy(mark)
+            self.assertTrue(copy_running(mark))
+            old = os.stat(mark).st_mtime - COPYING_SECONDS - 5
+            os.utime(mark, (old, old))
+            self.assertFalse(copy_running(mark))
+            mark_copy(mark)
+            self.assertTrue(copy_running(mark))
+            forget_copy(mark)
+            forget_copy(mark)
+            self.assertFalse(copy_running(mark))
 
 
 if __name__ == "__main__":
