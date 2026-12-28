@@ -1008,6 +1008,7 @@ async function start() {
   const audioVolumeOsd = mountAudioVolumeOsd(document);
   let audioQuickPanel = null;
   let ownerDevApps = null;
+  let releaseScreenshotNotice = null;
   let askControls = null;
   mountAudioVolumeKeys(document, { port: audioOutputs, onResult: (snapshot) => {
     audioVolumeOsd.show(snapshot);
@@ -1917,6 +1918,9 @@ async function start() {
         onError: (error) => reportClientDiagnostic("owner-ask", error),
       });
     }).catch((error) => reportClientDiagnostic("owner-ask", error));
+    void import("./owner-screenshot.mjs").then(({ mountScreenshotNotice }) => {
+      releaseScreenshotNotice = mountScreenshotNotice(window, notifications);
+    }).catch((error) => reportClientDiagnostic("owner-screenshot", error));
     // Loaded after the shell: these apps never hold up the desktop.
     void import("./owner-dev-apps.mjs").then(({ createInternetContext, createProjectsPort, mountOwnerDevApps }) => {
       ownerDevApps = mountOwnerDevApps({
@@ -2137,6 +2141,7 @@ async function start() {
       accountSync.destroy();
       preferenceSync.destroy();
       ownerDevApps?.destroy();
+      releaseScreenshotNotice?.();
       askControls?.destroy();
       browserSession.dispose();
       updateNotificationBridge.destroy();
