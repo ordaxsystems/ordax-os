@@ -75,6 +75,8 @@
     "usr/lib/gstreamer-1.0/libgstopusparse.so",
     "usr/lib/gstreamer-1.0/libgstvideoparsersbad.so",
     "usr/lib/gstreamer-1.0/libgstlibav.so",
+    "usr/lib/gstreamer-1.0/libgstva.so",
+    "usr/lib/va/i965_drv_video.so",
     "usr/lib/gstreamer-1.0/libgstvideo4linux2.so",
     "usr/lib/gstreamer-1.0/libgstvideorate.so",
     "usr/lib/gstreamer-1.0/libgstjpeg.so",

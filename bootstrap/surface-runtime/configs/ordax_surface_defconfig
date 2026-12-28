@@ -93,8 +93,13 @@ BR2_PACKAGE_WEBKITGTK_SANDBOX=y
 #    a CPU conversion of every frame;
 #  - GIO + INTERLEAVE: WebAudio is enabled together with GStreamer and
 #    decodeAudioData() builds giostreamsrc and deinterleave.
-# No VA-API: intel-mediadriver is a large extra build and hardware
-# decode is unproven here; decoding is done by the CPU.
+# Hardware decoding (2026-12-28): the "va" plugin ranks above the CPU
+# decoders and registers only what the GPU driver offers, so a machine
+# without one keeps decoding on the CPU. i965 rather than iHD: H.264,
+# HEVC and 8-bit VP9 on Apollo Lake in a tenth of the size.
+BR2_PACKAGE_LIBVA=y
+BR2_PACKAGE_LIBVA_INTEL_DRIVER=y
+BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VA=y
 BR2_PACKAGE_WEBKITGTK_MULTIMEDIA=y
 BR2_PACKAGE_GST1_PLUGINS_BASE_LIB_OPENGL=y
 BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_GIO=y

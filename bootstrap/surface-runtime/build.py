@@ -595,7 +595,10 @@ GRAPHICAL_KCONFIG_REQUIRED = (
     "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VIDEOPARSERS=y",
     "BR2_PACKAGE_GST1_LIBAV=y",
     "BR2_PACKAGE_FFMPEG=y",
-    # Daily use (2026-12-28): camera, fonts, audio files, printing, Bluetooth.
+    # Daily use (2026-12-28): hardware video, camera, fonts, audio files, printing, Bluetooth.
+    "BR2_PACKAGE_LIBVA=y",
+    "BR2_PACKAGE_LIBVA_INTEL_DRIVER=y",
+    "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VA=y",
     "BR2_PACKAGE_LIBGUDEV=y",
     "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2=y",
     "BR2_PACKAGE_GST1_PLUGINS_GOOD_JPEG=y",

@@ -22,6 +22,11 @@ LIB = "usr/lib/"
 GST = LIB + "gstreamer-1.0/"
 # item: {package built by build.sh: files it contributes (glob patterns)}
 ITEMS = {
+    "hardware video": {
+        "libva": [LIB + "libva.so.*", LIB + "libva-drm.so.*"],
+        "i965": [LIB + "va/i965_drv_video.so"],
+        "gstva": [LIB + "libgstva-1.0.so.*", GST + "libgstva.so"],
+    },
     "camera": {
         "gudev": [LIB + "libgudev-1.0.so.*"],
         "gstbase": [GST + "libgstvideorate.so"],

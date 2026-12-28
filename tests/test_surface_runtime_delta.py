@@ -28,7 +28,7 @@ class SurfaceRuntimeDeltaTests(unittest.TestCase):
     def test_delta_and_canonical_profile_ship_the_same_items(self):
         assemble = (DELTA / "assemble.py").read_text()
         required = json.loads((RUNTIME / "source.json").read_text())["required_runtime_paths"]
-        for plugin in ("video4linux2", "videorate", "jpeg", "ogg", "vorbis", "id3demux"):
+        for plugin in ("va", "video4linux2", "videorate", "jpeg", "ogg", "vorbis", "id3demux"):
             self.assertIn(f"libgst{plugin}.so", assemble)
             self.assertIn(f"usr/lib/gstreamer-1.0/libgst{plugin}.so", required)
         for path in ("usr/sbin/cupsd", "usr/libexec/bluetooth/bluetoothd",
