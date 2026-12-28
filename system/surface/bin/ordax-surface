@@ -1895,6 +1895,12 @@ prepare_input_stack || fallback_with_reason "failed to prepare physical keyboard
 prepare_bluetooth_state || echo "ordax-surface: Bluetooth state unavailable; continuing Surface startup" >>"$HOST_LOG"
 prepare_printing_state || echo "ordax-surface: printing state unavailable; printing disabled this session" >>"$HOST_LOG"
 export CUPS_SERVER=/run/cups/cups.sock
+# WebKit 2.52 saves registers with AVX when a WebAssembly loop moves to a faster
+# compiler, without asking the processor: on one without AVX (Celeron, Pentium)
+# the page's process dies. These two turn off only the paths that do it.
+if ! /bin/busybox grep -qw avx "${ORDAX_CPUINFO:-/proc/cpuinfo}"; then
+    export JSC_useWasmIPIntLoopOSR=0 JSC_useOMGJIT=0
+fi
 configure_keyboard_layout
 prepare_keyboard_session_restart_broker || echo "ordax-surface: keyboard session restart unavailable; next startup still applies configured layout" >>"$HOST_LOG"
 publish_runtime_proof_context || echo "ordax-surface: aviso: contexto de prova indisponivel; seguindo" >>"$HOST_LOG"
