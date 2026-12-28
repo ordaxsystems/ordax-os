@@ -162,11 +162,12 @@ function giveNoteRoom(windowRef, holder) {
   return () => observer.disconnect();
 }
 
-/** What the owner just downloaded shows up without pressing "Atualizar". */
+/** What the owner just downloaded or captured shows up without pressing "Atualizar". */
 function mountDownloadRefresh(windowRef, holder) {
   const onHostEvent = ({ detail }) => {
-    if (detail?.type !== "browser-download" || detail.status !== "saved") return;
-    if (holder.querySelector("[data-file-space-path]")?.dataset.fileSpacePath === "/Downloads") {
+    const folder = detail?.type === "browser-download" && detail.status === "saved" ? "/Downloads"
+      : detail?.type === "owner-screenshot" && detail.name ? "/Imagens" : null;
+    if (folder && holder.querySelector("[data-file-space-path]")?.dataset.fileSpacePath === folder) {
       holder.querySelector("[data-file-refresh]")?.click();
     }
   };
