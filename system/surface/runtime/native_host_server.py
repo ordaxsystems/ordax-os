@@ -53,6 +53,7 @@ from native_local_ai_bridge import (
 )
 from native_account_gateway import NativeAccountGateway, NativeAccountGatewayError, verified_account_session_reply
 from native_account_vault import AccountVaultError
+import owner_ai
 import owner_ask_voice
 import owner_brain
 import owner_dev_apps
@@ -5672,6 +5673,7 @@ class NativeHostServer(ThreadingHTTPServer):
             if self.profile_human_consent_authority is not None
             else None
         )
+        self.ask_assistant = owner_ai.Assistant()
         self.ask_recorder = owner_ask_voice.Recorder(
             lambda: self.audio_outputs_provider.microphone(), lambda: self.local_session_locked)
         self.owner_dev_apps = None
@@ -5991,22 +5993,23 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             self._empty(404)
             return
         payload = self._read_json_body(owner_brain.MAX_BODY)
+        assistant = self.server.ask_assistant
         state_root = _owner_state_root(self.server)
         action = payload.pop("action", None) if payload and parsed_path != owner_brain.PATH else None
         try:
             if parsed_path == owner_brain.PATH and owner_brain.valid(payload):
-                config = owner_brain.load(state_root)
-                if config is None:
-                    self._empty(204)
-                else:
-                    self._write_json(200, {"text": owner_brain.answer(config, payload)})
+                text = assistant.answer(state_root, payload)
+                self._empty(204) if text is None else self._write_json(200, {"text": text})
                 return
             if parsed_path == owner_ask_voice.PATH:
                 if payload or action not in owner_ask_voice.ACTIONS:
                     self._empty(400)
                     return
-                done = owner_ask_voice.serve(self.server.ask_recorder, state_root, action)
+                done = owner_ask_voice.serve(self.server.ask_recorder, assistant, state_root, action)
                 self._empty(204) if done is None else self._write_json(200, done)
+                return
+            if action == "check-forge" and not payload:
+                self._write_json(200, assistant.check_forge(state_root))
                 return
             if action == "save":
                 owner_brain.save(state_root, payload)
@@ -6015,13 +6018,13 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             elif action != "status" or payload:
                 self._empty(400)
                 return
-            self._write_json(200, owner_brain.describe(state_root))
+            self._write_json(200, assistant.describe(state_root))
         except owner_brain.BrainError as exc:
-            self._write_json(502, {"reason": str(exc), "retryAfter": exc.retry_after, "url": exc.url})
+            self._write_json(502, {"reason": str(exc), "retryAfter": exc.retry_after, "provider": exc.provider})
         except (OSError, ValueError) as exc:
             # Only the kind of error: the file and the form hold the key.
             print(f"ordax-native-host: AI choice refused: {type(exc).__name__}", file=sys.stderr, flush=True)
-            self._write_json(502, {"reason": "storage" if isinstance(exc, OSError) else "misconfigured", "retryAfter": None, "url": None})
+            self._write_json(502, {"reason": "storage" if isinstance(exc, OSError) else "misconfigured", "retryAfter": None, "provider": None})
 
     def _admit_session_stream(self) -> bool:
         """Capture the session generation for a read/stream response."""

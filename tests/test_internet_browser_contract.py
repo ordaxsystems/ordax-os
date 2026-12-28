@@ -195,9 +195,14 @@ class InternetBrowserContractTests(unittest.TestCase):
             'host == "localhost"',
             'TOP_LEVEL_NETWORK_SCHEMES = frozenset({"http", "https"})',
             'socket.inet_aton(host)', 'return address.is_global',
-            'self.external_content.guard(tab.view, ready)', 'request.deny()',
+            'self.external_content.guard(tab.view, ready)', 'self.page_tools.attach(view)',
         ):
             self.assertIn(required, external)
+        # Only the microphone and camera are ever offered to the owner.
+        page_tools = (ROOT / "system/surface/runtime/browser_page_tools.py").read_text(encoding="utf-8")
+        self.assertIn('''if not isinstance(request, WebKit2.UserMediaPermissionRequest):
+            request.deny()''', page_tools)
+        self.assertNotIn("get_user_content_manager", page_tools)
         # WebKit2.WebResource has no veto signal: relying on one left every
         # subresource free to reach the loopback control server.
         self.assertNotIn('send-request', external)

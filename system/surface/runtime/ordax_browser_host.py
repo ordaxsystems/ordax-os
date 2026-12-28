@@ -45,6 +45,7 @@ from gi.repository import GLib, Gtk, WebKit2  # type: ignore  # noqa: E402
 from external_web_content import ExternalWebContent
 from browser_session_runtime import InternetBrowserSession
 from browser_tab_registry import InternetTabRegistry
+from browser_page_tools import PageTools, prepare_media_folder
 from browser_extensions import BrowserExtensionRegistry, ExtensionError
 from browser_password_vault import (
     BrowserPasswordVault,
@@ -58,7 +59,7 @@ from owner_files import OwnerFilesWindow
 from overlay_placement import ExactPlacement  # type: ignore  # noqa: E402
 from owner_panel import OwnerPanels, checked_area
 from owner_remote_access import OwnerRemoteAccessWindow
-from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri
+from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri, page_made_uri
 from native_app_data_port_bootstrap import (
     DEFAULT_APP_DATA_PORT_BOOTSTRAP_PATH,
     NativeAppDataPortBootstrapError,
@@ -395,7 +396,6 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         component_slot_root: str,
         cache_root: str,
         distribution_profile: str,
-        surface_cache_root: str | None = None,
     ) -> None:
         self.start_uri = start_uri
         self.surface_origin = native_surface_origin(start_uri)
@@ -440,6 +440,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         )
         # Existing WebKit callbacks consume the one registry-owned mapping.
         self.tabs: dict[str, BrowserTab] = self.tab_registry.tabs
+        self.page_tools = PageTools(self)
         self.owner_browser = OwnerBrowserWindow(self)
         self.owner_remote_access = OwnerRemoteAccessWindow(self)
         self.account_portal_window = None
@@ -449,6 +450,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.download_user_root = os.path.dirname(self.profile_root)
         self.owner_files = OwnerFilesWindow(self.download_user_root, self)
         self.allowed_untrusted_uri = allowed_external_uri
+        # A web app also hands over files it built in the page itself.
+        self.allowed_download_uri = lambda uri: allowed_external_uri(uri) or page_made_uri(uri)
         self.viewport = {"visible": False, "x": 0, "y": 0, "width": 0, "height": 0}
         self.accelerator_callbacks = []
         self.profile_consent_ipc = ProfileConsentIpcServer()
@@ -473,8 +476,9 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         # The trusted Surface has a dedicated persistent WebKit profile.
         # External sites retain their separate context and cannot read this data.
         surface_profile_data = os.path.join(self.profile_root, "surface", "data")
-        surface_profile_cache = os.path.abspath(
-            surface_cache_root or os.path.join(self.cache_root, "surface"))
+        # Never on the stick: the pages come from this machine's own server, so
+        # a cold boot read every file twice more and rewrote hundreds of records.
+        surface_profile_cache = os.path.join(self.cache_root, "surface")
         os.makedirs(surface_profile_data, mode=0o700, exist_ok=True)
         os.makedirs(surface_profile_cache, mode=0o700, exist_ok=True)
         surface_data_manager = WebKit2.WebsiteDataManager(
@@ -482,6 +486,9 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             base_cache_directory=surface_profile_cache,
         )
         self.surface_context = WebKit2.WebContext.new_with_website_data_manager(surface_data_manager)
+        # Process-wide in WebKit. The caches live in RAM (/run): the default
+        # model fills up to 200 MB of it with web files, this one stops at 20.
+        self.surface_context.set_cache_model(WebKit2.CacheModel.DOCUMENT_BROWSER)
         self.surface_view = WebKit2.WebView.new_with_context(self.surface_context)
         self.manager = self.surface_view.get_user_content_manager()
         self.manager.connect(f"script-message-received::{BRIDGE_NAME}", self.on_surface_message)
@@ -525,6 +532,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.register_shortcut(accelerator, action, focus_surface)
         if self.distribution_profile == "owner-development":
             self.register_shortcut("<Primary>space", "focus-ask", True)
+        self.window.connect("key-press-event", self.page_tools.on_key)
         # This window is the system: GTK's own bar only offered to close it.
         self.window.set_decorated(False)
         self.window.fullscreen()
@@ -1183,9 +1191,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             # belongs only to a visible Internet viewport.
             if action == "focus-page-find" and not self.viewport["visible"]:
                 return False
-            if focus_surface:
-                self.surface_view.grab_focus()
-            self.emit_host_event({"type": "shortcut", "action": action})
+            self.send_shortcut(action, focus_surface)
             return True
 
         self.accelerator_callbacks.append(callback)
@@ -1206,6 +1212,23 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             return None
         return payload if isinstance(payload, dict) else None
 
+    def send_shortcut(self, action: str, focus_surface: bool) -> None:
+        if focus_surface:
+            self.surface_view.grab_focus()
+        self.emit_host_event({"type": "shortcut", "action": action})
+
+    def visible_page_view(self) -> object | None:
+        """The page on screen now, in either browser; None on the desktop."""
+        if self.owner_panels.current is not None:
+            shown = self.owner_panels.current == "browser" and not self.owner_panels.suspended
+            return self.owner_browser.tab.view if shown and self.owner_browser.tab else None
+        tab = self.tabs.get(self.active_tab_id) if self.viewport["visible"] else None
+        return tab.view if tab is not None else None
+
+    def apply_page_fullscreen(self) -> None:
+        self.owner_browser.fill_screen(self.page_tools.fullscreen_view)
+        self.update_visibility()
+
     def open_owner_browser(self) -> None:
         if self.distribution_profile != "owner-development":
             raise PermissionError("the plain browser is an Owner Development tool")
@@ -1221,6 +1244,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         super().emit_download_state(item, status)
         if item["tab_id"] == OWNER_BROWSER_TAB_ID:
             self.owner_browser.download_state(item)
+        elif self.distribution_profile == "owner-development":
+            self.page_tools.download_state(item)
 
     def open_official_account_portal(self) -> None:
         """User-triggered official signup in a separate, unprivileged WebKit view."""
@@ -1526,8 +1551,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         except ExtensionError as exc:
             self._emit_owner_result("extensions", request_id, ok=False, error=exc.code)
 
-    def create_external_view(self, tab_id: str) -> WebKit2.WebView:
-        view = super().create_external_view(tab_id)
+    def create_external_view(self, tab_id: str, opener: object = None) -> WebKit2.WebView:
+        view = super().create_external_view(tab_id, opener)
         self.apply_extension_injections(view)
         return view
 
@@ -1649,7 +1674,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--cache-root", default="/run/ordax/browser-cache")
     # Only the Surface's own modules (~4 MB, revalidated by ETag) are worth
     # keeping across boots; pages from the internet would wear the stick.
-    parser.add_argument("--surface-cache-root", default=None)
     parser.add_argument(
         "--component-channel-bin",
         default="/srv/ordax-system/bin/ordax-runtime-component-channel",
@@ -1669,6 +1693,10 @@ def main() -> int:
         print("ordax-browser-host: Surface start URI must stay on loopback", file=sys.stderr)
         return 2
     try:
+        prepare_media_folder(os.path.dirname(os.path.abspath(args.profile_root)))
+    except OSError as exc:
+        print(f"ordax-browser-host: no media buffer folder: {exc}", file=sys.stderr, flush=True)
+    try:
         host = OrdaXBrowserHost(
             args.start_uri,
             args.profile_root,
@@ -1676,7 +1704,6 @@ def main() -> int:
             args.component_slot_root,
             args.cache_root,
             args.distribution_profile,
-            args.surface_cache_root,
         )
     except NativeAppDataPortBootstrapError as exc:
         print(f"ordax-browser-host: App Data bootstrap failed closed: {exc}", file=sys.stderr, flush=True)

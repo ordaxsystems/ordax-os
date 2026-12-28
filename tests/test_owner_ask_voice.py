@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("ordax_ask_voice_host", ROOT / "system/surface/runtime/native_host_server.py")
 host = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(host)
+import owner_ai  # noqa: E402
 import owner_ask_voice as voice  # noqa: E402
 import owner_brain  # noqa: E402
 
@@ -153,6 +154,12 @@ class SpeechTests(unittest.TestCase):
             self.assertEqual((len(fields), fields[-1]), (5, b"--\r\n"))
             self.assertTrue(any(model in field for field in fields) and any(language in field and b"pt" in field for field in fields))
             self.assertTrue(fields[3].endswith(b"\r\n\r\nRIFFxx\r\n"))
+        sent = []
+        forge = {"url": "https://relay.example/v1/chat/completions", "key": "aparelho", "forge": "Groq", "voice": True}
+        voice.transcribe(forge, b"RIFFxx", lambda request, timeout: sent.append(request) or io.BytesIO(b'{"text": "oi"}'))
+        self.assertEqual(sent[0].full_url, "https://relay.example/v1/audio/transcriptions")
+        self.assertEqual(sent[0].data.count(b"Content-Disposition"), 1)  # the relay picks model and language
+        self.assertIsNone(voice.speech({**forge, "voice": False}))
         with self.assertRaises(owner_brain.BrainError) as caught:
             voice.transcribe(GROQ, b"x", lambda _r, timeout: io.BytesIO(b'{"text": " "}'))
         self.assertEqual(str(caught.exception), "silent")
@@ -187,22 +194,25 @@ class HostTests(unittest.TestCase):
         self.assertEqual(act("start")[0], 404)  # any other profile
         server.owner_dev_apps = object()
         self.assertEqual(act("start"), (204, None))
-        owner_brain._store(state, {**GROQ, "url": "https://ia.example/v1/chat/completions"})
+        choose = lambda config: owner_brain.write_private(state / owner_brain.CONFIG, config)
+        choose({**GROQ, "url": "https://ia.example/v1/chat/completions"})
         self.assertEqual(act("start")[1]["reason"], "provider")
-        owner_brain._store(state, GROQ)
-        self.assertEqual(act("start"), (502, {"reason": "consent", "retryAfter": None, "url": GROQ["url"]}))
+        choose(GROQ)
+        self.assertEqual(act("start"), (502, {"reason": "consent", "retryAfter": None, "provider": GROQ["url"]}))
         self.assertEqual(source.processes, [])
         self.assertEqual(act("allow"), (200, {}))
         for broken in ({}, {"action": "record"}, {"action": "start", "file": "/etc/passwd"}, {"action": ["start"]}):
             self.assertEqual(post(broken)[0], 400)
         self.assertEqual(post({"action": "start"}, {"Origin": "https://pagina.example"})[0], 403)
         self.assertEqual((act("start"), act("wait")), ((200, {}), (200, {})))
-        original, voice.transcribe = voice.transcribe, lambda config, recording: f"{recording[:4].decode()} {config['model']}"
+        original, voice.transcribe = voice.transcribe, lambda config, recording, _opener=None: f"{recording[:4].decode()} {config['model']}"
         self.addCleanup(setattr, voice, "transcribe", original)
         self.assertEqual(act("transcribe"), (200, {"text": "RIFF m"}))
+        choose({**GROQ, "url": "https://api.openai.com/v1/chat/completions"})
+        self.assertEqual(act("start")[1]["reason"], "consent")  # another AI asks again
         server.local_session_locked = True
         self.assertEqual(act("start")[0], 423)
-        self.assertEqual(sorted(path.name for path in state.rglob("*") if path.is_file()), ["ask-brain.json"])
+        self.assertEqual(sorted(path.name for path in state.rglob("*") if path.is_file()), ["ask-brain.json", "ask-voice.json"])
 
 
 if __name__ == "__main__":

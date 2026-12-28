@@ -1,6 +1,6 @@
-// The form that connects an AI. It holds the key only while the owner types it.
+// The form that connects an AI: one the Forge already has, or a key. It holds the key only while the owner types it.
 // Returns the form and destroy(), which also forgets a key left in the field.
-export function createAskSetupForm(documentObject, { providers, copy, openPage, save }, { finish, cancel }) {
+export function createAskSetupForm(documentObject, { providers, copy, openPage, save, check }, { finish, cancel }) {
   const node = (tag, properties = {}, ...children) => {
     const made = Object.assign(documentObject.createElement(tag), properties);
     made.append(...children);
@@ -22,10 +22,11 @@ export function createAskSetupForm(documentObject, { providers, copy, openPage, 
   const model = field(copy.model, { type: "text", maxLength: 200 });
   const key = field(copy.key, { type: "password", maxLength: 500 });
   const note = node("p");
+  const sent = node("p");
   const status = node("p");
   status.setAttribute("role", "status");
   const createKey = node("button", { type: "button", textContent: copy.createKey });
-  const submit = node("button", { type: "submit", textContent: copy.save });
+  const submit = node("button", { type: "submit" });
   const leave = node("button", { type: "button", textContent: copy.cancel });
 
   const options = providers.map((provider) => {
@@ -40,16 +41,23 @@ export function createAskSetupForm(documentObject, { providers, copy, openPage, 
   });
   const render = () => {
     options.forEach((button, index) => button.setAttribute("aria-pressed", String(providers[index] === chosen)));
-    url.label.hidden = model.label.hidden = Boolean(chosen.url);
+    url.label.hidden = model.label.hidden = Boolean(chosen.url || chosen.forge);
+    key.label.hidden = Boolean(chosen.forge);
+    sent.textContent = chosen.forge ? copy.sentByForge : copy.sent;
+    submit.textContent = chosen.forge ? copy.check : copy.save;
     createKey.hidden = !chosen.keys;
     note.textContent = chosen.note;
   };
-  const group = node("div", { className: "ordax-ask-choices" }, ...options);
-  group.setAttribute("role", "group");
-  group.setAttribute("aria-label", copy.providers);
+  const group = (label, wanted) => {
+    const made = node("div", { className: "ordax-ask-choices" }, ...options.filter((_button, index) => Boolean(providers[index].forge) === wanted));
+    made.setAttribute("role", "group");
+    made.setAttribute("aria-label", label);
+    return made;
+  };
 
-  const form = node("form", { className: "ordax-ask-setup", noValidate: true }, group, note, createKey, url.label, model.label, key.label,
-    node("p", { textContent: copy.sent }), status, actions);
+  const form = node("form", { className: "ordax-ask-setup", noValidate: true }, group(copy.providers, true),
+    node("p", { textContent: copy.paste }), group(copy.paste, false), note, createKey, url.label, model.label, key.label,
+    sent, status, actions);
   actions.append(submit, leave);
   listen(createKey, "click", async () => {
     try { await openPage(chosen.keys); } catch { say(copy.failed); }
@@ -59,14 +67,14 @@ export function createAskSetupForm(documentObject, { providers, copy, openPage, 
     event.preventDefault();
     if (submit.disabled) return;
     const values = { url: chosen.url ?? url.input.value.trim(), model: chosen.model ?? model.input.value.trim(), key: key.input.value.trim() };
-    if (Object.values(values).includes("")) {
+    if (!chosen.forge && Object.values(values).includes("")) {
       say(copy.incomplete);
       return;
     }
     const controls = [submit, ...options];
     for (const control of controls) control.disabled = true;
     say(copy.testing);
-    const result = await save(values);
+    const result = await (chosen.forge ? check() : save(values));
     for (const control of controls) control.disabled = false;
     if (listeners.signal.aborted) return;
     if (result.problem) {

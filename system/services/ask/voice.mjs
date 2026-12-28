@@ -9,13 +9,15 @@ const PROBLEMS = Object.freeze({
   silent: "Não entendi nenhuma fala. Tente de novo, mais perto do microfone.",
 });
 
-/** send(action) => the host's answer, null while no AI is connected; it throws { reason, retryAfter, url }. */
+const receiver = (provider) => (provider.startsWith("forge:") ? `${provider.slice(6)}, passando pelo Forge` : nameOf(provider));
+
+/** send(action) => the host's answer, null while no AI is connected; it throws { reason, retryAfter, provider }. */
 export function createVoice({ send, setup }) {
   const explain = (error) => {
     if (error?.reason === "cancelled") return null;
     if (error?.reason === "consent") {
       return {
-        text: `Sua voz será gravada só enquanto o microfone estiver ligado e enviada à IA ligada (${nameOf(error.url)}), que a transforma em texto.`,
+        text: `Sua voz será gravada só enquanto o microfone estiver ligado e enviada à IA ligada (${receiver(error.provider)}), que a transforma em texto.`,
         choices: [{ label: "Concordar e falar", run: async () => { await send("allow"); return { listen: true }; } }],
       };
     }

@@ -19,6 +19,7 @@ import time
 import urllib.request
 import wave
 
+import owner_ai
 import owner_brain
 from owner_brain import BrainError
 
@@ -199,8 +200,15 @@ class Recorder:
             self.take = None
 
 
+def speech(choice: dict) -> tuple[str, dict] | None:
+    """Where the chosen AI listens. The Forge picks model and language itself."""
+    if "forge" in choice:
+        return (choice["url"].replace("/chat/completions", "/audio/transcriptions"), {}) if choice["voice"] else None
+    return SPEECH.get(choice["url"])
+
+
 def transcribe(config: dict, sound: bytes, opener=None) -> str:
-    address, fields = SPEECH[config["url"]]
+    address, fields = speech(config)
     boundary = secrets.token_hex(16)
     parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n' for name, value in fields.items()]
     parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="pedido.wav"\r\nContent-Type: audio/wav\r\n\r\n')
@@ -208,33 +216,36 @@ def transcribe(config: dict, sound: bytes, opener=None) -> str:
         address, method="POST", data="".join(parts).encode("ascii") + sound + f"\r\n--{boundary}--\r\n".encode("ascii"),
         headers={"Authorization": f"Bearer {config['key']}", "Content-Type": f"multipart/form-data; boundary={boundary}",
                  "User-Agent": "ordax-ask/1"})
-    text = owner_brain.exchange(request, lambda answer: answer["text"], opener)
+    text = owner_brain.exchange(request, lambda answer: owner_brain.text_of(answer["text"]), opener)
     if not text.strip():
         raise BrainError("silent")
     return text.strip()
 
 
-def serve(recorder: Recorder, state_root: str | os.PathLike, action: str) -> dict | None:
+def serve(recorder: Recorder, assistant: owner_ai.Assistant, state_root: str | os.PathLike, action: str) -> dict | None:
     """One step of a spoken request. None: no AI is connected yet."""
-    if action == "cancel":
-        recorder.cancel()
-    elif action == "finish":
-        recorder.finish()
-    elif action == "wait":
-        recorder.wait()
-    else:
-        config = owner_brain.load(state_root)
-        if config is None:
+    if action in ("cancel", "finish", "wait"):
+        getattr(recorder, action)()
+        return {}
+    if action == "transcribe":
+        def work(choice: dict) -> str:
+            if speech(choice) is None or not owner_ai.agreed(state_root, choice):
+                raise BrainError("cancelled")  # another AI took over during the recording
+            return transcribe(choice, recorder.collect(), assistant.forge.opener)
+        try:
+            text = assistant.use(state_root, work)
+        finally:
             recorder.cancel()
-            return None
-        if config["url"] not in SPEECH:
-            raise BrainError("provider")
-        if action == "allow":
-            owner_brain.allow_voice(state_root)
-        elif not config.get("voice"):
-            raise BrainError("consent", url=config["url"])
-        elif action == "start":
-            recorder.start()
-        else:
-            return {"text": transcribe(config, recorder.collect())}
+        return None if text is None else {"text": text}
+    choice = assistant.choose(state_root)
+    if choice is None:
+        return None
+    if speech(choice) is None:
+        raise BrainError("provider")
+    if action == "allow":
+        owner_ai.agree(state_root, choice)
+    elif not owner_ai.agreed(state_root, choice):
+        raise BrainError("consent", provider=owner_ai.provider(choice))
+    else:
+        recorder.start()
     return {}

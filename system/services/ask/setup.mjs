@@ -1,12 +1,17 @@
-// Choosing the AI of "Peça ao OrdaX". The key goes from the form straight to
-// the host, which keeps it only if that AI answers, and never gives it back.
+// Choosing the AI of "Peça ao OrdaX": the one turned on in the Forge app, or a
+// key pasted here. A key goes from the form straight to the host, which keeps
+// it only if that AI answers, and never gives it back.
 import { explainFailure } from "./requests.mjs";
 
 // Addresses, models and data policies from each provider's own documentation,
 // read on 2026-12-27. The models are the cheap ones that answer fast.
 export const PROVIDERS = Object.freeze([
   {
-    id: "groq", name: "Groq", hint: "sugerida: tem plano grátis, com limite por dia",
+    id: "forge", name: "Pelo Forge, no PC", hint: "sugerida: liga lá, e este notebook recebe", forge: true,
+    note: "No Forge do computador: Segurança > Conexões do Forge > Groq. Nenhuma chave é digitada aqui.",
+  },
+  {
+    id: "groq", name: "Groq", hint: "tem plano grátis, com limite por dia",
     url: "https://api.groq.com/openai/v1/chat/completions", model: "openai/gpt-oss-120b", keys: "https://console.groq.com/keys",
     note: "A Groq não treina IAs com os seus pedidos, mas pode guardá-los por até 30 dias para investigar falhas ou abuso.",
   },
@@ -34,6 +39,9 @@ export const SETUP_COPY = Object.freeze({
   model: "Modelo",
   key: "Chave da IA",
   createKey: "Criar a chave no site oficial",
+  paste: "Colar a chave aqui",
+  check: "Já liguei, testar",
+  sentByForge: "Vão para a IA, passando pelo Forge: o pedido, a hora, o volume e as 3 últimas trocas.",
   sent: "Vão para a IA: o pedido, a hora, o volume e as 3 últimas trocas. A chave fica só neste pendrive.",
   save: "Testar e salvar",
   testing: "Perguntando à IA…",
@@ -42,21 +50,35 @@ export const SETUP_COPY = Object.freeze({
   failed: "Não consegui abrir a página agora.",
 });
 
+const OFF_IN_FORGE = "Para desligar, use o Forge no PC: Segurança > Conexões do Forge.";
+
 export const nameOf = (url) => PROVIDERS.find((item) => item.url === url)?.name ?? new URL(url).hostname;
 
-/** send(message) => the host's answer { state, url, model }; it throws { reason, retryAfter }. */
+/** send(message) => the host's answer: { state } off, broken, on (url, model) or forge (name, model); it throws { reason, retryAfter }. */
 export function createSetup({ send, openPage }) {
   const failure = (error) => ({ text: explainFailure(error), error });
   const remove = { label: "Desligar a IA", run: async () => {
-    try { await send({ action: "forget" }); } catch (error) { return failure(error); }
-    return { text: "IA desligada. Apaguei a chave deste pendrive." };
+    let now;
+    try { now = await send({ action: "forget" }); } catch (error) { return failure(error); }
+    return { text: `Apaguei a chave deste pendrive. ${now.state === "forge" ? `Agora vale a IA ligada pelo Forge (${now.name}).` : "A IA está desligada."}` };
   } };
   const form = () => ({
-    text: "Escolha a IA e cole a chave dela.",
+    text: "Escolha como ligar a IA.",
     form: {
       providers: PROVIDERS,
       copy: SETUP_COPY,
       openPage,
+      /** The one turned on in the PC: { problem } or the final reply. */
+      async check() {
+        try {
+          const now = await send({ action: "check-forge" });
+          return { text: now.pasted
+            ? `O Forge está pronto (${now.name}), mas a chave colada aqui vale primeiro. Para usar a do Forge, peça “desligar a IA”.`
+            : `Pronto. Ligada pelo Forge (${now.name}). Pode pedir.` };
+        } catch (error) {
+          return { problem: explainFailure(error) };
+        }
+      },
       /** Resolves to the final reply, or to { problem } to try again. */
       async save({ url, model, key }) {
         try {
@@ -72,6 +94,9 @@ export function createSetup({ send, openPage }) {
     let now;
     try { now = await send({ action: "status" }); } catch (error) { return { text: "Não consegui ver a IA agora.", error }; }
     if (now.state === "on") return { text: `IA ligada: ${nameOf(now.url)}, modelo ${now.model}.`, choices: [{ label: "Trocar", run: form }, remove] };
+    if (now.state === "forge") {
+      return { text: `Ligada pelo Forge (${now.name}). ${OFF_IN_FORGE}`, choices: [{ label: "Colar outra chave aqui", run: form }] };
+    }
     if (now.state === "broken") return { text: "A configuração da IA está com defeito.", choices: [{ label: "Fazer de novo", run: form }, remove] };
     return form();
   };

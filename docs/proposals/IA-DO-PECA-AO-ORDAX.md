@@ -1,4 +1,4 @@
-# IA do "Peça ao OrdaX": como ligar e o que falta no Forge
+# IA do "Peça ao OrdaX": como ligar e o contrato com o Forge
 
 Situação em 27/12/2026. Vale só para o pendrive do dono (owner-development).
 
@@ -12,72 +12,51 @@ Ela devolve uma resposta curta ou **uma** ação de
 `system/services/ask/actions.mjs`. O que estiver fora da lista não roda, e Wi-Fi
 ou site que não seja um dos conhecidos espera um clique.
 
-O dono liga, troca ou desliga a IA na própria tela inicial: "Ligar uma IA", ou
-pedindo "ligar uma IA". A chave digitada só é gravada se a IA responder a uma
-pergunta mínima, e nunca volta para a tela. Endereços, modelos e avisos de
-privacidade ficam em `system/services/ask/setup.mjs`, conferidos na documentação
-de cada provedor em 27/12/2026. A sugerida é a Groq, pelo plano grátis; a tabela
-dela mostra 10 pedidos por minuto e 100 por dia para `openai/gpt-oss-120b`.
+Há dois jeitos de ligar, os dois na tela "Ligar uma IA":
 
-A escolha é um arquivo privado no pendrive (`chmod 600`), lido a cada pedido:
-
-`/state/ordax/credentials/ask-brain.json`
+1. **Pelo Forge, no PC (sugerido).** O dono liga a Groq em Segurança > Conexões do
+   Forge; o notebook usa a credencial que já tem em `forge/device.json`. Nenhuma
+   chave de IA fica no pendrive. Para desligar, também é no app do PC.
+2. **Chave colada aqui.** Fica em `/state/ordax/credentials/ask-brain.json` (0600)
+   e só é gravada se a IA responder. Quando existe, vale antes do Forge.
 
 ```json
 {"url": "https://…/v1/chat/completions", "model": "…", "key": "…"}
 ```
 
-Serve qualquer endereço https no formato "chat completions". Sem o arquivo nada
-é enviado. A chave não passa pela tela nem pelos registros.
+Nenhuma credencial volta para a tela, nem aparece nos registros. Endereços,
+modelos e avisos de privacidade ficam em `system/services/ask/setup.mjs`,
+conferidos na documentação de cada provedor em 27/12/2026.
 
 ## Voz
 
 O microfone do campo grava só entre o toque do dono e o fim da fala (2 s de
 silêncio, segundo toque ou 30 s), com `pw-record`, na memória do servidor local.
 O som vai para a transcrição do provedor ligado e é descartado em seguida:
-`whisper-large-v3` na Groq, `gpt-transcribe` na OpenAI. Outros provedores ainda
-não servem. O aceite do dono fica no mesmo arquivo da chave e é pedido de novo
-quando ele troca de IA.
+`whisper-large-v3` na Groq, `gpt-transcribe` na OpenAI; pelo Forge, ele escolhe.
+Outros provedores ainda não servem. O aceite do dono fica em
+`credentials/ask-voice.json` e é pedido de novo quando quem recebe a voz muda.
 
-## Caminhos avaliados
+## Contrato com o relay do Forge
 
-| Caminho | Situação |
+Sempre com `Authorization: Bearer <chave do computador>` (a mesma de `/v1/agent`),
+sobre `relayUrl`. O OrdaX não segue redirecionamento.
+
+| Pedido | Resposta |
 |---|---|
-| Provedor direto, com chave do dono no pendrive | Funciona sem mexer no Forge. A chave fica no pendrive. |
-| Forge, com a credencial que o notebook já tem | **Recomendado.** Falta o endereço descrito abaixo. |
-| Forge como está hoje | Não serve para conversar. A chave de computador é recusada em `/v1/tools`; em `/v1/triggers` ela cria uma mensagem que o próprio aparelho teria de digitar no site da IA. |
-| IA local (`ordax.local-ai/1`) | O contrato existe, mas 4 GB e um Celeron não rodam um modelo bom. |
+| `GET /v1/ia` | `{"ligada": false}` ou `{"ligada": true, "nome": "Groq", "modelo": "…", "voz": true}` |
+| `POST /v1/chat/completions` | `{"choices": [{"message": {"content": "…"}}]}` |
+| `POST /v1/audio/transcriptions` | `{"text": "…"}` |
 
-## Contrato necessário no Forge
+- O pedido do dono só sai depois de `/v1/ia` dizer `ligada: true`. A resposta vale
+  10 minutos se ligada e 1 minuto se desligada. Relay antigo responde 404 e conta
+  como desligada; sem contato com o relay, também.
+- A conversa vai com `system`, até 3 pares `user`/`assistant` e o último `user`, em
+  até 32 KB. O áudio vai em `multipart/form-data`, só com o campo `file` (WAV, até
+  30 s). O Forge escolhe modelo e idioma.
+- 404 no pedido: a IA foi desligada no PC; o OrdaX avisa e esquece o que sabia. 401 ou 403:
+  o notebook precisa ser conectado de novo em Acesso remoto. 429 com `Retry-After`:
+  limite. 503: serviço fora do ar.
 
-`POST {relayUrl}/v1/chat/completions`, com `Authorization: Bearer <chave do computador>`
-(papel `device`, a mesma de `/v1/agent`).
-
-Pedido, com exatamente estes campos:
-
-```json
-{"model": "forge", "stream": false, "max_completion_tokens": 1500,
- "messages": [{"role": "system", "content": "…"}, {"role": "user", "content": "…"}]}
-```
-
-Entre `system` e o último `user` podem vir até 3 pares `user`/`assistant`.
-
-Resposta 200 em até 20 s: `{"choices": [{"message": {"content": "<texto>"}}]}`
-
-| Código | Quando |
-|---|---|
-| 401 | chave inválida ou revogada |
-| 402 | sem crédito no provedor |
-| 429 | limite do dono atingido; `Retry-After` em segundos, se souber |
-| 503 | provedor fora do ar |
-
-Do lado do Forge:
-
-- a chave do provedor fica só no servidor, e o servidor escolhe o modelo;
-- limite por computador e por dia, com teto de gasto definido pelo dono;
-- corpo de até 32 KB; nenhuma ferramenta e nenhum acesso à fila por esse endereço;
-- o texto não entra em atividade, histórico ou registro; só contagem e custo;
-- sem redirecionamento: o OrdaX não segue nenhum.
-
-Com isso no ar, o OrdaX só precisa preencher o arquivo acima com o endereço e a
-chave de `forge/device.json`; o resto já está pronto.
+IA local (`ordax.local-ai/1`): o contrato existe, mas 4 GB e um Celeron não rodam
+um modelo bom.

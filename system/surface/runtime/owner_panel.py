@@ -45,6 +45,7 @@ class OwnerPanels:
         self.panels: dict[str, object] = {}
         self.current: str | None = None
         self.suspended = False
+        self.full = False
         self.provider = None
 
     def create(self, name: str) -> object:
@@ -84,11 +85,19 @@ class OwnerPanels:
         for panel in self.panels.values():
             self.fit(panel)
 
+    def fill_screen(self, full: bool) -> None:
+        """A page in full screen covers the taskbar too, until it leaves."""
+        if self.full != full:
+            self.full = full
+            for panel in self.panels.values():
+                self.fit(panel)
+
     def fit(self, panel: object) -> None:
-        if self.area is None:
+        if self.full or self.area is None:
             width, height = self.window.get_size()
-            self.area = {"x": 0, "y": 0, "width": width, "height": height}
-        self.placement.put(panel, self.area)
+            whole = {"x": 0, "y": 0, "width": width, "height": height}
+            self.area = self.area or whole
+        self.placement.put(panel, whole if self.full else self.area)
 
     def show(self, name: str) -> None:
         self.current = name
