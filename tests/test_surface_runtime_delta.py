@@ -22,7 +22,7 @@ class SurfaceRuntimeDeltaTests(unittest.TestCase):
             self.assertRegex(deb["sha256"], r"\A[0-9a-f]{64}\Z", deb["package"])
         names = [item["name"] for item in lock["sources"]]
         script = (DELTA / "build.sh").read_text()
-        for name in set(re.findall(r"\bsrc ([a-z-]+)", script)) - {"buildroot"}:
+        for name in set(re.findall(r"\bsrc ([a-z0-9-]+)", script)) - {"buildroot"}:
             self.assertIn(name, names)
 
     def test_delta_and_canonical_profile_ship_the_same_items(self):
