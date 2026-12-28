@@ -42,7 +42,7 @@ export const SETUP_COPY = Object.freeze({
   failed: "Não consegui abrir a página agora.",
 });
 
-const nameOf = (url) => PROVIDERS.find((item) => item.url === url)?.name ?? new URL(url).hostname;
+export const nameOf = (url) => PROVIDERS.find((item) => item.url === url)?.name ?? new URL(url).hostname;
 
 /** send(message) => the host's answer { state, url, model }; it throws { reason, retryAfter }. */
 export function createSetup({ send, openPage }) {

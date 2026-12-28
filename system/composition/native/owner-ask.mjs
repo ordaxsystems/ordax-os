@@ -1,12 +1,15 @@
 import { ASK_COPY, createAsk } from "../../services/ask/requests.mjs";
 import { createTextBrain } from "../../services/ask/brain.mjs";
 import { createSetup } from "../../services/ask/setup.mjs";
+import { createVoice } from "../../services/ask/voice.mjs";
 import { mountAskControls } from "../../surface/ui/ask-controls.mjs";
 
 const HEALTH_URL = "/__ordax/native/dev-health";
 const BRAIN_URL = "/__ordax/native/dev-ask";
 const SETUP_URL = "/__ordax/native/dev-ask-setup";
+const VOICE_URL = "/__ordax/native/dev-ask-voice";
 const BRAIN_WAIT_MS = 25_000;
+const RECORDING_WAIT_MS = 45_000; // the host stops by itself at 30 s
 
 async function post(windowRef, url, message, waitMs) {
   const deadline = new windowRef.AbortController();
@@ -19,7 +22,7 @@ async function post(windowRef, url, message, waitMs) {
     if (response.status === 204 || response.status === 404) return null;
     const answer = await response.json();
     if (response.ok) return answer;
-    throw Object.assign(new Error("The AI gave no answer"), { reason: answer.reason, retryAfter: answer.retryAfter });
+    throw Object.assign(new Error("The AI gave no answer"), { reason: answer.reason, retryAfter: answer.retryAfter, url: answer.url });
   } finally {
     windowRef.clearTimeout(timer);
   }
@@ -101,5 +104,6 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
   const now = () => new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short", timeZone: getTimeZone() });
   const brain = createTextBrain((question) => askBrain(windowRef, question));
   const setup = createSetup({ send: (message) => post(windowRef, SETUP_URL, message, BRAIN_WAIT_MS), openPage: actions.openSite });
-  return mountAskControls(root, createAsk({ ports: { ...ports, readHealth, now }, actions, brain, setup }), { copy: ASK_COPY, onError });
+  const voice = createVoice({ setup, send: (action) => post(windowRef, VOICE_URL, { action }, action === "wait" ? RECORDING_WAIT_MS : BRAIN_WAIT_MS) });
+  return mountAskControls(root, createAsk({ ports: { ...ports, readHealth, now }, actions, brain, setup }), { copy: ASK_COPY, voice, onError });
 }

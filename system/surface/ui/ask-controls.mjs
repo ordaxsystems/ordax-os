@@ -1,8 +1,11 @@
 import { createAskSetupForm } from "./ask-setup.mjs";
 
+const MICROPHONE = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>';
+
 // The home bar becomes a field: the owner types a request and reads the answer
 // right below. The launcher button stays inside it, reduced to its shortcut.
-export function mountAskControls(root, ask, { copy, documentObject = root.ownerDocument, onError = () => {} } = {}) {
+// voice, optional, adds the microphone: { listen({ onLive, onHeard }), finish(), cancel() }.
+export function mountAskControls(root, ask, { copy, voice = null, documentObject = root.ownerDocument, onError = () => {} } = {}) {
   const launcher = root.querySelector(".ordax-home-intro .ordax-home-search");
   if (!launcher) return null;
   const node = (tag, className, properties = {}) => Object.assign(documentObject.createElement(tag), { className, ...properties });
@@ -24,12 +27,15 @@ export function mountAskControls(root, ask, { copy, documentObject = root.ownerD
   const adjust = node("button", "", { type: "button", textContent: copy.adjust, hidden: !ask.setup });
   origin.append(adjust);
   answer.append(words, choices, setup, origin);
+  const microphone = node("button", "ordax-ask-microphone", { type: "button", hidden: !voice, innerHTML: MICROPHONE });
   launcher.before(area);
-  form.append(input, launcher);
+  form.append(input, microphone, launcher);
   area.append(form, answer);
 
   const listeners = new AbortController();
   let turn = 0;
+  let openForm = null;
+  let hearing = null; // null, "starting" or "live": the microphone may be open
   const show = (reply) => {
     words.textContent = reply?.text ?? "";
     choices.replaceChildren(...(reply?.choices ?? []).map((choice) => {
@@ -37,17 +43,67 @@ export function mountAskControls(root, ask, { copy, documentObject = root.ownerD
       button.addEventListener("click", () => run(async () => choice.run()), { signal: listeners.signal });
       return button;
     }));
-    setup.replaceChildren(...(reply?.form ? [createAskSetupForm(documentObject, reply.form, { finish: show, cancel: () => show(null) })] : []));
+    openForm?.destroy();
+    openForm = reply?.form ? createAskSetupForm(documentObject, reply.form, { finish: show, cancel: () => show(null) }) : null;
+    setup.replaceChildren(...(openForm ? [openForm.form] : []));
     origin.hidden = reply?.fromAi !== true;
     answer.hidden = words.textContent === "";
   };
+  const setHearing = (state) => {
+    hearing = state;
+    const live = state === "live";
+    microphone.setAttribute("aria-pressed", String(live));
+    microphone.title = live ? copy.stopSpeaking : copy.speak;
+    microphone.setAttribute("aria-label", microphone.title);
+  };
+  setHearing(null);
+  /** Whatever is under way no longer counts, and an open microphone closes. */
+  const begin = () => {
+    if (hearing) voice.cancel().catch(onError);
+    setHearing(null);
+    return ++turn;
+  };
   const run = async (work) => {
-    const mine = ++turn;
+    const mine = begin();
     show({ text: copy.working });
     let reply;
     try { reply = await work(); } catch (error) { reply = { text: copy.failed, error }; }
     if (reply?.error) onError(reply.error);
-    if (mine === turn) show(reply ?? { text: copy.done });
+    if (mine !== turn) return;
+    if (reply?.listen) return listen();
+    show(reply ?? { text: copy.done });
+  };
+  const listen = async () => {
+    const mine = begin();
+    setHearing("starting");
+    show({ text: copy.working });
+    microphone.focus();
+    const heard = await voice.listen({
+      onLive() {
+        if (mine !== turn) return false;
+        setHearing("live");
+        show({ text: copy.listening });
+        return true;
+      },
+      onHeard() {
+        if (mine !== turn) return;
+        setHearing(null);
+        show({ text: copy.understanding });
+      },
+    });
+    if (mine !== turn) return;
+    setHearing(null);
+    if (heard?.said) {
+      input.value = heard.said;
+      await run(() => ask(heard.said));
+      return;
+    }
+    if (heard?.reply?.error) onError(heard.reply.error);
+    show(heard?.reply ?? null);
+  };
+  const discard = () => {
+    begin();
+    show(null);
   };
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -56,14 +112,23 @@ export function mountAskControls(root, ask, { copy, documentObject = root.ownerD
     input.select();
     void run(() => ask(text));
   }, { signal: listeners.signal });
+  microphone.addEventListener("click", () => {
+    if (hearing === "live") voice.finish().catch(onError);
+    else if (hearing === null) void listen();
+  }, { signal: listeners.signal });
+  // Nothing records behind the owner's back: going anywhere else closes it.
+  for (const type of ["pointerdown", "focusin", "keydown"]) {
+    documentObject.addEventListener(type, (event) => {
+      if (hearing && !area.contains(event.target) && (type !== "keydown" || event.key === "Escape")) discard();
+    }, { capture: true, signal: listeners.signal });
+  }
   adjust.addEventListener("click", () => run(ask.setup), { signal: listeners.signal });
   area.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || launcher.contains(event.target) || (!input.value && answer.hidden)) return;
     event.stopPropagation();
-    turn += 1;
     input.value = "";
     ask.forget?.();
-    show(null);
+    discard();
   }, { signal: listeners.signal });
   // The host's own shortcut: it works even while a web page has the keyboard.
   documentObject.defaultView.addEventListener("ordax-browser-host", ({ detail }) => {
@@ -76,7 +141,8 @@ export function mountAskControls(root, ask, { copy, documentObject = root.ownerD
 
   return Object.freeze({
     destroy() {
-      turn += 1;
+      begin();
+      openForm?.destroy();
       listeners.abort();
       area.before(launcher);
       area.remove();

@@ -53,6 +53,7 @@ from native_local_ai_bridge import (
 )
 from native_account_gateway import NativeAccountGateway, NativeAccountGatewayError, verified_account_session_reply
 from native_account_vault import AccountVaultError
+import owner_ask_voice
 import owner_brain
 import owner_dev_apps
 import owner_health
@@ -332,7 +333,7 @@ LOCKED_SENSITIVE_POST_PATHS = frozenset({
     AUDIO_OUTPUTS_PATH, DEVTOOLS_PATH, OWNER_NOTES_PATH,
     CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH,
     OWNER_VOICE_PATH, OWNER_ROUTINES_PATH,
-    owner_brain.PATH, owner_brain.SETUP_PATH,
+    owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH,
     SYNC_STATE_PATH, SYNC_CHECKPOINT_PATH, PROJECT_STATE_PATH,
     MEMORY_PATH, DIAGNOSTIC_JOURNAL_PATH, NETWORK_MANAGEMENT_PATH,
 })
@@ -5670,6 +5671,8 @@ class NativeHostServer(ThreadingHTTPServer):
             if self.profile_human_consent_authority is not None
             else None
         )
+        self.ask_recorder = owner_ask_voice.Recorder(
+            lambda: self.audio_outputs_provider.microphone(), lambda: self.local_session_locked)
         self.owner_dev_apps = None
         self.component_channel_bin = component_channel_bin
         self.component_trust_path = component_trust_path
@@ -5988,7 +5991,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         payload = self._read_json_body(owner_brain.MAX_BODY)
         state_root = _owner_state_root(self.server)
-        action = payload.pop("action", None) if payload and parsed_path == owner_brain.SETUP_PATH else None
+        action = payload.pop("action", None) if payload and parsed_path != owner_brain.PATH else None
         try:
             if parsed_path == owner_brain.PATH and owner_brain.valid(payload):
                 config = owner_brain.load(state_root)
@@ -5996,6 +5999,13 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     self._empty(204)
                 else:
                     self._write_json(200, {"text": owner_brain.answer(config, payload)})
+                return
+            if parsed_path == owner_ask_voice.PATH:
+                if payload or action not in owner_ask_voice.ACTIONS:
+                    self._empty(400)
+                    return
+                done = owner_ask_voice.serve(self.server.ask_recorder, state_root, action)
+                self._empty(204) if done is None else self._write_json(200, done)
                 return
             if action == "save":
                 owner_brain.save(state_root, payload)
@@ -6006,11 +6016,11 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             self._write_json(200, owner_brain.describe(state_root))
         except owner_brain.BrainError as exc:
-            self._write_json(502, {"reason": str(exc), "retryAfter": exc.retry_after})
+            self._write_json(502, {"reason": str(exc), "retryAfter": exc.retry_after, "url": exc.url})
         except (OSError, ValueError) as exc:
             # Only the kind of error: the file and the form hold the key.
             print(f"ordax-native-host: AI choice refused: {type(exc).__name__}", file=sys.stderr, flush=True)
-            self._write_json(502, {"reason": "storage" if isinstance(exc, OSError) else "misconfigured", "retryAfter": None})
+            self._write_json(502, {"reason": "storage" if isinstance(exc, OSError) else "misconfigured", "retryAfter": None, "url": None})
 
     def _admit_session_stream(self) -> bool:
         """Capture the session generation for a read/stream response."""
@@ -7356,7 +7366,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         if parsed_path.startswith(NATIVE_LOCAL_AI_PREFIX + "/"):
             self._serve_local_ai("POST", parsed_path)
             return
-        if parsed_path in (owner_brain.PATH, owner_brain.SETUP_PATH):
+        if parsed_path in (owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH):
             self._serve_owner_brain(parsed_path)
             return
         if parsed_path == STORE_LOCAL_INSTALL_PATH:

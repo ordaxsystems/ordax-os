@@ -72,11 +72,11 @@ function page(save) {
     return made;
   } };
   const done = [];
-  const form = createAskSetupForm(documentObject, { providers: PROVIDERS, copy: SETUP_COPY, openPage: () => {}, save },
+  const { form, destroy } = createAskSetupForm(documentObject, { providers: PROVIDERS, copy: SETUP_COPY, openPage: () => {}, save },
     { finish: (reply) => done.push(reply), cancel: () => done.push("cancel") });
   const [url, model, key] = every.filter((item) => item.tag === "input");
   return {
-    form, done, url, model, key,
+    destroy, done, url, model, key,
     status: () => every.find((item) => item.attributes.role === "status").textContent,
     pick: (name) => every.find((item) => item.children[0]?.textContent === name && item.tag === "button").dispatchEvent(new Event("click")),
     submit: async () => { form.dispatchEvent(new Event("submit", { cancelable: true })); await new Promise((resolve) => { setImmediate(resolve); }); },
@@ -96,7 +96,12 @@ test("the form keeps the key masked, sends it once and drops it", async () => {
   assert.equal(view.status(), "A IA recusou a chave.");
   result = { text: "Pronto" };
   await view.submit();
-  assert.deepEqual([view.done, view.key.value], [[result], ""]);
+  assert.deepEqual(view.done, [result]);
+  view.destroy();
+  assert.equal(view.key.value, "");
+  view.key.value = "outra";
+  await view.submit();
+  assert.equal(saved.length, 2);
 });
 
 test("changing the provider clears the key, and another one needs address and model", async () => {

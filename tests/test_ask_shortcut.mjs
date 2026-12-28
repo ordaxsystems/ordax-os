@@ -11,10 +11,10 @@ function desktop() {
     tag, append() {}, before() {}, remove() {}, setAttribute() {}, replaceChildren() {},
     focus() { steps.push(`focus ${tag}`); }, select() { steps.push(`select ${tag}`); }, click() { steps.push(`click ${tag}`); },
   });
-  const documentObject = {
+  const documentObject = Object.assign(new EventTarget(), {
     defaultView: new EventTarget(),
     createElement: (tag) => { made.push(node(tag)); return made.at(-1); },
-  };
+  });
   const root = {
     ownerDocument: documentObject, inert: false,
     closest() { return this.inert ? this : null; },

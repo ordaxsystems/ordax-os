@@ -1,4 +1,5 @@
 // The form that connects an AI. It holds the key only while the owner types it.
+// Returns the form and destroy(), which also forgets a key left in the field.
 export function createAskSetupForm(documentObject, { providers, copy, openPage, save }, { finish, cancel }) {
   const node = (tag, properties = {}, ...children) => {
     const made = Object.assign(documentObject.createElement(tag), properties);
@@ -10,6 +11,8 @@ export function createAskSetupForm(documentObject, { providers, copy, openPage, 
     return { input, label: node("label", {}, node("span", { textContent: text }), input) };
   };
 
+  const listeners = new AbortController();
+  const listen = (target, type, handler) => target.addEventListener(type, handler, { signal: listeners.signal });
   let chosen = providers[0];
   const actions = node("div", { className: "ordax-ask-choices" });
   // On a small screen the buttons, and the answer above them, fall below the edge.
@@ -27,7 +30,7 @@ export function createAskSetupForm(documentObject, { providers, copy, openPage, 
 
   const options = providers.map((provider) => {
     const button = node("button", { type: "button" }, node("strong", { textContent: provider.name }), node("small", { textContent: provider.hint }));
-    button.addEventListener("click", () => {
+    listen(button, "click", () => {
       chosen = provider;
       key.input.value = ""; // a key belongs to one provider
       render();
@@ -48,11 +51,11 @@ export function createAskSetupForm(documentObject, { providers, copy, openPage, 
   const form = node("form", { className: "ordax-ask-setup", noValidate: true }, group, note, createKey, url.label, model.label, key.label,
     node("p", { textContent: copy.sent }), status, actions);
   actions.append(submit, leave);
-  createKey.addEventListener("click", async () => {
+  listen(createKey, "click", async () => {
     try { await openPage(chosen.keys); } catch { say(copy.failed); }
   });
-  leave.addEventListener("click", cancel);
-  form.addEventListener("submit", async (event) => {
+  listen(leave, "click", cancel);
+  listen(form, "submit", async (event) => {
     event.preventDefault();
     if (submit.disabled) return;
     const values = { url: chosen.url ?? url.input.value.trim(), model: chosen.model ?? model.input.value.trim(), key: key.input.value.trim() };
@@ -65,15 +68,20 @@ export function createAskSetupForm(documentObject, { providers, copy, openPage, 
     say(copy.testing);
     const result = await save(values);
     for (const control of controls) control.disabled = false;
-    if (!form.isConnected) return;
+    if (listeners.signal.aborted) return;
     if (result.problem) {
       say(result.problem);
       return;
     }
-    key.input.value = "";
     finish(result);
   });
   render();
   queueMicrotask(reveal);
-  return form;
+  return Object.freeze({
+    form,
+    destroy() {
+      listeners.abort();
+      key.input.value = "";
+    },
+  });
 }
