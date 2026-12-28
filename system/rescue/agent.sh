@@ -244,6 +244,15 @@ apply_command() {
 log "agent started pid=$$ branch=$RESCUE_BRANCH"
 last_rejected_rescue_sha=""
 
+# At boot the desktop reads the whole engine from the same stick: Git and TLS
+# wait for the first healthy screen, up to 90 s. A broken Surface only delays
+# this agent, never stops it.
+first_screen_wait=90
+while [ "$first_screen_wait" -gt 0 ] && [ -d /run/ordax-surface ] && [ ! -s /run/ordax-update/healthy-sha ]; do
+    /bin/busybox sleep 1 </dev/null >/dev/null 2>&1
+    first_screen_wait=$((first_screen_wait - 1))
+done
+
 while :; do
     if [ -x "$GIT_BIN" ] && [ -d "$WORKTREE/.git" ]; then
         remote_output=$(run_git "$REMOTE_TIMEOUT" -C "$WORKTREE" ls-remote --heads origin "refs/heads/$RESCUE_BRANCH" 2>/dev/null || true)

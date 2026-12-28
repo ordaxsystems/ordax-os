@@ -1067,7 +1067,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn("Surface heartbeat recovery restart acknowledged healthy state", text)
         self.assertIn("check_owner_initial_surface_health", text)
         self.assertIn("recover_stale_surface_if_needed", text)
-        self.assertIn("    check_for_update", text)
+        self.assertIn("    first_screen_owns_the_disk || check_for_update", text)
 
         recovery = text.split("recover_stale_surface_if_needed() {", 1)[1].split("\n}\n", 1)[0]
         self.assertEqual(recovery.count('stop_surface'), 1)
