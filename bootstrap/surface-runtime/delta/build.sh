@@ -69,7 +69,7 @@ toolchain() {
         ln -s "$(command -v $p)" "$W/x/bin/$T-$p"; ln -s "$(command -v $p)" "$W/x/$T/bin/$p"; done
     cd "$B/gcc"; "$S/gcc/configure" --prefix="$W/x" --target=$T --with-sysroot="$SR" --enable-languages=c,c++ \
         --disable-multilib --disable-bootstrap --disable-nls --disable-libsanitizer --disable-libssp --disable-libquadmath \
-        --disable-libgomp --disable-libitm --disable-libvtv --enable-threads --enable-tls --enable-shared --disable-werror \
+        --disable-libgomp --disable-libitm --disable-libvtv --enable-threads --enable-tls --enable-shared --disable-werror --enable-libstdcxx-backtrace=no \
         CFLAGS=-O1 CXXFLAGS=-O1
     make -j"$J"; make install; rm -rf "$S/gcc" "$B/gcc"
 }
