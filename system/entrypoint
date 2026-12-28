@@ -681,7 +681,10 @@ owner_usb_root_source() {
     [ -f "$sys/partition" ] && [ -f "$sys/dev" ] || return 1
     partition=$(/bin/busybox cat "$sys/partition" 2>/dev/null || true)
     removable=$(/bin/busybox cat "$sys/../removable" 2>/dev/null || true)
-    [ "$partition" = 2 ] && [ "$removable" = 1 ] || return 1
+    # The copy on the machine's own disk is named by its boot entry.
+    expected_removable=1
+    [ "$(cmdline_value ordax.root 2>/dev/null || true)" != internal ] || expected_removable=0
+    [ "$partition" = 2 ] && [ "$removable" = "$expected_removable" ] || return 1
     root_id=$(/bin/busybox awk '$5 == "/" { print $3; exit }' /proc/self/mountinfo 2>/dev/null || true)
     device_id=$(/bin/busybox cat "$sys/dev" 2>/dev/null || true)
     [ -n "$root_id" ] && [ "$root_id" = "$device_id" ] || return 1
