@@ -1699,6 +1699,15 @@ prepare_power_broker() {
 # The native Python HTTP server is not a boot blocker until the bounded
 # readiness window expires. Its former 10s bound caused false cold-boot
 # failures under QEMU TCG despite the Guardian's 90s Surface health budget.
+native_server_listening() {
+    # The kernel's own table answers in a millisecond. A Python probe took
+    # most of a second of CPU from the very server it was waiting for.
+    if [ -r /proc/net/tcp ]; then
+        /bin/busybox grep -q ': 0100007F:223D 00000000:0000 0A ' /proc/net/tcp
+        return
+    fi
+    /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 -c 'import socket; s=socket.create_connection(("127.0.0.1", 8765), 0.5); s.close()' >>"$HTTP_LOG" 2>&1
+}
 wait_for_native_server() {
     # Argument is seconds; poll in 100 ms steps so a server that is ready
     # is not held back up to a full extra second by sleep granularity
@@ -1706,9 +1715,7 @@ wait_for_native_server() {
     remaining=$((${1:-30} * 10))
     while [ "$remaining" -gt 0 ]; do
         [ -n "$HTTP_PID" ] && kill -0 "$HTTP_PID" >/dev/null 2>&1 || return 1
-        if /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 -c 'import socket; s=socket.create_connection(("127.0.0.1", 8765), 0.5); s.close()' >>"$HTTP_LOG" 2>&1; then
-            return 0
-        fi
+        native_server_listening && return 0
         /bin/busybox sleep 0.1
         remaining=$((remaining - 1))
     done

@@ -2,8 +2,7 @@
 """Executable proof of the Guardian startup segment.
 
 F387 named the gap: no test EXECUTED the startup segment of
-system/entrypoint (prepare_host_power_channel ->
-ensure_acpi_button_listener -> write_pid -> log "guardian started" ->
+system/entrypoint (prepare_host_power_channel -> write_pid -> log "guardian started" ->
 ensure_base_boot_id -> write_base_update_heartbeat -> supervisor
 loop), so the device failure of 15/12/2026 -- PID 1 exiting with
 status 1 on its first boot, right after the ACPI listener line -- was
@@ -15,12 +14,12 @@ an EXIT trap mirroring pid1_exit_guard, against a first-boot fixture
 (empty state, cmdline without ordax.base_slot/ordax.base_candidate,
 the owner-development day profile). Dependencies the segment calls
 but that own subprocesses or hardware (the power-channel FIFO, the
-ACPI listener process, the runtime source resolver) are doubled;
+runtime source resolver) are doubled;
 everything the segment itself decides -- the pid record, the started
 line, the boot id, the heartbeat call -- runs the real code (busybox
 prefix stripped, the same device as the post-promotion heartbeat
-tests). The doubled ACPI listener emits the real success line of
-system/entrypoint:892 so the log sequence matches the device.
+tests). The ACPI listener starts later, beside the supervisor
+(test_boot_critical_path_waits).
 
 Variants:
 - healthy first boot: startup completes, the pid is recorded,
@@ -50,10 +49,6 @@ ROOT = Path(__file__).resolve().parents[1]
 ENTRYPOINT = ROOT / "system" / "entrypoint"
 
 SOURCE_SHA = "b" * 40
-ACPI_LINE = (
-    "physical ACPI power button and lid close now route to "
-    "Guardian power authority"
-)
 
 
 def extract_function(text: str, name: str) -> str:
@@ -77,7 +72,6 @@ def extract_startup_segment(text: str) -> str:
     # Sanity: the extraction must be the whole startup window, in
     # order -- never a paraphrase of it.
     for needle in (
-        "ensure_acpi_button_listener",
         'write_pid "$GUARDIAN_PID_FILE"',
         'log "guardian started pid=$$"',
         "ensure_base_boot_id || fail_closed",
@@ -165,7 +159,6 @@ class GuardianStartupExecutionTests(unittest.TestCase):
                 # disarms the EXIT trap first, so a guarded gate never
                 # produces the unexpected-exit signature.
                 "prepare_host_power_channel() { return 0; }",
-                'ensure_acpi_button_listener() { log "' + ACPI_LINE + '"; }',
                 "ensure_thermal_guard() { :; }",
                 "fail_closed() {",
                 "    trap - EXIT",
@@ -202,7 +195,6 @@ class GuardianStartupExecutionTests(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed.stderr + log_text)
             self.assertIn("STARTUP-SURVIVED", marker_text)
             self.assertNotIn("FAIL-CLOSED", marker_text)
-            self.assertIn(ACPI_LINE, log_text)
             self.assertIn("guardian started pid=", log_text)
             self.assertNotIn("unexpected Guardian PID1 exit status", log_text)
 
@@ -231,7 +223,6 @@ class GuardianStartupExecutionTests(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed.stderr + log_text)
             self.assertIn("STARTUP-SURVIVED", marker_text)
             self.assertNotIn("FAIL-CLOSED", marker_text)
-            self.assertIn(ACPI_LINE, log_text)
             self.assertIn("guardian pid file could not be recorded", log_text)
             self.assertIn("guardian started pid=", log_text)
             self.assertNotIn("unexpected Guardian PID1 exit status", log_text)

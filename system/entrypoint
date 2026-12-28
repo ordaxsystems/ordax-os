@@ -1493,7 +1493,6 @@ trap pid1_exit_guard EXIT
 trap terminate HUP INT TERM
 
 prepare_host_power_channel || fail_closed "host power request channel could not be initialized"
-ensure_acpi_button_listener
 ensure_thermal_guard || true
 write_pid "$GUARDIAN_PID_FILE" "$$" || log "guardian pid file could not be recorded" || true
 log "guardian started pid=$$" || true
@@ -1504,6 +1503,9 @@ consecutive_failures=0
 
 while :; do
     start_supervisor || fail_closed "supervisor script is missing or invalid"
+    # After the supervisor: proving acpid alive takes a full second, which
+    # the desktop must not wait for.
+    ensure_acpi_button_listener
 
     started_at=$(epoch_now)
     stale_restart=0

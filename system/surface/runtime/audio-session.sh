@@ -152,10 +152,11 @@ audio_restart_limit=5
 start_pipewire
 pipewire_ready=0
 attempt=0
-while [ "$attempt" -lt 5 ]; do
+# The desktop waits here: tenths, not whole seconds, up to the same 5 s.
+while [ "$attempt" -lt 50 ]; do
     [ -S "$PIPEWIRE_RUNTIME_DIR/pipewire-0" ] && { pipewire_ready=1; break; }
     kill -0 "$pipewire_pid" >/dev/null 2>&1 || break
-    /bin/busybox sleep 1
+    /bin/busybox sleep 0.1
     attempt=$((attempt + 1))
 done
 if [ "$pipewire_ready" -ne 1 ]; then
@@ -172,6 +173,13 @@ start_pulse
 pulse_ready=0
 attempt=0
 while [ "$attempt" -lt 8 ]; do
+    # Until the socket exists there is nobody to ask: look every tenth, up to
+    # one second, before spending an attempt.
+    tenth=0
+    while [ ! -S "$PULSE_RUNTIME_PATH/native" ] && [ "$tenth" -lt 10 ]; do
+        /bin/busybox sleep 0.1
+        tenth=$((tenth + 1))
+    done
     # The daemon's own socket is the proof when this runtime cannot ask it:
     # the lean image had no pactl, and its BusyBox has no timeout applet, which
     # failed every attempt and silenced the desktop once pactl arrived.
@@ -186,7 +194,7 @@ while [ "$attempt" -lt 8 ]; do
     fi
     kill -0 "$wireplumber_pid" >/dev/null 2>&1 || break
     kill -0 "$pulse_pid" >/dev/null 2>&1 || break
-    /bin/busybox sleep 1
+    [ "$tenth" -ge 10 ] || /bin/busybox sleep 1
     attempt=$((attempt + 1))
 done
 if [ "$pulse_ready" -ne 1 ]; then
