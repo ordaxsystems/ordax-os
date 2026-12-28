@@ -667,7 +667,8 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
             "BR2_PACKAGE_PODMAN=Y",
             "BR2_PACKAGE_SDL2=Y",
             "BR2_PACKAGE_SDL3=Y",
-            "BR2_PACKAGE_CUPS=Y",
+            "BR2_PACKAGE_GUTENPRINT=Y",
+            "BR2_PACKAGE_AVAHI=Y",
             "BR2_PACKAGE_XWAYLAND=Y",
             "BR2_PACKAGE_XORG7=Y",
             "BR2_PACKAGE_MESA3D_OPENGL_GLX=Y",
@@ -700,6 +701,8 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
                 "app", "playback", "opengl", "matroska", "isomp4", "vpx",
                 "opus", "opusparse", "audioparsers", "videoparsersbad",
                 "libav", "autodetect", "pulseaudio", "gio", "interleave",
+                # Camera (WebKit crashes without videorate), ogg and ID3.
+                "video4linux2", "videorate", "jpeg", "ogg", "vorbis", "id3demux",
             )
         }
         self.assertTrue(expected.issubset(self.source["required_runtime_paths"]))

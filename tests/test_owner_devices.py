@@ -334,21 +334,20 @@ class Wiring(unittest.TestCase):
                        "CONFIG_THINKPAD_ACPI=y", "CONFIG_ASUS_NB_WMI=y"):
             self.assertIn(symbol + "\n", fragment)
         defconfig = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_defconfig").read_text()
-        # Lean profile (2026-12-14): printing/scanning userspace is in
-        # the full profile layer, not the boot-critical runtime; the
-        # kernel support (USB_PRINTER above) and the launcher state
-        # below stay. cupsd is a forbidden path in the lean contract.
+        # Daily use (2026-12-28): driverless printing is in the runtime;
+        # printer drivers and scanning stay in the full profile layer.
         full = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_full_defconfig.txt").read_text()
-        for symbol in ("BR2_PACKAGE_CUPS=y\n", "BR2_PACKAGE_GUTENPRINT=y\n",
-                       "BR2_PACKAGE_SANE_BACKENDS=y\n"):
+        for symbol in ("BR2_PACKAGE_CUPS=y\n", "BR2_PACKAGE_CUPS_FILTERS=y\n",
+                       "BR2_PACKAGE_POPPLER=y\n"):
+            self.assertIn(symbol, defconfig)
+        self.assertNotIn("BR2_PACKAGE_AVAHI", defconfig)
+        for symbol in ("BR2_PACKAGE_GUTENPRINT=y\n", "BR2_PACKAGE_SANE_BACKENDS=y\n"):
             self.assertNotIn(symbol, defconfig)
             self.assertIn(symbol, full)
         source = json.loads((ROOT / "bootstrap/surface-runtime/source.json").read_text())
-        for p in ("usr/bin/lp", "usr/bin/lpstat", "usr/sbin/cupsd", "usr/sbin/lpadmin",
-                  "usr/sbin/lpinfo", "usr/bin/cancel", "usr/sbin/cupsenable",
-                  "usr/sbin/cupsdisable", "usr/sbin/cupsaccept", "usr/bin/scanimage"):
-            self.assertNotIn(p, source["required_runtime_paths"])
-        self.assertIn("usr/sbin/cupsd", source["forbidden_runtime_paths"])
+        for p in ("usr/bin/lp", "usr/bin/lpstat", "usr/sbin/cupsd", "usr/sbin/lpadmin", "usr/sbin/lpinfo"):
+            self.assertIn(p, source["required_runtime_paths"])
+        self.assertNotIn("usr/bin/scanimage", source["required_runtime_paths"])
         surface = (ROOT / "system/surface/bin/ordax-surface").read_text()
         self.assertIn("prepare_printing_state", surface)
         self.assertIn("ServerRoot /var/lib/cups/etc", surface)
