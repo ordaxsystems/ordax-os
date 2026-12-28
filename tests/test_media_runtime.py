@@ -24,24 +24,24 @@ class MediaRuntimeTests(unittest.TestCase):
         source=__import__("json").loads((ROOT/"bootstrap/surface-runtime/source.json").read_text())
         profile=(ROOT/"bootstrap/surface-runtime/configs/ordax_surface_defconfig").read_text()
         # The audio session owner is PipeWire + WirePlumber. Browser video
-        # (2026-12-27) adds GStreamer through WebKit; the PulseAudio
-        # daemon and Bluetooth audio stay out of the lean profile.
+        # (2026-12-27) adds GStreamer through WebKit and daily use
+        # (2026-12-28) Bluetooth audio with SBC; no PulseAudio daemon.
         required={
             "BR2_PACKAGE_PIPEWIRE=y",
             "BR2_PACKAGE_WIREPLUMBER=y",
             "BR2_PACKAGE_WEBKITGTK_MULTIMEDIA=y",
+            "BR2_PACKAGE_BLUEZ5_UTILS=y",
+            "BR2_PACKAGE_SBC=y",
         }
         self.assertTrue(required.issubset(set(profile.splitlines())))
-        for dropped in ("BR2_PACKAGE_PULSEAUDIO_DAEMON=y","BR2_PACKAGE_BLUEZ5_UTILS=y",
-                        "BR2_PACKAGE_SBC=y","BR2_PACKAGE_LIBLC3=y"):
+        for dropped in ("BR2_PACKAGE_PULSEAUDIO_DAEMON=y","BR2_PACKAGE_LIBLC3=y"):
             self.assertNotIn(dropped,set(profile.splitlines()))
         # One sink route: pulsesink into the pipewire-pulse socket.
         self.assertIn("usr/lib/gstreamer-1.0/libgstpulseaudio.so",source["required_runtime_paths"])
         self.assertNotIn("usr/lib/gstreamer-1.0/libgstpipewire.so",source["required_runtime_paths"])
-        self.assertNotIn("usr/lib/spa-0.2/bluez5/libspa-bluez5.so",source["required_runtime_paths"])
+        self.assertIn("usr/lib/spa-0.2/bluez5/libspa-bluez5.so",source["required_runtime_paths"])
         builder=BUILDER_PATH.read_text()
-        for symbol in ("BR2_PACKAGE_SBC=y","BR2_PACKAGE_LIBLC3=y"):
-            self.assertNotIn(f'"{symbol}"',builder)
+        self.assertNotIn('"BR2_PACKAGE_LIBLC3=y"',builder)
         # audio-session.sh hard-requires pipewire-pulse; without this gate an
         # image could ship without it and silently fall back to no routing.
         self.assertIn("usr/bin/pipewire-pulse",source["required_runtime_paths"])

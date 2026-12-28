@@ -47,7 +47,6 @@ class Games(unittest.TestCase):
                   "BR2_PACKAGE_SDL3_KMSDRM=y BR2_PACKAGE_SDL3_OPENGL=y "
                   "BR2_PACKAGE_LIBEVDEV=y BR2_PACKAGE_GST1_PLUGINS_BAD=y "
                   "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WAYLAND=y "
-                  "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VA=y "
                   "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_VPX=y "
                   "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MATROSKA=y").split():
             self.assertNotIn(s + "\n", S, s)

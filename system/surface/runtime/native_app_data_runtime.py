@@ -41,6 +41,7 @@ from native_host_server import (
     remove_state_temporaries,
     start_telemetry_heartbeat,
 )
+from on_demand_services import resume_paired_bluetooth
 from product_device_runtime import compose_product_device_account_gateway
 
 TRUSTED_STATE_UID = 0
@@ -253,6 +254,7 @@ def _serve_native_host(args) -> int:
         server.server_close()
         return 3
 
+    resume_paired_bluetooth()
     telemetry_started = start_telemetry_heartbeat(args.telemetry_config)
     print(
         "ordax-native-host: serving %s on %s:%d; user root=%s; power actions=%s; recovery-generation=%d; telemetry=%s; private-app-data-bindings=%d"
