@@ -12,7 +12,8 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); FONTS=$HERE/../external/package/ordax-fonts
 BASE=$(realpath "$1"); C=$(realpath -m "$2"); W=$(realpath -m "$3"); OUT=$(realpath -m "$4")
-J=${JOBS:-$(nproc)}; T=x86_64-linux-musl; SR=$W/sr; I=$W/i; S=$W/s; B=$W/b
+J=${JOBS:-$(nproc)}; T=x86_64-linux-musl; MAP=-ffile-prefix-map=$W=/build; # same bytes from any directory
+ SR=$W/sr; I=$W/i; S=$W/s; B=$W/b
 export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0
 mkdir -p "$W" "$W/logs" "$S" "$B" "$I"
 [ "$(sha256sum <"$BASE" | cut -c1-64)" = "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["base_sha256"])' "$HERE/sources.json")" ] ||
@@ -73,7 +74,7 @@ toolchain() {
 }
 
 cross() { # environment for autotools and make
-    export PATH=$W/x/bin:$PATH CC=$T-gcc CXX=$T-g++ AR=$T-ar RANLIB=$T-ranlib STRIP=$T-strip NM=$T-nm CFLAGS=-O2 CXXFLAGS=-O2
+    export PATH=$W/x/bin:$PATH CC=$T-gcc CXX=$T-g++ AR=$T-ar RANLIB=$T-ranlib STRIP=$T-strip NM=$T-nm CFLAGS="-O2 $MAP" CXXFLAGS="-O2 $MAP"
     export PKG_CONFIG_LIBDIR=$SR/usr/lib/pkgconfig PKG_CONFIG_SYSROOT_DIR=$SR PKG_CONFIG_PATH=
 }
 cat >"$W/cross.ini" <<INI
@@ -87,6 +88,9 @@ exe_wrapper=['$SR/lib/ld-musl-x86_64.so.1','--library-path','$SR/usr/lib:$SR/lib
 [properties]
 sys_root='$SR'
 pkg_config_libdir='$SR/usr/lib/pkgconfig'
+[built-in options]
+c_args=['$MAP']
+cpp_args=['$MAP']
 [host_machine]
 system='linux'
 cpu_family='x86_64'
@@ -98,6 +102,8 @@ set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
 set(CMAKE_C_COMPILER $W/x/bin/$T-gcc)
 set(CMAKE_CXX_COMPILER $W/x/bin/$T-g++)
+set(CMAKE_C_FLAGS_INIT $MAP)
+set(CMAKE_CXX_FLAGS_INIT $MAP)
 set(CMAKE_FIND_ROOT_PATH $SR)
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
@@ -150,7 +156,7 @@ pipewire() { src pipewire; mes pipewire "$S/pipewire" "$(printf 'spa/plugins/blu
 libusb() { src libusb; auto libusb --enable-udev --disable-examples-build --disable-tests-build; }
 lcms() { src lcms; auto lcms --without-jpeg --without-tiff; }
 cups() { src cups; patches cups; cross; cd "$S/cups"; autoconf -f
-    CFLAGS="-O2" ./configure --host=$T --prefix=/usr --sysconfdir=/etc --localstatedir=/var --libdir=/usr/lib \
+    ./configure --host=$T --prefix=/usr --sysconfdir=/etc --localstatedir=/var --libdir=/usr/lib \
         --with-docdir=/usr/share/cups/doc-root --disable-gssapi --disable-pam --with-cups-user=lp --with-cups-group=lp \
         --with-system-groups="lpadmin sys root" --disable-libpaper --without-rcdir --enable-dbus --with-tls=gnutls --enable-libusb --with-dnssd=no
     make -j"$J"; rm -rf "$I/cups"; make install BUILDROOT="$I/cups" DSTROOT="$I/cups"; sysroot cups; }
