@@ -6,8 +6,8 @@ Situação em 27/12/2026. Vale só para o pendrive do dono (owner-development).
 
 As regras atendem primeiro, sem rede. Só o que elas não entendem vai para a IA,
 e só se o dono tiver escolhido uma. A IA recebe o texto do pedido, a hora, o
-volume, a lista de ações e até as 3 últimas trocas; nunca arquivos, nomes de rede
-ou o estado do aparelho. As trocas ficam só na memória da tela e somem com Esc.
+volume, a lista de ações e até as 3 últimas trocas; nunca nomes de rede ou o estado
+do aparelho, e texto de arquivo só como descrito em "Arquivos". As trocas ficam só na memória da tela e somem com Esc.
 Ela devolve uma resposta curta ou **uma** ação de
 `system/services/ask/actions.mjs`. O que estiver fora da lista não roda, e Wi-Fi
 ou site que não seja um dos conhecidos espera um clique.
@@ -27,6 +27,22 @@ Há dois jeitos de ligar, os dois na tela "Ligar uma IA":
 Nenhuma credencial volta para a tela, nem aparece nos registros. Endereços,
 modelos e avisos de privacidade ficam em `system/services/ask/setup.mjs`,
 conferidos na documentação de cada provedor em 27/12/2026.
+
+## Arquivos
+
+A IA pode pedir: listar pasta, criar pasta, mover, renomear, mandar para a Lixeira,
+organizar Downloads por tipo e ler um texto. Quem acha o item, monta a lista e executa
+é o servidor local (`owner_ask_files.py`), só em Documentos, Imagens e Downloads. Itens
+ocultos, atalhos e arquivos com cara de senha ou chave ficam fora; discos USB também.
+
+- **Mudar** mostra antes cada item, de onde e para onde. O botão leva um bilhete que
+  vale uma vez, por 5 minutos. Se qualquer item mudou nesse meio, nada é feito. Nunca
+  substitui e nunca apaga de vez.
+- **Listar** não envia nada para a IA.
+- **Ler** envia até 20 KB do texto, depois do sim do dono para aquele arquivo e aquela
+  IA (`credentials/ask-files.json` guarda só um código, sem o nome). Texto com cara de
+  senha não vai. A resposta aparece como texto, nunca vira ação nem entra nas trocas
+  seguintes; dali até o Esc, toda ação da IA que muda algo pede um clique.
 
 ## Voz
 

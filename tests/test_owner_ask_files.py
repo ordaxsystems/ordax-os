@@ -178,6 +178,9 @@ class AskFilesTests(unittest.TestCase):
         self.write("Downloads/Relatório.pdf", "x")
         self.refused("ambiguous", "trash-file", path="relatório")
         self.refused("missing", "trash-file", path="nada")
+        self.write("Downloads/Casa/Obra/orçamento.txt", "x")
+        self.assertEqual(self.plan("trash-file", path="orcamento")["steps"][0]["from"], "/Downloads/Casa/Obra/orçamento.txt")
+        self.assertEqual(self.plan("trash-file", path="casa/obra")["steps"][0]["from"], "/Downloads/Casa/Obra")
 
     def test_organizing_downloads_shows_each_file(self):
         self.write("Downloads/praia.jpg", "x")

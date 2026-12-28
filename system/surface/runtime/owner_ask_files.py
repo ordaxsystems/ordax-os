@@ -41,6 +41,7 @@ MAX_LISTED = 40
 MAX_MOVES = 100
 MAX_INSIDE = 2000
 MAX_DEPTH = 32
+MAX_SEARCHED = 200
 MAX_AGREED = 200
 MAX_SENT = 20_000  # as JSON: the relay takes 32 KB, rules and question included
 SECRET_NAME = re.compile(
@@ -103,34 +104,34 @@ class AskFiles:
             raise AskFilesError("private")
         return parts
 
-    def _below(self, path: str, parts: list[str]) -> str:
-        for part in parts:
-            names = [entry["name"] for entry in self._entries(path)]
-            if part not in names:
-                alike = [name for name in names if fold(name) == fold(part)] \
-                    or [name for name in names if fold(os.path.splitext(name)[0]) == fold(part)]
-                if len(alike) != 1:
-                    raise AskFilesError("ambiguous" if alike else "missing")
-                part = alike[0]
-            path = f"{path}/{part}"
-        return path
+    @staticmethod
+    def _alike(name: str, paths: list[str]) -> str | None:
+        """The one item called this: as written, else without accents, else without its ending."""
+        for form, wanted in ((str, name), (fold, fold(name)), (lambda text: fold(os.path.splitext(text)[0]), fold(name))):
+            found = [path for path in paths if form(split(path)[1]) == wanted]
+            if len(found) > 1:
+                raise AskFilesError("ambiguous")
+            if found:
+                return found[0]
+        return None
 
     def find(self, path: object) -> str:
-        """The real path of something that exists; a bare name is looked for in the three folders."""
+        """The real path of something that exists; a bare name is looked for in all of the owner's folders."""
         parts = self._segments(path)
-        top = next((name for name in FOLDERS if fold(name) == fold(parts[0])), None)
-        if top:
-            return self._below(f"/{top}", parts[1:])
-        found = []
-        for name in FOLDERS:
-            try:
-                found.append(self._below(f"/{name}", parts))
-            except (AskFilesError, FileNotFoundError, NotADirectoryError) as error:
-                if str(error) == "ambiguous":
-                    raise
-        if len(found) != 1:
-            raise AskFilesError("ambiguous" if found else "missing")
-        return found[0]
+        here = self._alike(parts[0], [f"/{name}" for name in FOLDERS])
+        if here is None:
+            folders = [f"/{name}" for name in FOLDERS]
+            paths = []
+            for folder in folders:  # grows while it is read
+                inside = self._entries(folder)
+                paths += [f"{folder}/{entry['name']}" for entry in inside]
+                folders += [f"{folder}/{entry['name']}" for entry in inside if entry["kind"] == "directory"][:MAX_SEARCHED - len(folders)]
+            here = self._alike(parts[0], paths)
+        for part in parts[1:]:
+            here = here and self._alike(part, [f"{here}/{entry['name']}" for entry in self._entries(here)])
+        if here is None:
+            raise AskFilesError("missing")
+        return here
 
     def _exists(self, path: str) -> bool:
         parent, name = split(path)
