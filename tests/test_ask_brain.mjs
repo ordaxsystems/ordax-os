@@ -3,6 +3,7 @@ import test from "node:test";
 import { askBrain } from "../system/composition/native/owner-ask.mjs";
 import { ACTIONS, checkAction } from "../system/services/ask/actions.mjs";
 import { INSTRUCTIONS, createTextBrain, readDecision } from "../system/services/ask/brain.mjs";
+import { createFileActions } from "../system/services/ask/files.mjs";
 import { createAsk, explainFailure } from "../system/services/ask/requests.mjs";
 
 function device(decision) {
@@ -36,7 +37,11 @@ function device(decision) {
     if (decision instanceof Error) throw decision;
     return decision;
   };
-  return { ask: createAsk({ ports, actions, brain }), log, asked };
+  const files = createFileActions({ setup: () => null, openFolder: actions.openFolder, send: async (message) => (
+    message.action === "list-folder" ? { path: "/Downloads", total: 0, entries: [] }
+      : message.action === "read-file" ? { path: "/Downloads/a.txt", text: "Uma lista.", part: false }
+        : { ticket: "t", steps: [{ do: "create", from: null, to: "/Documentos/a", inside: null }] }) });
+  return { ask: createAsk({ ports, actions, brain, files }), log, asked };
 }
 const QUESTION = "me conta uma curiosidade";
 
@@ -124,7 +129,7 @@ test("anything outside the closed list does nothing", async () => {
 });
 
 test("every listed action has a handler and is taught to the model", async () => {
-  const sample = { appId: "settings", url: "https://www.youtube.com/results?search_query=gatos", percent: 10, step: 5, muted: true, query: "contrato" };
+  const sample = { appId: "settings", url: "https://www.youtube.com/results?search_query=gatos", percent: 10, step: 5, muted: true, query: "contrato", path: "Downloads/a.txt", from: "Downloads/a.txt", to: "Documentos", name: "b.txt" };
   for (const [action, { fields }] of Object.entries(ACTIONS)) {
     const decision = { action, ...Object.fromEntries(Object.keys(fields).map((name) => [name, sample[name]])) };
     assert.ok(checkAction(decision), action);

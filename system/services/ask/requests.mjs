@@ -81,6 +81,11 @@ const strangers = (said) => said.split(" ").filter((word) => !COMMON.has(word) &
 // An order may carry its reason or one odd word: "abaixa o som que o bebê dormiu".
 const isOrder = (said) => ORDER.test(said) && strangers(said.replace(/ (?:que|porque|pois|senao) .+$/, "")) <= 1;
 
+const FILES = "(?:(?:o|a|os|as|de|da|do|em|no|na|meus|minha|minhas|pasta|arquivos|itens) )*";
+const ORGANIZE = new RegExp(`^(?:organiza|organizar|organize|arruma|arrumar|arrume) ${FILES}downloads$`);
+const LIST = new RegExp(`^(?:lista|listar|liste|o que tem|o que ha|quais arquivos tem) ${FILES}(documentos|imagens|downloads)$`);
+const TRASH = /\b(?:apaga|apagar|exclui|excluir|deleta|deletar)\b/;
+
 const clamp = (value) => Math.max(0, Math.min(100, value));
 
 function destination(raw) {
@@ -121,6 +126,9 @@ export function understand(text) {
   const said = fold(original);
   if (!said) return { kind: "empty" };
   if (AI_SETUP.test(said)) return { kind: "ai-setup", query: original };
+  if (ORGANIZE.test(said)) return { kind: "organize-downloads" };
+  const list = said.match(LIST);
+  if (list) return { kind: "list-folder", path: list[1] };
 
   const youtube = said.match(/^(?:toca|tocar|toque|coloca|colocar|coloque|bota|poe|assistir|procura|procurar|busca|buscar|pesquisa|pesquisar)\s+(?:(?:o|a|um|uma|video|videos|musica|musicas|de|do|da)\s+)*(.+?)\s+no youtube$/)
     ?? said.match(/^(?:toca|tocar|toque)\s+(?:(?:o|a|um|uma|video|videos|musica|musicas|de|do|da)\s+)*(.+)$/);
@@ -159,9 +167,10 @@ export function understand(text) {
     if (/^(?:a |minha )?internet$/.test(said)) return destination("internet");
     if (exact) return { kind: "wifi-status" };
   }
-  if (/\b(?:desliga|desligar|desligue|reinicia|reiniciar|reinicie|formata|formatar|apaga|apagar|exclui|excluir|deleta)\b/.test(said)
+  if (/\b(?:desliga|desligar|desligue|reinicia|reiniciar|reinicie|formata|formatar|apaga|apagar|exclui|excluir|deleta|deletar)\b/.test(said)
       && (exact || (!talk && (DEVICE.test(said) || DELETABLE.test(said))))) {
-    return { kind: "not-yet-safe" };
+    // One named item can go to the trash, and the AI may say which. "Tudo" never.
+    return { kind: "not-yet-safe", ...(TRASH.test(said) && !exact && !/\b(?:tudo|todos|todas|disco|pendrive)\b/.test(said) ? { query: original } : {}) };
   }
   return destination(original) ?? { kind: "unknown", query: original };
 }
@@ -174,10 +183,11 @@ const signalWord = (dbm) => (dbm === null ? "" : dbm >= -60 ? ", sinal forte" : 
  * any of them may be null. actions: openApp(id), openSite(url), openFolder(path).
  * brain, optional: ({ text, device, history }) => null when no AI is configured,
  * or { reply } or { action, ...fields }. Its word is never trusted, only checked.
+ * files, optional: the handlers of the file actions (files.mjs).
  * setup, optional: () => the reply that lets the owner choose, change or remove it.
  * The last exchanges live only in the returned function; its forget() drops them.
  */
-export function createAsk({ ports, actions, brain = null, setup = null }) {
+export function createAsk({ ports, actions, brain = null, files = null, setup = null }) {
   const web = (query) => ({ label: "Pesquisar na internet", run: () => actions.openSite(searchUrl(query)) });
   const adjust = (label) => (setup ? [{ label, run: setup }] : []);
   const output = async () => {
@@ -270,11 +280,12 @@ export function createAsk({ ports, actions, brain = null, setup = null }) {
       parts.push(network ?? "sem conexão com a rede");
       return { text: `${advice} ${parts.join(" · ")[0].toUpperCase()}${parts.join(" · ").slice(1)}.` };
     },
-    "not-yet-safe": async () => ({ text: "Por segurança, ainda não desligo, reinicio nem apago nada por aqui. Use o menu Desligar ou o app Arquivos." }),
+    "not-yet-safe": async () => ({ text: "Por segurança, ainda não desligo nem reinicio por aqui, e não apago nada de vez. Use o menu Desligar ou o app Arquivos." }),
     unknown: async ({ query }) => ({
       text: "Ainda não sei fazer isso. Posso pesquisar para você:", choices: [web(query), ...adjust("Ligar uma IA")],
     }),
     "ai-setup": async () => setup(),
+    ...files,
   };
 
   const perform = async (request) => {
@@ -287,6 +298,7 @@ export function createAsk({ ports, actions, brain = null, setup = null }) {
   };
 
   let history = [];
+  let readFile = false; // since then, whatever the AI wants to change waits for a click
   const remember = (list, text, decision) => {
     list.push({ text, decision });
     if (list.length > MAX_HISTORY) list.shift();
@@ -320,10 +332,15 @@ export function createAsk({ ports, actions, brain = null, setup = null }) {
     const checked = checkAction(decision);
     if (!checked) return { text: "A IA respondeu algo que não sei usar. Posso pesquisar para você:", choices: [web(query)] };
     remember(current, query, decision);
-    if (!checked.confirm) return { ...await perform(checked.request), fromAi: true };
+    if (checked.request.kind === "read-file") {
+      readFile = true;
+      checked.request.question = query;
+    }
+    const button = checked.confirm ?? (readFile ? checked.afterReading : null);
+    if (!button) return { ...await perform(checked.request), fromAi: true };
     return {
       text: `Entendi que você quer isto. Posso fazer?${checked.detail ? ` ${checked.detail}` : ""}`,
-      choices: [{ label: checked.confirm, run: () => perform(checked.request) }],
+      choices: [{ label: button, run: () => perform(checked.request) }],
       fromAi: true,
     };
   };
@@ -331,7 +348,7 @@ export function createAsk({ ports, actions, brain = null, setup = null }) {
   const ask = async (text) => {
     let request = understand(text);
     if (request.kind === "ai-setup" && !setup) request = { kind: "unknown", query: request.query };
-    const answer = request.kind === "unknown" && brain ? await consult(request.query) : null;
+    const answer = brain && (request.kind === "unknown" || (request.kind === "not-yet-safe" && request.query)) ? await consult(request.query) : null;
     if (answer) return answer;
     const current = history;
     const done = await perform(request);
@@ -341,5 +358,5 @@ export function createAsk({ ports, actions, brain = null, setup = null }) {
     }
     return done;
   };
-  return Object.assign(ask, { setup, forget() { history = []; } });
+  return Object.assign(ask, { setup, forget() { history = []; readFile = false; } });
 }

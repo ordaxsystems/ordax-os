@@ -16,6 +16,7 @@ export const INSTRUCTIONS = `Você é o OrdaX, o assistente deste computador. Re
 Ações:
 ${LIST}
 Para pesquisar, use open-site com https://duckduckgo.com/?q=<busca> ou https://www.youtube.com/results?search_query=<busca>.
+Os arquivos da pessoa ficam em Documentos, Imagens e Downloads. Caminho é como Downloads/contrato.pdf; se ela não disser a pasta, use só o nome.
 Você não faz mais nada além dessa lista: se pedirem outra coisa, diga isso em "reply". Nunca diga que fez algo.`;
 
 /** The first JSON object in the text; models like to wrap it in a code block. */

@@ -429,6 +429,8 @@
 }
 .meridian-native-workspace .ordax-ask-answer[hidden] { display:none; }
 .meridian-native-workspace .ordax-ask-answer p { margin:0; }
+.meridian-native-workspace .ordax-ask-items { max-height:min(16rem, 36vh); margin:.5rem 0 0; padding:0 0 0 1.125rem; overflow-y:auto; font-size:.875rem; overflow-wrap:anywhere; white-space:pre-wrap; }
+.meridian-native-workspace .ordax-ask-items[hidden] { display:none; }
 .meridian-native-workspace .ordax-ask-origin { display:block; margin-top:.5rem; color:#cfc7b8; font-size:.8125rem; }
 .meridian-native-workspace .ordax-ask-origin[hidden] { display:none; }
 .meridian-native-workspace .ordax-ask-choices { display:flex; flex-wrap:wrap; gap:.5rem; }
