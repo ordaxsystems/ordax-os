@@ -57,6 +57,7 @@ import owner_ai
 import owner_ask_voice
 import owner_brain
 import owner_dev_apps
+import owner_external_disks
 import owner_health
 from native_component_slots import (
     COMPONENT_MODULE_PREFIX,
@@ -257,7 +258,7 @@ FILE_IMPORT_PATH = "/__ordax/native/file-import"
 USER_FILE_PATHS = frozenset({
     FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH,
     IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH,
-    FILE_IMPORT_PATH, owner_dev_apps.FILE_PATH, *(owner_dev_apps.DATA_PATH + app for app in owner_dev_apps.DATA_APPS),
+    FILE_IMPORT_PATH, owner_external_disks.PATH, owner_dev_apps.FILE_PATH, *(owner_dev_apps.DATA_PATH + app for app in owner_dev_apps.DATA_APPS),
 })
 METRICS_PATH = "/__ordax/native/metrics"
 RECOVERY_STATUS_PATH = "/__ordax/native/recovery-status"
@@ -4299,9 +4300,11 @@ def open_user_directory(user_root: str, logical_path: str) -> int:
     if not valid_logical_file_path(logical_path):
         raise ValueError("invalid logical file-space path")
     os.makedirs(user_root, mode=0o700, exist_ok=True)
-    descriptor = os.open(user_root, _directory_open_flags())
+    segments = logical_path.split("/")[1:]
+    external = owner_external_disks.folder(segments[0])
+    descriptor = os.open(external or user_root, _directory_open_flags())
     try:
-        for segment in logical_path.split("/")[1:]:
+        for segment in segments[1:] if external else segments:
             if not segment:
                 continue
             next_descriptor = os.open(segment, _directory_open_flags(), dir_fd=descriptor)
@@ -5677,6 +5680,7 @@ class NativeHostServer(ThreadingHTTPServer):
         self.ask_recorder = owner_ask_voice.Recorder(
             lambda: self.audio_outputs_provider.microphone(), lambda: self.local_session_locked)
         self.owner_dev_apps = None
+        self.external_disks = None
         self.component_channel_bin = component_channel_bin
         self.component_trust_path = component_trust_path
         self.component_slot_root = component_slot_root
@@ -6673,6 +6677,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 print(f"ordax-native-host: audio output discovery unavailable: {exc}", file=sys.stderr, flush=True)
                 self._empty(503)
             return
+        if parsed_path == owner_external_disks.PATH:
+            self._serve_external_disks()
+            return
         if parsed_path == owner_health.PATH:
             if self.client_address[0] != "127.0.0.1" or self.server.owner_dev_apps is None or urlsplit(self.path).query:
                 self._empty(404)
@@ -7311,6 +7318,27 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         self._do_POST()
 
+    def _serve_external_disks(self, payload: dict | None = None) -> None:
+        disks = self.server.external_disks
+        if disks is None or self.path != owner_external_disks.PATH:
+            self._empty(404)
+            return
+        try:
+            if payload is None:
+                self._write_json(200, disks.read())
+            elif set(payload) != {"action", "id"} or payload["action"] not in ("open", "remove"):
+                self._empty(400)
+            elif payload["action"] == "open":
+                self._write_json(200, {"folder": disks.open(payload["id"])})
+            else:
+                disks.remove(payload["id"])
+                self._write_json(200, {"folder": None})
+        except owner_external_disks.ExternalDiskError as exc:
+            self._write_json(409, {"reason": str(exc)})
+        except (OSError, ValueError) as exc:
+            print(f"ordax-native-host: external disks unavailable: {exc}", file=sys.stderr, flush=True)
+            self._empty(503)
+
     def _serve_owner_dev_data(self, app: str) -> None:
         if self.server.owner_dev_apps is None:
             self._empty(404)
@@ -7403,6 +7431,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path in (owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH):
             self._serve_owner_brain(parsed_path)
+            return
+        if parsed_path == owner_external_disks.PATH:
+            self._serve_external_disks(self._read_json_body() or {})
             return
         if parsed_path.startswith(owner_dev_apps.DATA_PATH):
             self._serve_owner_dev_data(parsed_path.removeprefix(owner_dev_apps.DATA_PATH))
