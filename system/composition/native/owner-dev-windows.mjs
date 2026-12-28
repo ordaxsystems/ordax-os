@@ -1,7 +1,9 @@
 import { APP_ACTIVATION_SCHEMA } from "../../contracts/app-activation.mjs";
 import { FILE_SPACE_SCHEMA } from "../../contracts/file-space.mjs";
+import { createNativeBoundAppDataPort } from "../../adapters/native/bound-app-data.mjs";
 import { createFileOpenRegistry } from "../../services/files/file-open-registry.mjs";
 
+const DATA_URL = "/__ordax/native/dev-app-data/";
 const FILE_URL = "/__ordax/native/dev-file";
 const ENGINE_ALSO_PLAYS = Object.freeze({ "media-player": ["avi", "mkv", "mov", "opus"] });
 const ROW = "[data-file-select-path], [data-file-recent-path]";
@@ -128,6 +130,33 @@ export function mountFileOpening(windowRef, holder, openFile) {
   };
 }
 
+/** An unsigned app gets a drawer of its own, never the signed apps' data. */
+export function createOwnerDevAppData(windowRef, appId) {
+  return createNativeBoundAppDataPort({
+    windowRef: {
+      fetch: (_signed, options) => windowRef.fetch(DATA_URL + appId, options),
+      btoa: (value) => windowRef.btoa(value),
+      atob: (value) => windowRef.atob(value),
+    },
+    // The adapter only knows signed addresses; the request above never uses it.
+    endpoint: `/__ordax/native/app-data/${"owner-development-".padEnd(32, "0")}`,
+    identity: { publisherId: "ordax-official", appId, ownerScope: "device" },
+  });
+}
+
+/** On this screen references open over the note. They start closed, one click away. */
+function giveNoteRoom(windowRef, holder) {
+  const observer = new windowRef.MutationObserver(() => {
+    // Only a note on screen has something there, and only then does the button work.
+    const panel = holder.querySelector("[data-notes-references]:has(.ordax-notes-refs-content > *)");
+    if (!panel) return;
+    observer.disconnect();
+    if (!panel.hidden && windowRef.innerWidth <= 1500) panel.querySelector(".ordax-notes-refs-close")?.click();
+  });
+  observer.observe(holder, { childList: true, subtree: true });
+  return () => observer.disconnect();
+}
+
 /** What the owner just downloaded shows up without pressing "Atualizar". */
 function mountDownloadRefresh(windowRef, holder) {
   const onHostEvent = ({ detail }) => {
@@ -171,10 +200,22 @@ export function createOwnerDevWindows({ windowRef, root, surface, appActivation,
     if (ports.fileSpace) ports.fileSpace = createTidyFileSpace(ports.fileSpace);
     if (id === "files") {
       cleanups.push(mountFileOpening(windowRef, holder, opener.open), mountDownloadRefresh(windowRef, holder));
-    } else if (ports.fileSpace) {
+    } else if (ports.fileSpace && id !== "notes") { // a note holds many small pictures, not one big file
       const previews = createStreamedPreviews(windowRef, holder, ports.fileSpace, { mayPlay: opener.wasUsed });
       cleanups.push(previews.destroy);
       ports.fileSpace = previews.fileSpace;
+    }
+    if (id === "notes") {
+      // Notes looks for its own window by name, inside the element it is given.
+      const frame = holder.ownerDocument.createElement("section");
+      frame.dataset.windowId = id;
+      const slot = holder.ownerDocument.createElement("div");
+      slot.className = "ordax-app-extension";
+      slot.dataset.appExtension = id;
+      frame.append(slot);
+      holder.append(frame);
+      ports.appData = createOwnerDevAppData(windowRef, id);
+      cleanups.push(giveNoteRoom(windowRef, holder));
     }
     const runtime = await module.componentRuntime.mount({
       root: holder, ...ports, surfaceLifecycle: Object.freeze({ ...surface, localization }),

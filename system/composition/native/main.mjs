@@ -1938,6 +1938,7 @@ async function start() {
               reportDiagnostic: reportClientDiagnostic,
             });
           }
+          if (appId === "calculator") return {};
           if (filesOwnerSpace === null) return null;
           return appId === "files"
             ? { fileSpace: filesOwnerSpace, recentFiles, projects: createProjectsPort(projects, projectMutations) }

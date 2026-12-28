@@ -141,6 +141,7 @@ from secure_boot_status import secure_boot_status
 from owner_devices import (installer_plan, owner_devices, print_file, print_text, printer_add,
                            printer_cancel, printer_discover, printer_jobs,
                            scan_document, scanner_status, set_brightness)
+from native_app_data_endpoint import AppDataEndpointRequestError, MAX_APP_DATA_REQUEST_BODY_BYTES
 from http_byte_range import (
     RangeNotSatisfiableError,
     if_range_matches,
@@ -254,7 +255,7 @@ FILE_IMPORT_PATH = "/__ordax/native/file-import"
 USER_FILE_PATHS = frozenset({
     FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH,
     IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH,
-    FILE_IMPORT_PATH, owner_dev_apps.FILE_PATH,
+    FILE_IMPORT_PATH, owner_dev_apps.FILE_PATH, *(owner_dev_apps.DATA_PATH + app for app in owner_dev_apps.DATA_APPS),
 })
 METRICS_PATH = "/__ordax/native/metrics"
 RECOVERY_STATUS_PATH = "/__ordax/native/recovery-status"
@@ -7297,6 +7298,30 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         self._do_POST()
 
+    def _serve_owner_dev_data(self, app: str) -> None:
+        if self.server.owner_dev_apps is None:
+            self._empty(404)
+            return
+        length = self._strict_content_length(MAX_APP_DATA_REQUEST_BODY_BYTES)
+        if length is None or self.headers.get_content_type() != "application/json":
+            self._empty(400)
+            return
+        body = self._read_exact_deadline(length)
+        if body is None:
+            self.close_connection = True
+            self._empty(400)
+            return
+        try:
+            self._write_json(200, self.server.owner_dev_apps.data(app, body))
+        except PermissionError:
+            self._empty(404)
+        except AppDataEndpointRequestError as exc:
+            conflict = {} if exc.actual_revision is None else {"actualRevision": exc.actual_revision}
+            self._write_json(exc.status_code, {"error": str(exc), **conflict})
+        except OSError as exc:
+            print(f"ordax-native-host: could not keep app data: {exc}", file=sys.stderr, flush=True)
+            self._empty(503)
+
     def _do_POST(self) -> None:
         if self.client_address[0] != "127.0.0.1":
             self._empty(403)
@@ -7365,6 +7390,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path in (owner_brain.PATH, owner_brain.SETUP_PATH):
             self._serve_owner_brain(parsed_path)
+            return
+        if parsed_path.startswith(owner_dev_apps.DATA_PATH):
+            self._serve_owner_dev_data(parsed_path.removeprefix(owner_dev_apps.DATA_PATH))
             return
         if parsed_path == STORE_LOCAL_INSTALL_PATH:
             if urlsplit(self.path).query:

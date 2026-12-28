@@ -358,6 +358,7 @@
 .ordax-owner-app { height:100%; min-height:0; overflow:auto; }
 /* The list scrolls by itself, so places, buttons and the chosen file stay in sight. */
 .ordax-owner-app :is(.ordax-files-component-frame, .ordax-files-component-frame > div, .ordax-files-view) { height:100%; min-height:0; }
+.ordax-owner-app :is([data-window-id="notes"], [data-window-id="notes"] > .ordax-app-extension, .ordax-notes-view) { height:100%; min-height:0; }
 .ordax-owner-app .ordax-files-view { grid-template-rows:minmax(0, 1fr); }
 .ordax-owner-app :is(.ordax-files-locations, .ordax-files-content) { overflow:auto; }
 .ordax-owner-app .ordax-files-content > * { flex:none; }
@@ -369,6 +370,20 @@
 .ordax-owner-app :is([data-file-import-toggle], [data-file-export]) { display:none !important; }
 .ordax-owner-app .ordax-files-details { flex-direction:column; align-items:stretch; gap:.625rem; }
 .ordax-owner-app :is(.ordax-image-viewer, .ordax-media-player) main { grid-template:minmax(0, 1fr) / minmax(0, 1fr); }
+/* Notes measures the screen, not its window: the sidebar's width is missing from its sums. */
+.meridian-native-workspace .ordax-window[data-app-id="notes"][data-maximized="true"] { width:100%; height:100%; }
+@media (max-width: 1500px) {
+  .ordax-owner-app .ordax-notes-view { grid-template-columns:190px 250px minmax(0, 1fr); }
+  .ordax-owner-app .ordax-notes-references { position:absolute; z-index:6; inset:0 0 0 auto; width:290px; }
+  .ordax-owner-app .ordax-notes-refs-toggle { display:inline-block; }
+}
+.ordax-owner-app .ordax-notes-new { color:var(--md-accent-text); }
+.ordax-owner-app .ordax-notes-new:is(:hover, :focus-visible) { background:var(--ordax-button-bg); }
+.ordax-owner-app [data-notes-action="intelligence-summary"] { display:none !important; }
+/* The stick's font has no wide plus sign and would draw an empty box. */
+.ordax-owner-app .ordax-notes-new::first-letter { font-size:0; }
+.ordax-owner-app [data-notes-action="new-project"] { font-size:0; }
+.ordax-owner-app [data-notes-action="new-project"]::after { content:"+"; font-size:1.125rem; }
 
 /* The bar answers: a field in front, the launcher reduced to its shortcut. */
 .meridian-native-workspace .ordax-ask { order:2; width:min(100%, 40rem); margin-top:clamp(1rem, 2.4cqi, 2.25rem); }
