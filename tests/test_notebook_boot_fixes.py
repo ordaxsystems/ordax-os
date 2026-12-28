@@ -140,5 +140,18 @@ class FreeSpaceTests(unittest.TestCase):
                     channel._require_free_space(Path("/"), manifest, ["kernel", "rootfs"])
 
 
+class SurfaceCacheStaysOffTheStick(unittest.TestCase):
+    def test_no_stick_cache_and_a_bounded_one_in_ram(self):
+        launcher = (ROOT / "system/surface/bin/ordax-surface").read_text()
+        host = (ROOT / "system/surface/runtime/ordax_browser_host.py").read_text()
+        self.assertNotIn("--surface-cache-root", launcher + host)
+        self.assertIn('rm -rf "$PERSISTENT_USER_HOME/.cache/surface"', launcher)
+        self.assertIn('surface_profile_cache = os.path.join(self.cache_root, "surface")', host)
+        self.assertIn('"--cache-root", default="/run/', host)
+        created = host.index("self.surface_context = WebKit2.WebContext")
+        model = host.index("set_cache_model(WebKit2.CacheModel.DOCUMENT_BROWSER)")
+        self.assertTrue(created < model < host.index("WebView.new_with_context(self.surface_context)"))
+
+
 if __name__ == "__main__":
     unittest.main()
