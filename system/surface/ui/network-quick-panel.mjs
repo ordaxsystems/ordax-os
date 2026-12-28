@@ -283,7 +283,8 @@ export function mountNetworkQuickPanel(
     }
     content.append(actions);
 
-    if (messageId) {
+    if (messageId && !(managementSnapshot === null
+        && messageId === "network.quick.managementTemporaryUnavailable")) {
       const status = node(documentObject, "p", "ordax-quick-message", t(messageId));
       status.setAttribute("role", "status");
       status.setAttribute("aria-live", "polite");
