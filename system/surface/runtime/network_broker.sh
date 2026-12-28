@@ -763,6 +763,35 @@ nudge_wpa() {
     return 0
 }
 
+settle_joined_network() {
+    # $1 iface, joined with an address. Boot joins the saved network before
+    # any request arrives: publish its name, or the panel says "connected"
+    # to nothing until someone presses a button.
+    if [ ! -s "$LINK_RAW" ]; then
+        capture_link "$1"
+        capture_saved_ssid
+    fi
+    # 28/12: joined at 7 s, yet not one packet came back for ~90 s. Until the
+    # router answers once, ask it every cycle; still silent on the second,
+    # join again, a single time (a router may simply not answer pings).
+    [ "${ROUTER_ANSWERED:-0}" -eq 0 ] && [ "${ROUTER_SILENT_CYCLES:-0}" -lt 20 ] || return 0
+    # Not every Base ships it; without it there is nothing to conclude.
+    _settle_ping=$(command -v ping || true)
+    [ -n "$_settle_ping" ] || return 0
+    _settle_router=$(bounded 3 "$IP_BIN" -4 route show default dev "$1" 2>/dev/null |
+        bounded 3 /bin/busybox awk '$2 == "via" { print $3; exit }' || true)
+    case "$_settle_router" in ''|*[!0-9.]*) return 0 ;; esac
+    if bounded 4 "$_settle_ping" -c 1 -W 2 "$_settle_router" >/dev/null 2>&1; then
+        ROUTER_ANSWERED=1
+        log_broker "router-answered iface=$1 uptime=$(bounded 2 /bin/busybox cut -d. -f1 /proc/uptime 2>/dev/null || true)"
+        return 0
+    fi
+    ROUTER_SILENT_CYCLES=$((${ROUTER_SILENT_CYCLES:-0} + 1))
+    log_broker "router-silent iface=$1 uptime=$(bounded 2 /bin/busybox cut -d. -f1 /proc/uptime 2>/dev/null || true)"
+    [ "$ROUTER_SILENT_CYCLES" -ne 2 ] || nudge_wpa "$1" DISCONNECTED
+    return 0
+}
+
 wait_for_wifi_link() {
     # $1 iface, $2 expected SSID hex, $3 attempt budget (1s polls).
     wifi=$1
@@ -1221,6 +1250,7 @@ restore_saved_network_if_needed() {
                 clear_auto_reason
                 write_link_state connected 0 COMPLETED
                 sync_runtime_resolver
+                settle_joined_network "$wifi"
                 return 0
             fi
             # No address, or an orphan lease with no renewing daemon:

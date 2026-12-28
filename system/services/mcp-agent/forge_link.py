@@ -504,6 +504,7 @@ def serve(device: dict, machine: Machine, context: ssl.SSLContext | None = None)
 
 def main() -> int:
     backoff = 2
+    born = time.monotonic()
     while True:
         device = load_device()
         if device is None:
@@ -527,7 +528,10 @@ def main() -> int:
         machine.halt()
         write_status("disconnected", detail)
         print(f"ordax-forge-link: {detail}", flush=True)
-        backoff = 2 if time.monotonic() - started > 60 else min(backoff * 2, 60)
+        # Nobody waits a minute to be reachable because the network was late:
+        # the long steps are for a Forge that is down, not for a fresh boot.
+        ceiling = 8 if time.monotonic() - born < 600 else 60
+        backoff = 2 if time.monotonic() - started > 60 else min(backoff * 2, ceiling)
         deadline = time.monotonic() + (wait or backoff)
         # A new pairing must not sit out the long wait of the old key.
         while time.monotonic() < deadline and load_device() == device:
