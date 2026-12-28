@@ -54,6 +54,7 @@ from browser_password_vault import (
 )
 from native_internet_downloads import InternetDownloadHost
 from owner_activity import OwnerActivity
+from owner_ai_courier import AiCourier, CourierPage
 from owner_browser import OWNER_BROWSER_TAB_ID, OwnerBrowserWindow
 from owner_files import OwnerFilesWindow
 from overlay_placement import ExactPlacement  # type: ignore  # noqa: E402
@@ -546,6 +547,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.start_profile_consent_listener()
             self.owner_activity = OwnerActivity(self.owner_is_playing)
             self.owner_activity.start()
+            self.ai_courier = AiCourier("/ordax/state", CourierPage(lambda: self.external_context))
+            self.ai_courier.start()
 
     def owner_is_playing(self) -> bool:
         """Sound on any page or a download under way."""
