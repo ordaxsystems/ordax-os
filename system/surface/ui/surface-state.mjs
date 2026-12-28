@@ -295,7 +295,10 @@ export function reduceSurfaceState(state, action, appCatalog = defaultAppRuntime
         launcherOpen: false,
         activeAreaId: workspace.activeAreaId,
         nextAreaOrdinal: workspace.nextAreaOrdinal,
-        areas: workspace.areas.map((area) => recoverArea(area, state.capabilityIds, appCatalog)),
+        areas: workspace.areas.map((area) => recoverArea(
+          // A record another live instance just saved is adopted as it is.
+          action.opening ? withoutParkedPanels(area) : area, state.capabilityIds, appCatalog,
+        )),
       });
     }
     case "preferences.restore": {

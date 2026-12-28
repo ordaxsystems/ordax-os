@@ -119,7 +119,7 @@ test("composition adopts on owner change and adoption never persists first", () 
     "utf8",
   );
   assert.match(surface, /reloadWorkspace\(\) \{/);
-  assert.match(surface, /dispatch\(\{ type: "workspace\.restore", record: workspacePort\.load\(\) \}\)/);
+  assert.match(surface, /dispatch\(\{ type: "workspace\.restore", record: workspacePort\.load\(\), opening: true \}\)/);
   const persistActions = surface.match(/WORKSPACE_PERSIST_ACTIONS = new Set\(\[([\s\S]*?)\]\)/)[1];
   assert.doesNotMatch(persistActions, /workspace\.restore/);
 });
