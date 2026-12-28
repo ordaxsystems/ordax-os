@@ -39,6 +39,7 @@ import {
   isRepositoryOnlyUpdate,
   shortSha,
   updateIsAlerting,
+  baseUpdateNeedsAttention,
 } from "../../services/update/presentation.mjs";
 import { mountSystemDiagnosticsReview } from "./system-diagnostics-review.mjs";
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
@@ -286,7 +287,7 @@ function overviewUpdateModeMessageId(mode) {
 }
 
 function overviewUpdateSummaryMessageId(snapshot) {
-  if (!snapshot?.bootRefreshRequired) {
+  if (!baseUpdateNeedsAttention(snapshot)) {
     return overviewUpdateStatusMessageId(snapshot?.status);
   }
   return OVERVIEW_BASE_SUMMARY_MESSAGE_IDS[snapshot?.baseUpdatePhase]
@@ -294,7 +295,7 @@ function overviewUpdateSummaryMessageId(snapshot) {
 }
 
 function overviewUpdateDetailMessageId(snapshot) {
-  if (!snapshot?.bootRefreshRequired) return null;
+  if (!baseUpdateNeedsAttention(snapshot)) return null;
   return OVERVIEW_BASE_DETAIL_MESSAGE_IDS[snapshot?.baseUpdatePhase]
     ?? "system.overview.update.detail.pending";
 }
@@ -671,7 +672,7 @@ export function mountSystemOverviewControls(
       alerting || hostSnapshot.connectivity === "offline"
         ? "attention"
         : "observed";
-    health.textContent = updateSnapshot?.bootRefreshRequired
+    health.textContent = baseUpdateNeedsAttention(updateSnapshot)
       ? t(overviewUpdateSummaryMessageId(updateSnapshot))
       : alerting
         ? t("system.overview.health.updateAttention")
@@ -1188,7 +1189,7 @@ export function mountSystemOverviewControls(
     }
 
     if (updateIsAlerting(updateSnapshot)) {
-      const warningText = updateSnapshot.bootRefreshRequired
+      const warningText = baseUpdateNeedsAttention(updateSnapshot)
         ? t(overviewUpdateDetailMessageId(updateSnapshot) ?? "system.overview.update.detail.pending")
         : t("system.updates.attention.generic");
       if (!updateReasonMessageId) {

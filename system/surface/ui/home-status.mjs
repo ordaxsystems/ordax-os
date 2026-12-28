@@ -21,6 +21,7 @@ import {
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { readHomeStatusWithDeadline } from "./home-status-read.mjs";
 import { readHomeSnapshot } from "./home-snapshot-read.mjs";
+import { baseUpdateNeedsAttention } from "../../services/update/presentation.mjs";
 import { projectHomeSyncStatus } from "./home-sync-presentation.mjs";
 
 const GIBIBYTE = 1024 ** 3;
@@ -117,7 +118,7 @@ function updateValue(snapshot, sourceState, translate) {
   if (sourceState !== "ready" || !snapshot) {
     return message(translate, sourceState === "loading" ? "home.status.loading" : "home.status.unavailable", sourceState);
   }
-  if (snapshot.bootRefreshRequired) {
+  if (baseUpdateNeedsAttention(snapshot)) {
     return message(translate, "home.status.updates.basePending", "warning");
   }
   if (snapshot.manualCheckPending) {

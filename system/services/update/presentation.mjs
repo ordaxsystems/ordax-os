@@ -31,8 +31,16 @@ export function isRepositoryOnlyUpdate(snapshot) {
     && source !== surface;
 }
 
+// A Base being fetched or already stored asks nothing of the owner and
+// changes nothing in the running system: a fact for the details, not an alert.
+const QUIET_BASE_PHASES = new Set(["candidate-requested", "candidate-fetching", "candidate-ready"]);
+
+export function baseUpdateNeedsAttention(snapshot) {
+  return Boolean(snapshot?.bootRefreshRequired) && !QUIET_BASE_PHASES.has(snapshot?.baseUpdatePhase);
+}
+
 export function updateIsAlerting(snapshot) {
-  return Boolean(snapshot?.bootRefreshRequired) || [
+  return baseUpdateNeedsAttention(snapshot) || [
     "network-error",
     "remote-error",
     "pull-error",
