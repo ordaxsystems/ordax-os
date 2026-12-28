@@ -162,7 +162,7 @@ def main() -> None:
         os.utime(path, (0, 0))
     shutil.rmtree(root / "var/cache/fontconfig")
     (root / "var/cache/fontconfig").mkdir()
-    subprocess.run(["env", "-i", "PATH=/usr/bin:/bin", "SOURCE_DATE_EPOCH=0", "chroot", root, "/usr/bin/fc-cache", "-s"], check=True)
+    subprocess.run(["env", "-i", "PATH=/usr/sbin:/usr/bin:/bin", "SOURCE_DATE_EPOCH=0", "chroot", root, "/usr/bin/fc-cache", "-s"], check=True)
     shutil.rmtree(root / "root/.cache", ignore_errors=True)
     out.parent.mkdir(parents=True, exist_ok=True)
     erofs(root, out)

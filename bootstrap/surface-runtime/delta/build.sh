@@ -21,8 +21,10 @@ mkdir -p "$W" "$W/logs" "$S" "$B" "$I"
 
 step() { # step NAME cmd...: once per work directory, log kept
     [ -e "$W/logs/$1.ok" ] && return 0
-    local n=$1; shift; echo "$(date +%T) $n"
-    ( set -e; "$@" ) >"$W/logs/$n.log" 2>&1 || { tail -30 "$W/logs/$n.log" >&2; echo "FAILED: $n" >&2; return 1; }
+    local n=$1 rc; shift; echo "$(date +%T) $n"
+    # Not "( ... ) || ...": that form turns errexit off inside the step.
+    set +e; ( set -e; "$@" ) >"$W/logs/$n.log" 2>&1; rc=$?; set -e
+    [ "$rc" -eq 0 ] || { tail -30 "$W/logs/$n.log" >&2; echo "FAILED: $n" >&2; exit 1; }
     touch "$W/logs/$n.ok"
 }
 src() { # src NAME: a fresh source tree
@@ -50,7 +52,9 @@ base() {
     cp -a "$W"/debs/usr/lib/x86_64-linux-gnu/pkgconfig/. "$SR/usr/lib/pkgconfig/"; cp -a "$W/debs/usr/share/pkgconfig/." "$SR/usr/lib/pkgconfig/" 2>/dev/null || true
     cp -a "$W/debs/usr/bin/." "$SR/usr/bin/"
     local inc; for inc in "$W"/debs/usr/lib/x86_64-linux-gnu/*/include; do d=$(basename "$(dirname "$inc")"); mkdir -p "$SR/usr/lib/$d"; cp -a "$inc" "$SR/usr/lib/$d/"; done
-    sed -i 's#/lib/x86_64-linux-gnu#/lib#g; s#/include/x86_64-linux-gnu#/include#g' "$SR"/usr/lib/pkgconfig/*.pc
+    sed -i 's#/lib/x86_64-linux-gnu#/lib#g; s#/include/x86_64-linux-gnu#/include#g; /^\(Requires\|Libs\).private/d' "$SR"/usr/lib/pkgconfig/*.pc
+    rm -f "$SR"/usr/lib/pkgconfig/gstreamer-gl*.pc # Ubuntu's asks for X11; nothing here uses it
+    # (Private requirements only matter to static linking.)
     # BASE carries only versioned names for libraries nothing linked by name.
     local l n; for l in "$SR"/usr/lib/*.so.* "$SR"/lib/*.so.*; do n=${l##*/}; n=${n%%.so.*}.so
         [ -e "$SR/usr/lib/$n" ] || ln -s "$(realpath --relative-to="$SR/usr/lib" "$l")" "$SR/usr/lib/$n"; done
@@ -104,7 +108,7 @@ sysroot() { cp -a "$I/$1/." "$SR/"; find "$SR" -name '*.la' -delete; } # what la
 auto() { # auto NAME args...: configure && make && install, staged into I and the sysroot
     local n=$1; shift; cross; rm -rf "${I:?}/$n" "${B:?}/$n"; mkdir -p "$B/$n"; cd "$B/$n"
     "$S/$n/configure" --host=$T --prefix=/usr --sysconfdir=/etc --localstatedir=/var --libdir=/usr/lib --disable-static --enable-shared "$@"
-    make -j"$J"; make install DESTDIR="$I/$n"; sysroot "$n"
+    make -j"$J" ${MAKE_VAR:+"$MAKE_VAR"}; make install ${MAKE_VAR:+"$MAKE_VAR"} DESTDIR="$I/$n"; sysroot "$n"
 }
 mes() { # mes NAME SRCDIR "TARGETS" args...
     local n=$1 d=$2 targets=$3; shift 3; rm -rf "${B:?}/$n" "${I:?}/$n"
@@ -126,20 +130,20 @@ gudev() { src gudev; mes gudev "$S/gudev" "" -Dintrospection=disabled -Dvapi=dis
 ogg() { src ogg; (cd "$S/ogg" && ./autogen.sh); auto ogg; }
 vorbis() { src vorbis; (cd "$S/vorbis" && ./autogen.sh); auto vorbis --disable-oggtest; }
 P=usr/lib/gstreamer-1.0
-gstbase() { src gst; mes gstbase "$S/gst/subprojects/gst-plugins-base" \
-        "ext/ogg/libgstogg.so ext/vorbis/libgstvorbis.so gst/videorate/libgstvideorate.so" \
-        -Dogg=enabled -Dvorbis=enabled -Dvideorate=enabled
-    install -Dt "$I/gstbase/$P" "$B"/gstbase/ext/{ogg/libgstogg,vorbis/libgstvorbis}.so "$B/gstbase/gst/videorate/libgstvideorate.so"; }
+gstbase() { src gst; mes gstbase "$S/gst/subprojects/gst-plugins-base" "" -Dogg=enabled -Dvorbis=enabled -Dvideorate=enabled
+    rm -rf "$W/gstdev"; DESTDIR=$W/gstdev meson install -C "$B/gstbase" --no-rebuild
+    cp -a "$W/gstdev/usr/include/." "$SR/usr/include/"; cp -a "$W/gstdev/usr/lib/pkgconfig/." "$SR/usr/lib/pkgconfig/" # good needs these
+    install -Dt "$I/gstbase/$P" "$W/gstdev/$P"/libgst{ogg,vorbis,videorate}.so; }
 gstgood() { mes gstgood "$S/gst/subprojects/gst-plugins-good" "" \
         -Did3demux=enabled -Djpeg=enabled -Dv4l2=enabled -Dv4l2-gudev=enabled -Dv4l2-libv4l2=disabled -Dv4l2-probe=false
     install -Dt "$I/gstgood/$P" "$B"/gstgood/{gst/id3demux/libgstid3demux,ext/jpeg/libgstjpeg,sys/v4l2/libgstvideo4linux2}.so; }
-readline() { src readline; auto readline --with-curses bash_cv_termcap_lib=libncurses; }
+readline() { src readline; MAKE_VAR=SHLIB_LIBS=-lncurses auto readline --with-curses bash_cv_termcap_lib=libncurses; }
 sbc() { src sbc; auto sbc --disable-tester --disable-tools; }
 bluez() { src bluez; (cd "$S/bluez" && ./bootstrap)
     auto bluez --with-udevdir=/lib/udev --with-dbussystembusdir=/usr/share/dbus-1/system-services \
         --with-dbussessionbusdir=/usr/share/dbus-1/services --with-dbusconfdir=/usr/share --enable-library --enable-client --enable-udev \
         --disable-{cups,manpages,obex,monitor,tools,experimental,mesh,midi,network,nfc,sixaxis,hid2hci,test,systemd}; }
-pipewire() { src pipewire; mes pipewire "$S/pipewire" "all" -Dspa-plugins=enabled -Dbluez5=enabled -Dbluez5-codec-opus=enabled \
+pipewire() { src pipewire; mes pipewire "$S/pipewire" "$(printf 'spa/plugins/bluez5/libspa-%s.so ' bluez5 codec-bluez5-{faststream,hfp-cvsd,hfp-msbc,opus,opus-g,sbc})" -Dspa-plugins=enabled -Dbluez5=enabled -Dbluez5-codec-opus=enabled \
         -Dopus=enabled -Daudioconvert=enabled -Dsupport=enabled -Ddbus=enabled -Dudev=enabled -Dsession-managers=[]
     install -Dt "$I/pipewire/usr/lib/spa-0.2/bluez5" "$B"/pipewire/spa/plugins/bluez5/libspa-*.so
     install -Dm644 -t "$I/pipewire/usr/share/spa-0.2/bluez5" "$S/pipewire/spa/plugins/bluez5/bluez-hardware.conf"; }
