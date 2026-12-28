@@ -64,15 +64,20 @@ def _parse_devices(text: str) -> list[dict[str, Any]]:
 class BluetoothProvider:
     def __init__(self, *, binary: str | None = None,
                  runner: Callable[..., Any] = subprocess.run,
-                 environ: dict[str, str] | None = None):
+                 environ: dict[str, str] | None = None,
+                 ensure_daemon: Callable[[], bool] | None = None):
         self.environ = dict(os.environ if environ is None else environ)
         self.binary = binary or shutil.which("bluetoothctl", path=self.environ.get("PATH"))
         self.runner = runner
+        self.ensure_daemon = ensure_daemon or (
+            ensure_bluetooth if runner is subprocess.run else lambda: True)
 
     def _run(self, args: list[str], timeout: float = 10.0) -> Any:
         if not self.binary:
             raise FileNotFoundError("bluetoothctl is not installed")
-        ensure_bluetooth()
+        if not self.ensure_daemon():
+            # bluetoothctl would wait ten seconds for a daemon that cannot run.
+            raise OSError("bluetoothd is not running")
         env = {k: v for k, v in self.environ.items()
                if k in {"PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
                          "DBUS_SYSTEM_BUS_ADDRESS"}}

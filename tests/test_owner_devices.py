@@ -133,10 +133,17 @@ class Printer(unittest.TestCase):
                              "print-file-outside-owner-roots")
 
 class PrinterDaemonAndQueue(unittest.TestCase):
+    def test_a_running_cupsd_without_queues_is_available(self):
+        # lpstat exits 1 for an empty cupsd (measured with CUPS 2.4.19).
+        def runner(argv, **kw):
+            return subprocess.CompletedProcess(argv, 1, "", "lpstat: No destinations added.\n")
+        d = printer_status(runner=runner, which=lambda _: "/usr/bin/lpstat")
+        self.assertTrue(d["available"]); self.assertEqual(d["reason"], "no-printers")
+
     def test_cupsd_down_is_not_available(self):
         # Regression: lpstat nonzero + stderr was reported available/no-printers.
         def runner(argv, **kw):
-            return subprocess.CompletedProcess(argv, 1, "", "lpstat: No destinations added.")
+            return subprocess.CompletedProcess(argv, 1, "", "lpstat: Scheduler is not running.")
         d = printer_status(runner=runner, which=lambda _: "/usr/bin/lpstat")
         self.assertFalse(d["available"]); self.assertEqual(d["reason"], "cups-unreachable")
     def test_discover_add_jobs_cancel(self):
@@ -344,7 +351,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("usr/sbin/cupsd", source["forbidden_runtime_paths"])
         surface = (ROOT / "system/surface/bin/ordax-surface").read_text()
         self.assertIn("prepare_printing_state", surface)
-        self.assertIn("ServerRoot /var/lib/ordax/cups/etc", surface)
+        self.assertIn("ServerRoot /var/lib/cups/etc", surface)
         host = (ROOT / "system/surface/runtime/native_host_server.py").read_text()
         for path in ("owner-devices", "owner-printer", "owner-scanner",
                      "owner-installer-plan", "owner-brightness"):

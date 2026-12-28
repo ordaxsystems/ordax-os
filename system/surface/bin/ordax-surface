@@ -110,6 +110,7 @@ USER_HOME_BOUND=0
 POWER_RECEIPTS_BOUND=0
 UDEV_ACTIVE=0
 BLUETOOTH_BOUND=0
+CUPS_BOUND=0
 
 mkdir -p "$SESSION_DIR" "$PERSISTENT_NATIVE_STATE" "$PERSISTENT_USER_HOME" "$RESCUE_DIR" "$BASE_TELEMETRY_DIR" "$BASE_UPDATE_DIR" "$POWER_STATE_DIR"
 chmod 700 "$SESSION_DIR" "$PERSISTENT_NATIVE_STATE" "$PERSISTENT_USER_HOME" "$RESCUE_DIR" "$BASE_TELEMETRY_DIR" "$BASE_UPDATE_DIR" "$POWER_STATE_DIR"
@@ -741,6 +742,7 @@ clear_runtime_mounts_at() {
     for target in \
         "$runtime_root/srv/ordax-power-receipts" \
         "$runtime_root/var/lib/bluetooth" \
+        "$runtime_root/var/lib/cups" \
         "$runtime_root/var/lib/ordax-user" \
         "$runtime_root/var/lib/ordax" \
         "$runtime_root/ordax" \
@@ -812,6 +814,10 @@ cleanup() {
     if [ "$BLUETOOTH_BOUND" -eq 1 ]; then
         /bin/busybox umount "$RUNTIME_ROOT/var/lib/bluetooth" >/dev/null 2>&1 || true
         BLUETOOTH_BOUND=0
+    fi
+    if [ "$CUPS_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/var/lib/cups" >/dev/null 2>&1 || true
+        CUPS_BOUND=0
     fi
     if [ "$POWER_RECEIPTS_BOUND" -eq 1 ]; then
         /bin/busybox umount "$RUNTIME_ROOT$POWER_RECEIPTS_MOUNT_RELATIVE" >/dev/null 2>&1 || true
@@ -1719,21 +1725,26 @@ wait_for_native_server() {
 
 prepare_printing_state() {
     # The compiled-in config/spool dirs live on the read-only EROFS: seed
-    # them once on the persistent state bind (/var/lib/ordax inside the
-    # chroot). cupsd itself starts when a printing screen asks for it
+    # them once in persistent state, bound at /var/lib/cups. It cannot sit
+    # under native-state (mode 700): the print filters run as user lp.
+    # cupsd itself starts when a printing screen asks for it
     # (on_demand_services.py) and only ever listens on this local socket.
     [ -x "$RUNTIME_ROOT/usr/sbin/cupsd" ] || return 0
-    cups_state=$PERSISTENT_NATIVE_STATE/cups
-    mkdir -p "$cups_state/etc" "$cups_state/spool" "$cups_state/cache" \
-        "$cups_state/log" "$cups_state/tmp" /run/cups || return 1
+    cups_state=$STATE_ROOT/cups
+    mkdir -p "$cups_state/etc" "$cups_state/spool/tmp" "$cups_state/cache" \
+        "$RUNTIME_ROOT/var/lib/cups" /run/cups || return 1
+    if [ "$CUPS_BOUND" -eq 0 ]; then
+        /bin/busybox mount -o bind "$cups_state" "$RUNTIME_ROOT/var/lib/cups" >>"$HOST_LOG" 2>&1 || return 1
+        CUPS_BOUND=1
+    fi
     [ -f "$cups_state/etc/cupsd.conf" ] && return 0
     cp -a "$RUNTIME_ROOT/etc/cups/." "$cups_state/etc/" 2>/dev/null || true
     cat >"$cups_state/etc/cups-files.conf" <<'CUPS_CONF'
-ServerRoot /var/lib/ordax/cups/etc
-RequestRoot /var/lib/ordax/cups/spool
-CacheDir /var/lib/ordax/cups/cache
+ServerRoot /var/lib/cups/etc
+RequestRoot /var/lib/cups/spool
+CacheDir /var/lib/cups/cache
 StateDir /run/cups
-TempDir /var/lib/ordax/cups/tmp
+TempDir /var/lib/cups/spool/tmp
 AccessLog stderr
 ErrorLog stderr
 PageLog stderr

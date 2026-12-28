@@ -56,7 +56,13 @@ class LauncherContractTests(unittest.TestCase):
         self.assertIn("Browsing No", fn)
         # CUPS 2.4 reads its directories from cups-files.conf only.
         files = fn.split("cups-files.conf\" <<", 1)[1].split("\nCUPS_CONF\n", 1)[0]
-        self.assertIn("RequestRoot /var/lib/ordax/cups/spool", files)
+        self.assertIn("RequestRoot /var/lib/cups/spool", files)
+        # cupsd gives lp the temporary directory only inside RequestRoot.
+        self.assertIn("TempDir /var/lib/cups/spool/tmp", files)
+        # Filters run as lp and cannot cross native-state (mode 700).
+        self.assertIn("cups_state=$STATE_ROOT/cups", fn)
+        self.assertIn('umount "$RUNTIME_ROOT/var/lib/cups"', function_source("cleanup"))
+        self.assertIn('"$runtime_root/var/lib/cups"', function_source("clear_runtime_mounts_at"))
 
     def test_machine_id_is_a_persistent_random_id(self):
         fn = function_source("ensure_machine_id")
@@ -149,6 +155,13 @@ class ProviderClassificationTests(unittest.TestCase):
             snap = self.provider(Result(text, returncode=1)).read()
             self.assertEqual(snap["reason"], "host-unavailable", text)
             self.assertFalse(snap["available"])
+
+    def test_a_daemon_that_cannot_run_answers_at_once(self):
+        def runner(argv, **kw):
+            raise AssertionError("bluetoothctl must not wait for a dead daemon")
+        snap = BluetoothProvider(binary="/usr/bin/bluetoothctl", runner=runner,
+                                 environ={}, ensure_daemon=lambda: False).read()
+        self.assertEqual(snap["reason"], "host-unavailable")
 
     def test_no_controller_stays_no_controller(self):
         snap = self.provider(

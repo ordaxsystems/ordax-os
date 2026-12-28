@@ -23,7 +23,7 @@ BLUETOOTHD = Path("/usr/libexec/bluetooth/bluetoothd")
 BONDS = Path("/var/lib/bluetooth")
 CUPSD = Path("/usr/sbin/cupsd")
 CUPS_SOCKET = Path("/run/cups/cups.sock")
-CUPS_CONF = Path("/var/lib/ordax/cups/etc/cupsd.conf")
+CUPS_CONF = Path("/var/lib/cups/etc/cupsd.conf")
 RESUME_DELAY_SECONDS = 20.0
 
 _lock = threading.Lock()

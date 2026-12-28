@@ -277,7 +277,7 @@ def printer_status(runner: Runner | None = None, which=shutil.which) -> dict[str
     except (OSError, subprocess.TimeoutExpired):
         return {"schema": SCHEMA, "available": False, "reason": "cups-unreachable",
                 "printers": [], "defaultPrinter": None, "guidance": "cupsd não respondeu."}
-    if proc.returncode != 0:
+    if proc.returncode != 0 and "No destinations added" not in (proc.stderr or ""):
         # cupsd down used to fall through as available/no-printers, sending
         # the owner hunting for a printer that was already configured.
         return {"schema": SCHEMA, "available": False, "reason": "cups-unreachable",
