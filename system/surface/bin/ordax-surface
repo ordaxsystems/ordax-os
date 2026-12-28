@@ -2095,6 +2095,8 @@ select_owner_virtio_webkit_transport
 if [ -r "$STATE_ROOT/proxy.env" ]; then
     . "$STATE_ROOT/proxy.env"
 fi
+# The Surface no longer caches its own local files on the stick.
+[ ! -d "$PERSISTENT_USER_HOME/.cache/surface" ] || rm -rf "$PERSISTENT_USER_HOME/.cache/surface" || true
 START_URI="http://127.0.0.1:8765/composition/native/index.html?source=$SOURCE_SHA"
 /bin/busybox chroot "$RUNTIME_ROOT" \
     /bin/busybox sh /srv/ordax-system/surface/runtime/audio-session.sh \
@@ -2102,7 +2104,6 @@ START_URI="http://127.0.0.1:8765/composition/native/index.html?source=$SOURCE_SH
     /usr/bin/seatd-launch -- /usr/bin/cage -s -- \
     /usr/bin/python3 /srv/ordax-system/surface/runtime/ordax_browser_host.py \
     --start-uri "$START_URI" --profile-root /var/lib/ordax-user/browser \
-    --surface-cache-root /var/lib/ordax-user/.cache/surface \
     --component-channel-bin /srv/ordax-system/bin/ordax-runtime-component-channel \
     --component-slot-root /var/lib/ordax/components \
     --distribution-profile "$DISTRIBUTION_PROFILE" \
