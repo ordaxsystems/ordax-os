@@ -2215,7 +2215,7 @@ export function mountSurface(
         dragSession.titlebar.releasePointerCapture?.(dragSession.pointerId);
         dragSession = null;
       }
-      dispatch({ type: "workspace.restore", record: workspacePort.load() });
+      dispatch({ type: "workspace.restore", record: workspacePort.load(), opening: true });
       return true;
     },
     /** Read-only OS presentation projection shared by Native Intelligence and MCP.
