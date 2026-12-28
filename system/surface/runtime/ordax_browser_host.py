@@ -45,6 +45,7 @@ from gi.repository import GLib, Gtk, WebKit2  # type: ignore  # noqa: E402
 from external_web_content import ExternalWebContent
 from browser_session_runtime import InternetBrowserSession
 from browser_tab_registry import InternetTabRegistry
+from browser_page_tools import PageTools, prepare_media_folder
 from browser_extensions import BrowserExtensionRegistry, ExtensionError
 from browser_password_vault import (
     BrowserPasswordVault,
@@ -58,7 +59,7 @@ from owner_files import OwnerFilesWindow
 from overlay_placement import ExactPlacement  # type: ignore  # noqa: E402
 from owner_panel import OwnerPanels, checked_area
 from owner_remote_access import OwnerRemoteAccessWindow
-from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri
+from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri, page_made_uri
 from native_app_data_port_bootstrap import (
     DEFAULT_APP_DATA_PORT_BOOTSTRAP_PATH,
     NativeAppDataPortBootstrapError,
@@ -440,6 +441,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         )
         # Existing WebKit callbacks consume the one registry-owned mapping.
         self.tabs: dict[str, BrowserTab] = self.tab_registry.tabs
+        self.page_tools = PageTools(self)
         self.owner_browser = OwnerBrowserWindow(self)
         self.owner_remote_access = OwnerRemoteAccessWindow(self)
         self.account_portal_window = None
@@ -449,6 +451,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.download_user_root = os.path.dirname(self.profile_root)
         self.owner_files = OwnerFilesWindow(self.download_user_root, self)
         self.allowed_untrusted_uri = allowed_external_uri
+        # A web app also hands over files it built in the page itself.
+        self.allowed_download_uri = lambda uri: allowed_external_uri(uri) or page_made_uri(uri)
         self.viewport = {"visible": False, "x": 0, "y": 0, "width": 0, "height": 0}
         self.accelerator_callbacks = []
         self.profile_consent_ipc = ProfileConsentIpcServer()
@@ -525,6 +529,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.register_shortcut(accelerator, action, focus_surface)
         if self.distribution_profile == "owner-development":
             self.register_shortcut("<Primary>space", "focus-ask", True)
+        self.window.connect("key-press-event", self.page_tools.on_key)
         # This window is the system: GTK's own bar only offered to close it.
         self.window.set_decorated(False)
         self.window.fullscreen()
@@ -1183,9 +1188,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             # belongs only to a visible Internet viewport.
             if action == "focus-page-find" and not self.viewport["visible"]:
                 return False
-            if focus_surface:
-                self.surface_view.grab_focus()
-            self.emit_host_event({"type": "shortcut", "action": action})
+            self.send_shortcut(action, focus_surface)
             return True
 
         self.accelerator_callbacks.append(callback)
@@ -1206,6 +1209,23 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             return None
         return payload if isinstance(payload, dict) else None
 
+    def send_shortcut(self, action: str, focus_surface: bool) -> None:
+        if focus_surface:
+            self.surface_view.grab_focus()
+        self.emit_host_event({"type": "shortcut", "action": action})
+
+    def visible_page_view(self) -> object | None:
+        """The page on screen now, in either browser; None on the desktop."""
+        if self.owner_panels.current is not None:
+            shown = self.owner_panels.current == "browser" and not self.owner_panels.suspended
+            return self.owner_browser.tab.view if shown and self.owner_browser.tab else None
+        tab = self.tabs.get(self.active_tab_id) if self.viewport["visible"] else None
+        return tab.view if tab is not None else None
+
+    def apply_page_fullscreen(self) -> None:
+        self.owner_browser.fill_screen(self.page_tools.fullscreen_view)
+        self.update_visibility()
+
     def open_owner_browser(self) -> None:
         if self.distribution_profile != "owner-development":
             raise PermissionError("the plain browser is an Owner Development tool")
@@ -1221,6 +1241,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         super().emit_download_state(item, status)
         if item["tab_id"] == OWNER_BROWSER_TAB_ID:
             self.owner_browser.download_state(item)
+        elif self.distribution_profile == "owner-development":
+            self.page_tools.download_state(item)
 
     def open_official_account_portal(self) -> None:
         """User-triggered official signup in a separate, unprivileged WebKit view."""
@@ -1526,8 +1548,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         except ExtensionError as exc:
             self._emit_owner_result("extensions", request_id, ok=False, error=exc.code)
 
-    def create_external_view(self, tab_id: str) -> WebKit2.WebView:
-        view = super().create_external_view(tab_id)
+    def create_external_view(self, tab_id: str, opener: object = None) -> WebKit2.WebView:
+        view = super().create_external_view(tab_id, opener)
         self.apply_extension_injections(view)
         return view
 
@@ -1668,6 +1690,10 @@ def main() -> int:
     if not args.start_uri.startswith("http://127.0.0.1:"):
         print("ordax-browser-host: Surface start URI must stay on loopback", file=sys.stderr)
         return 2
+    try:
+        prepare_media_folder(os.path.dirname(os.path.abspath(args.profile_root)))
+    except OSError as exc:
+        print(f"ordax-browser-host: no media buffer folder: {exc}", file=sys.stderr, flush=True)
     try:
         host = OrdaXBrowserHost(
             args.start_uri,

@@ -81,6 +81,13 @@ def allowed_external_uri(uri: str) -> bool:
     return public_network_uri(uri, TOP_LEVEL_NETWORK_SCHEMES)
 
 
+def page_made_uri(uri: str) -> bool:
+    """Content a public page built itself: an inline frame or its own file."""
+    if uri in {"about:blank", "about:srcdoc"}:
+        return True
+    return isinstance(uri, str) and uri.startswith("blob:") and allowed_external_uri(uri[5:])
+
+
 def allocate_popup_tab_id(existing_ids: object) -> str:
     """Give page-opened tabs their own namespace, apart from Surface tab IDs."""
     for index in range(1, MAX_TABS + 1):
@@ -88,6 +95,13 @@ def allocate_popup_tab_id(existing_ids: object) -> str:
         if candidate not in existing_ids:
             return candidate
     raise ValueError("tab limit reached")
+
+
+def is_attachment(response: object) -> bool:
+    """The site asked for a file, even one the engine could display."""
+    headers = response.get_http_headers() if response is not None else None
+    value = headers.get_one("Content-Disposition") if headers is not None else None
+    return isinstance(value, str) and value.strip().lower().startswith("attachment")
 
 
 def bounded_int(value: object, minimum: int, maximum: int) -> int | None:
@@ -124,8 +138,11 @@ class BrowserTab:
 class InternetNavigationHost:
     """Untrusted page callbacks; no Surface message handlers or capabilities."""
 
-    def create_external_view(self, tab_id: str) -> WebKit2.WebView:
-        view = WebKit2.WebView.new_with_context(self.external_context)
+    def create_external_view(self, tab_id: str, opener: object = None) -> WebKit2.WebView:
+        # A related view keeps window.opener alive and shares the opener's
+        # content manager, private-network filter included.
+        view = (WebKit2.WebView.new_with_context(self.external_context) if opener is None
+                else WebKit2.WebView.new_with_related_view(opener))
         view.set_hexpand(False)
         view.set_vexpand(False)
         view.connect("notify::uri", self.on_view_state, tab_id)
@@ -134,7 +151,8 @@ class InternetNavigationHost:
         view.connect("load-changed", self.on_load_changed, tab_id)
         view.connect("load-failed", self.on_load_failed, tab_id)
         view.connect("decide-policy", self.on_decide_policy, tab_id)
-        view.connect("permission-request", self.on_permission_request, tab_id)
+        view.connect("create", self.on_create_window, tab_id)
+        self.page_tools.attach(view)
         find_controller = view.get_find_controller()
         find_controller.connect("found-text", self.on_find_found, tab_id)
         find_controller.connect("failed-to-find-text", self.on_find_failed, tab_id)
@@ -164,6 +182,37 @@ class InternetNavigationHost:
         else:
             self.emit_snapshot()
             self.persist_session()
+
+    def on_create_window(self, view: WebKit2.WebView, action: object, tab_id: str) -> object | None:
+        """A login window or a link to a new window becomes a tab of its own."""
+        uri = action.get_request().get_uri() or ""
+        source = self.tabs.get(tab_id)
+        if (source is None or not source.guarded or len(self.tabs) >= MAX_TABS
+                or not (uri == "" or page_made_uri(uri) or allowed_external_uri(uri))):
+            return None
+        new_id = allocate_popup_tab_id(self.tabs)
+        popup = self.create_external_view(new_id, opener=view)
+        popup.connect("close", self.on_close_window, new_id, tab_id)
+        self.tab_registry.attach(new_id, BrowserTab(
+            tab_id=new_id, view=popup, url="" if uri == "about:blank" else uri, guarded=True))
+        self.update_visibility()
+        self.emit_snapshot()
+        return popup
+
+    def on_close_window(self, _view: WebKit2.WebView, tab_id: str, opener_id: str) -> None:
+        self.close_tab(tab_id)
+        if opener_id in self.tabs:
+            self.activate_tab(opener_id)
+
+    def open_link(self, uri: str) -> None:
+        """The owner's own "open in a new tab"; full tabs simply stay as is."""
+        if len(self.tabs) < MAX_TABS:
+            self.open_tab(allocate_popup_tab_id(self.tabs), uri)
+
+    def cycle_tab(self, step: int) -> None:
+        order = list(self.tabs)
+        if len(order) > 1 and self.active_tab_id in order:
+            self.activate_tab(order[(order.index(self.active_tab_id) + step) % len(order)])
 
     def finish_page_find(self) -> None:
         previous = self.find_active_tab_id
@@ -416,6 +465,11 @@ class InternetNavigationHost:
 
     def update_visibility(self) -> None:
         for tab_id, tab in self.tabs.items():
+            if tab_id == self.active_tab_id and tab.view is self.page_tools.fullscreen_view:
+                width, height = self.window.get_size()
+                self.placement.put(tab.view, {"x": 0, "y": 0, "width": width, "height": height})
+                tab.view.show()
+                continue
             visible = (
                 tab_id == self.active_tab_id
                 and bool(tab.url)
@@ -440,6 +494,8 @@ class InternetNavigationHost:
         tab.title = view.get_title() or tab.title
         self.emit_snapshot()
         if uri_changed:
+            # A window that opened empty only now has something to show.
+            self.update_visibility()
             # Redirects and SPA route changes (pushState) never reach
             # load-changed FINISHED; without this the durable session keeps
             # the pre-redirect URL and a crash restores the wrong page.
@@ -483,6 +539,13 @@ class InternetNavigationHost:
         decision_type: WebKit2.PolicyDecisionType,
         _tab_id: str,
     ) -> bool:
+        if decision_type == WebKit2.PolicyDecisionType.RESPONSE:
+            # What the engine cannot show used to be dropped without a word:
+            # it goes to the download question instead.
+            if decision.is_mime_type_supported() and not is_attachment(decision.get_response()):
+                return False
+            decision.download()
+            return True
         if decision_type not in {
             WebKit2.PolicyDecisionType.NAVIGATION_ACTION,
             WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION,
@@ -496,27 +559,14 @@ class InternetNavigationHost:
         except Exception:
             decision.ignore()
             return True
-        if not allowed_external_uri(uri):
+        if not (allowed_external_uri(uri) or page_made_uri(uri) or (new_window and uri == "")):
             decision.ignore()
             return True
         if new_window:
             # A page can request a popup, but it cannot create arbitrary browser
             # windows or gain the privileged Surface bridge. Only explicit
-            # user-initiated links enter a regular isolated browser tab.
-            decision.ignore()
+            # user-initiated windows go on to on_create_window, as a tab.
             if not user_gesture or _tab_id not in self.tabs or len(self.tabs) >= MAX_TABS:
+                decision.ignore()
                 return True
-            try:
-                self.open_tab(allocate_popup_tab_id(self.tabs), uri)
-            except (TypeError, ValueError):
-                # The native tab host remains authoritative for the limit and URI.
-                return True
-            return True
         return False
-
-    def on_permission_request(self, _view: WebKit2.WebView, request: object, _tab_id: str) -> bool:
-        try:
-            request.deny()
-        except Exception:
-            pass
-        return True

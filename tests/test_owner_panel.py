@@ -95,6 +95,19 @@ class OwnerPanelTests(unittest.TestCase):
         self.assertFalse(files.visible)
         self.assertEqual(seen, ["browser", "files", None])
 
+    def test_full_screen_page_covers_the_taskbar_until_it_leaves(self):
+        placement, browser = Placement(), Widget()
+        window = types.SimpleNamespace(get_size=lambda: (1366, 768))
+        panels = owner_panel.OwnerPanels(placement, window, lambda _name: None)
+        panels.panels = {"browser": browser}
+        panels.place(owner_panel.checked_area(AREA))
+        panels.fill_screen(True)
+        self.assertEqual(placement.areas[browser], {"x": 0, "y": 0, "width": 1366, "height": 768})
+        panels.place({**owner_panel.checked_area(AREA), "height": 700})
+        self.assertEqual(placement.areas[browser]["width"], 1366)
+        panels.fill_screen(False)
+        self.assertEqual(placement.areas[browser], {"x": 208, "y": 0, "width": 1158, "height": 700})
+
     def test_no_owner_tool_opens_a_top_level_window(self):
         for name in ("owner_browser", "owner_files", "owner_remote_access"):
             self.assertNotIn("Gtk.Window(", (RUNTIME / f"{name}.py").read_text())

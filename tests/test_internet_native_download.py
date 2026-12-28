@@ -82,6 +82,7 @@ def fake_host(downloads_root, *, space_check=None):
     exec(compile(module,str(DOWNLOADS),"exec"),namespace)
     obj=namespace["TestHost"]()
     obj.allowed_untrusted_uri=lambda url:url.startswith("https://example.org/")
+    obj.allowed_download_uri=obj.allowed_untrusted_uri
     obj.downloads={}
     obj.download_user_root=downloads_root
     obj.active_tab_id="tab-1"

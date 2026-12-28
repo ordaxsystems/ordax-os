@@ -17,7 +17,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import Gtk, WebKit2  # type: ignore  # noqa: E402
 
-from native_internet_navigation import BrowserTab, allowed_external_uri
+from native_internet_navigation import BrowserTab, allowed_external_uri, is_attachment, page_made_uri
 
 OWNER_BROWSER_TAB_ID = "owner-browser"
 HOME_URL = "https://duckduckgo.com/"
@@ -51,7 +51,7 @@ class OwnerBrowserWindow:
         view.connect("load-changed", self.on_load_changed)
         view.connect("notify::uri", self.on_load_changed)
         view.connect("web-process-terminated", self.on_page_crashed)
-        view.connect("permission-request", self.host.on_permission_request, OWNER_BROWSER_TAB_ID)
+        self.host.page_tools.attach(view)
         self.tab = BrowserTab(tab_id=OWNER_BROWSER_TAB_ID, view=view)
 
         self.back = Gtk.Button(label="◀ Voltar")
@@ -74,6 +74,7 @@ class OwnerBrowserWindow:
         toolbar.pack_start(self.address, True, True, 0)
         toolbar.pack_start(self.status, False, False, 0)
         toolbar.pack_start(close, False, False, 0)
+        self.toolbar = toolbar
         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         layout.pack_start(toolbar, False, False, 0)
         layout.pack_start(view, True, True, 0)
@@ -84,6 +85,12 @@ class OwnerBrowserWindow:
         self.window.show_all()
         self.window.present()
         self.host.external_content.guard(view, lambda ok: self.on_guarded(view, ok))
+
+    def fill_screen(self, fullscreen_view: object | None) -> None:
+        full = self.tab is not None and fullscreen_view is self.tab.view
+        if self.tab is not None:
+            self.toolbar.set_visible(not full)
+        self.host.owner_panels.fill_screen(full)
 
     def on_guarded(self, view: object, ok: bool) -> None:
         if self.tab is None or self.tab.view is not view:
@@ -128,7 +135,7 @@ class OwnerBrowserWindow:
 
     def on_decide_policy(self, view: object, decision: object, decision_type: object) -> bool:
         if decision_type == WebKit2.PolicyDecisionType.RESPONSE:
-            if decision.is_mime_type_supported():
+            if decision.is_mime_type_supported() and not is_attachment(decision.get_response()):
                 return False
             decision.download()
             return True
@@ -140,7 +147,7 @@ class OwnerBrowserWindow:
         except Exception:
             decision.ignore()
             return True
-        if not allowed_external_uri(uri):
+        if not (allowed_external_uri(uri) or page_made_uri(uri)):
             decision.ignore()
             return True
         if new_window:
