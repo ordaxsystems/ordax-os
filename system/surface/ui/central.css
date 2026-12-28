@@ -440,7 +440,7 @@
   border-radius:12px; background:rgb(255 255 255 / 8%); color:var(--ct-ink); font:inherit; text-overflow:ellipsis; white-space:nowrap;
 }
 .meridian-native-workspace .ordax-ask-choices button:is(:hover, :focus-visible) { border-color:rgb(255 255 255 / 45%); }
-.meridian-native-workspace .ordax-ask-origin button { margin-left:.5rem; padding:0; border:0; background:transparent; color:var(--ct-ink); font:inherit; text-decoration:underline; cursor:pointer; }
+.meridian-native-workspace :is(.ordax-ask-origin, .ordax-ask-items) button { margin-left:.5rem; padding:0; border:0; background:transparent; color:var(--ct-ink); font:inherit; text-decoration:underline; cursor:pointer; }
 .meridian-native-workspace .ordax-ask-setup { display:grid; gap:.625rem; margin-top:.625rem; font-size:.875rem; }
 .meridian-native-workspace .ordax-ask-setup [hidden] { display:none; }
 .meridian-native-workspace .ordax-ask-setup p { color:#cfc7b8; }

@@ -82,6 +82,43 @@ test("a plan is one list and one button, and stops before the rest", async () =>
   assert.deepEqual(asked[2].history[0].decision, wanted);
 });
 
+test("the record says what was done, and undoing also waits for the button", async () => {
+  const entries = [
+    { id: "e2", at: Date.UTC(2030, 0, 2, 15), total: 1, steps: [{ do: "volume", from: null, to: null }], undone: false, canUndo: false },
+    { id: "e1", at: Date.UTC(2030, 0, 2, 14), total: 7, steps: [MOVE], undone: false, canUndo: true }];
+  const back = { ticket: "u", left: 1, steps: [{ do: "move", from: MOVE.to, to: MOVE.from, inside: null }, { do: "trash-empty", from: "/Documentos/Casa", to: null }] };
+  const answers = { history: { entries }, undo: back, run: { done: 2, stopped: null, undo: null }, plan: { ticket: "t", steps: [MOVE] } };
+  const { ask, sent } = computer((message) => answers[message.action]);
+  const shown = await ask("o que você já fez?");
+  assert.deepEqual(shown.items.map((item) => item.text), ["02/01/2030, 15:00 · Mudei o volume", "02/01/2030, 14:00 · Movi contrato.pdf de Downloads para Documentos/Casa; e mais 6"]);
+  assert.deepEqual(shown.items.map((item) => item.label), [undefined, "Desfazer"]);
+  for (const start of [shown.items[1].run, () => ask("desfazer")]) {
+    const reply = await start();
+    assert.match(reply.text, /1 item mudou depois/);
+    assert.deepEqual(reply.items, ["Mover contrato.pdf: de Documentos/Casa para Downloads", "Mandar a pasta Documentos/Casa para a Lixeira, se estiver vazia"]);
+    assert.deepEqual(sent.at(-1), { action: "undo", id: "e1" });
+    assert.equal((await reply.choices[0].run()).text, "Pronto, desfeito.");
+  }
+  answers.run = { done: 1, stopped: null, undo: "e9" };
+  const done = await (await ask("organizar downloads")).choices[0].run();
+  assert.deepEqual(done.choices.map((choice) => choice.label), ["Abrir Downloads", "Desfazer"]);
+  await done.choices[1].run();
+  assert.deepEqual(sent.at(-1), { action: "undo", id: "e9" });
+  entries.length = 0;
+  assert.match((await ask("desfazer")).text, /Não há nada/);
+});
+
+test("what the AI does on this side goes to the record; what the rules do does not", async () => {
+  const kept = [];
+  const audio = { read: async () => ({ available: true, defaultOutputId: "s", outputs: [{ id: "s", muted: false, volumePercent: 40 }] }), setVolume: async () => {} };
+  const decisions = [{ action: "volume", percent: 5 }, { action: "volume-status" }];
+  const ask = createAsk({ ports: { audio }, actions: {}, brain: async () => decisions.shift(), did: (kind) => { kept.push(kind); } });
+  await ask("volume 30");
+  await ask("tá alto demais isso");
+  await ask("tá alto ainda, viu");
+  assert.deepEqual(kept, ["volume"]);
+});
+
 test("one bad step refuses the plan", async () => {
   const good = { action: "volume", percent: 20 };
   for (const steps of [[], Array(6).fill(good), "x", [good, { action: "shell", command: "ls" }], [good, { action: "read-file", path: "a" }],
@@ -145,11 +182,12 @@ test("the screen lists every step as plain text", async () => {
     return node;
   } });
   const root = { ownerDocument: documentObject, closest: () => null, querySelector: () => documentObject.createElement("launcher") };
-  mountAskControls(root, async () => ({ text: "Vou fazer só isto:", items: ["<b>um</b>", "dois"] }), { copy: ASK_COPY });
+  mountAskControls(root, async () => ({ text: "Vou fazer só isto:", items: ["<b>um</b>", { text: "dois", label: "Desfazer", run: () => null }] }), { copy: ASK_COPY });
   const list = made.find((node) => node.className === "ordax-ask-items");
   made.find((node) => node.className === "ordax-ask-input").value = "x";
   made.find((node) => node.className === "ordax-ask-bar").dispatchEvent(new Event("submit"));
   assert.equal(list.hidden, true);
   await new Promise((resolve) => { setImmediate(resolve); });
   assert.deepEqual([list.hidden, list.children.map((node) => node.textContent)], [false, ["<b>um</b>", "dois"]]);
+  assert.deepEqual(list.children.map((node) => node.children.map((button) => button.textContent)), [[], ["Desfazer"]]);
 });

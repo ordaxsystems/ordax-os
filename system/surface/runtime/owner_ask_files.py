@@ -21,6 +21,7 @@ import unicodedata
 from pathlib import Path
 
 import owner_ai
+import owner_ask_log
 import owner_ask_notes
 import owner_brain
 import owner_dev_apps
@@ -41,6 +42,10 @@ TICKET_SECONDS = 300
 SETTLED_SECONDS = 60  # a download still arriving changes all the time
 MAX_LISTED = 40
 MAX_STEPS = 5
+MAX_HISTORY = 20
+MAX_HISTORY_STEPS = 4
+# Done by the page itself; only the kind is kept.
+ON_PAGE = ("open-app", "open-site", "volume", "volume-step", "mute", "wifi-on")
 MAX_MOVES = 100
 MAX_INSIDE = 2000
 MAX_DEPTH = 32
@@ -313,7 +318,10 @@ class AskFiles:
             steps += make(self, [step["to"] for step in steps if step["do"] == "create"], *(values[name] for name in names))
         if not self._apart(steps):
             raise AskFilesError("overlap")
-        return {"ticket": self._hold(lambda state_root: self.carry_out(steps, state_root)), "steps": [
+        return self._show(steps, lambda state_root: self.carry_out(steps, state_root))
+
+    def _show(self, steps: list[dict], work) -> dict:
+        return {"ticket": self._hold(work), "steps": [
             {"do": step["do"], "from": step["from"], "to": step["to"], "text": step.get("text"),
              "inside": len(step["marks"]) - 1 if step.get("marks") and step["marks"][0][1] else None} for step in steps]}
 
@@ -329,33 +337,49 @@ class AskFiles:
 
     def _same(self, step: dict) -> None:
         try:
-            same = not step["from"] or self.look(step["from"]) == step["marks"]
+            same = not step.get("marks") or self.look(step["from"]) == step["marks"]
         except (AskFilesError, OSError):
             same = False
         if not same:
             raise AskFilesError("changed")
 
-    def _do(self, step: dict, state_root) -> None:
+    def _do(self, step: dict, state_root) -> dict:
+        """Does one step and returns what undoing it will need."""
         import native_host_server as host
-        root = self.server.user_root
-        if step["do"] == "create":
+        root, do, notes = self.server.user_root, step["do"], owner_ask_notes.Notes
+        if do == "create":
             host.create_user_directory(root, *split(step["to"]))
-        elif step["do"] == "trash":
+            return {"ino": self.look(step["to"])[0][2]}
+        if do == "trash":
             host.trash_user_entry(root, *split(step["from"]))
-        elif step["do"] == "rename":
+            trashed = host.list_user_trash(root)["entries"]
+            return {"trash": next(entry["id"] for entry in trashed if entry["originalPath"] == step["from"])}
+        if do == "rename":
             host.rename_user_entry(root, *split(step["from"]), split(step["to"])[1])
-        elif step["do"] == "note":
-            owner_ask_notes.Notes(self.notes_root).create(step["to"], step["text"])
-        elif step["do"] == "append":
-            owner_ask_notes.Notes(self.notes_root).append(*step["note"], step["text"])
-        elif step["do"] == "remind":
-            owner_ask_notes.remind(state_root, step["text"], step["at"], step["zone"])
-        else:
+        elif do == "move":
             host.move_user_entry(root, *split(step["from"]), split(step["to"])[0])
+        elif do == "note":
+            return {"note": notes(self.notes_root).create(step["to"], step["text"])}
+        elif do == "append":
+            return {"note": notes(self.notes_root).append(*step["note"], step["text"])}
+        elif do == "remind":
+            return {"event": owner_ask_notes.remind(state_root, step["text"], step["at"], step["zone"])}
+        elif do == "restore":
+            host.restore_user_trash_entry(root, step["trash"])
+        elif do == "trash-empty":
+            if len(self.look(step["from"])) == 1:  # otherwise it is in use, and stays
+                host.trash_user_entry(root, *split(step["from"]))
+        elif do == "trash-note":
+            notes(self.notes_root).trash(*step["note"])
+        elif do == "take-back":
+            notes(self.notes_root).take_back(*step["note"])
+        elif do == "silence":
+            owner_ask_notes.silence(state_root, step["event"])
+        return {"ino": step["marks"][0][2]} if step.get("marks") else {}
 
-    def carry_out(self, steps: list[dict], state_root) -> dict:
+    def carry_out(self, steps: list[dict], state_root, undoing: str | None = None) -> dict:
         """All of it, or up to the first surprise. The screen cannot lock halfway through."""
-        done = 0
+        done, stopped, entry = [], None, None
         with self.server.local_session_lock, self.server.file_trash_lock:
             if self.server.local_session_locked:
                 raise AskFilesError("expired")
@@ -364,11 +388,63 @@ class AskFiles:
             try:
                 for step in steps:
                     self._same(step)
-                    self._do(step, state_root)
-                    done += 1
+                    done.append({"do": step["do"], "from": step["from"], "to": step["to"], **self._do(step, state_root)})
             except Exception as error:  # whatever it was, say how far it went
-                return {"done": done, "stopped": reason_of(error)}
-        return {"done": done, "stopped": None}
+                stopped = reason_of(error)
+            if undoing:
+                owner_ask_log.mark_undone(state_root, undoing, [step["number"] for step in steps[:len(done)]])
+            elif done:
+                entry = owner_ask_log.add(state_root, done)
+        return {"done": len(done), "stopped": stopped, "undo": entry}
+
+    # Undoing: the same way in, a list first and then the button.
+
+    def _back(self, step: dict) -> dict:
+        """The step that takes this one back, or an error when it no longer can be."""
+        import native_host_server as host
+        do, source, target = step["do"], step["from"], step["to"]
+        if do in ("move", "rename"):
+            back = self._step(do, target, source, [])
+            if back["marks"][0][2] != step["ino"]:
+                raise AskFilesError("changed")
+            return back
+        if do == "create":
+            if self.look(target)[0][2] != step["ino"]:
+                raise AskFilesError("changed")
+            return {"do": "trash-empty", "from": target, "to": None}
+        if do == "trash":
+            if self._exists(source) or all(entry["id"] != step["trash"] for entry in host.list_user_trash(self.server.user_root)["entries"]):
+                raise AskFilesError("exists")
+            return {"do": "restore", "from": None, "to": source, "trash": step["trash"]}
+        if do in ("note", "append"):
+            owner_ask_notes.Notes(self.notes_root).unchanged(*step["note"])
+            return {"do": "trash-note" if do == "note" else "take-back", "from": None, "to": target, "note": step["note"]}
+        if do == "remind":
+            return {"do": "silence", "from": None, "to": target, "event": step["event"]}
+        raise AskFilesError("undo-gone")
+
+    def undo(self, entry_id: object, state_root) -> dict:
+        entry = next((entry for entry in owner_ask_log.load(state_root) if entry["id"] == entry_id), None)
+        steps, left = [], 0
+        for number, step in reversed(list(enumerate(entry["steps"] if entry else []))):
+            if step.get("undone"):
+                continue
+            try:
+                steps.append({**self._back(step), "number": number})
+            except Exception:  # moved, edited or gone since: it stays as it is
+                left += 1
+        if not steps:
+            raise AskFilesError("undo-gone")
+        return {**self._show(steps, lambda root: self.carry_out(steps, root, entry_id)), "left": left}
+
+    @staticmethod
+    def history(state_root) -> dict:
+        return {"entries": [{
+            "id": entry["id"], "at": entry["at"], "total": len(entry["steps"]),
+            "steps": [{"do": step["do"], "from": step["from"], "to": step["to"]} for step in entry["steps"][:MAX_HISTORY_STEPS]],
+            "undone": all(step.get("undone") for step in entry["steps"]),
+            "canUndo": any({"ino", "trash", "note", "event"} & set(step) and not step.get("undone") for step in entry["steps"]),
+        } for entry in owner_ask_log.load(state_root)[:MAX_HISTORY]]}
 
     # Reading: the list stays on this computer; a text goes to the AI only after a yes for that file.
 
@@ -409,6 +485,8 @@ class AskFiles:
         edge = secrets.token_hex(4)
         answer = assistant.answer(state_root, {"system": READER, "history": [], "user":
                                                f"Pedido do dono: {question}\n[início do arquivo {edge}]\n{text}\n[fim do arquivo {edge}]"})
+        if answer is not None:
+            owner_ask_log.add(state_root, [{"do": "read", "from": path, "to": owner_ai.provider(choice)}])
         return None if answer is None else {"path": path, "text": answer, "part": len(text) < len(whole)}
 
     @staticmethod
@@ -427,6 +505,12 @@ class AskFiles:
             return self.list(payload["path"])
         if action == "read-file" and set(payload) == {"path", "question"}:
             return self.read(payload["path"], payload["question"], state_root)
+        if action == "history" and not payload:
+            return self.history(state_root)
+        if action == "undo" and set(payload) == {"id"}:
+            return self.undo(payload["id"], state_root)
+        if action == "did" and set(payload) == {"kind"} and payload["kind"] in ON_PAGE:
+            return {"undo": owner_ask_log.add(state_root, [{"do": payload["kind"], "from": None, "to": None}])}
         if action == "due-reminders" and not payload:
             return owner_ask_notes.due(state_root)
         if action == "run" and set(payload) == {"ticket"}:

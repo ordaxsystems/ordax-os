@@ -32,6 +32,7 @@ const PROBLEMS = Object.freeze({
   "too-big": "Esse arquivo é grande demais para eu ler (até 256 KB).",
   "too-many": "Essa pasta tem itens demais para eu conferir. Use o app Arquivos.",
   when: "Diga um dia e uma hora que ainda não passaram, em até um ano.",
+  "undo-gone": "Não dá mais para desfazer: o item mudou de lugar ou foi alterado depois.",
   where: "Diga em qual pasta: Documentos, Imagens ou Downloads.",
 });
 
@@ -50,8 +51,32 @@ const DESCRIBE = Object.freeze({
   note: ({ to, text }) => `Criar a nota “${to}”:\n${text}`,
   append: ({ to, text }) => `Acrescentar ao fim da nota “${to}”:\n${text}`,
   remind: ({ to, text }) => `Lembrar em ${spoken(to)}: ${text}`,
+  restore: ({ to }) => `Tirar da Lixeira e devolver para ${place(to)}`,
+  "trash-empty": ({ from }) => `Mandar a pasta ${place(from)} para a Lixeira, se estiver vazia`,
+  "trash-note": ({ to }) => `Mandar a nota “${to}” para a lixeira das Notas`,
+  "take-back": ({ to }) => `Tirar o último trecho da nota “${to}”`,
+  silence: ({ to }) => `Desligar o lembrete de ${spoken(to)}. Ele continua no calendário, sem avisar`,
   trash: (step) => `Mandar para a Lixeira: ${place(step.from)}${inside(step)}`,
 });
+
+// The record says what happened, with fewer details than the plan had.
+const DID = Object.freeze({
+  create: ({ to }) => `Criei a pasta ${place(to)}`,
+  move: ({ from, to }) => `Movi ${nameOf(from)} de ${folderOf(from)} para ${folderOf(to)}`,
+  rename: ({ from, to }) => `Renomeei ${place(from)} para ${nameOf(to)}`,
+  trash: ({ from }) => `Mandei para a Lixeira: ${place(from)}`,
+  note: ({ to }) => `Criei a nota “${to}”`,
+  append: ({ to }) => `Acrescentei texto na nota “${to}”`,
+  remind: ({ to }) => `Criei um lembrete para ${spoken(to)}`,
+  read: ({ from, to }) => `Enviei o texto de ${place(from)} para a IA (${receiver(to)})`,
+  "open-app": () => "Abri um app",
+  "open-site": () => "Abri uma página",
+  volume: () => "Mudei o volume",
+  "volume-step": () => "Mudei o volume",
+  mute: () => "Liguei ou desliguei o som",
+  "wifi-on": () => "Conectei o Wi-Fi",
+});
+const NOTE_STEPS = ["note", "append", "trash-note", "take-back"];
 
 const AFTER = Object.freeze({
   trash: "Está na Lixeira. Dá para restaurar no app Arquivos.",
@@ -78,35 +103,63 @@ export function createFileActions({ send, openFolder, setup, notesOpen = () => f
   const nothing = { label: "Cancelar", run: () => ({ text: "Certo, não mexi em nada." }) };
   const open = (path) => ({ label: `Abrir ${nameOf(path)}`, run: () => { openFolder(path); return { text: `Abrindo ${nameOf(path)}.` }; } });
 
-  /** The host's changes, then what is done `here`: one list, one button. */
-  const plan = ({ host, here }) => attempt(async () => {
-    const { ticket, steps } = host.length === 0 ? { steps: [] } : await send({
-      action: "plan",
-      steps: host.map(({ kind, label: _label, ...fields }) => ({ action: kind, ...fields, ...(kind === "create-reminder" ? { timeZone: timeZone() } : {}) })),
-    });
-    const organizes = host.some(({ kind }) => kind === "organize-downloads");
+  /** One list and one button for what the host planned, then what is done `here`. */
+  const show = ({ ticket, steps }, { here = [], intro = "Vou fazer só isto:", after }) => {
     const total = steps.length + here.length;
     const run = () => attempt(async () => {
-      if (steps.some((step) => step.do === "note" || step.do === "append") && notesOpen()) {
+      if (steps.some((step) => NOTE_STEPS.includes(step.do)) && notesOpen()) {
         return { text: "Feche a janela das Notas primeiro, para uma cópia não apagar a outra.", choices: [{ label: "Já fechei, fazer", run }, nothing] };
       }
-      const { done, stopped } = ticket ? await send({ action: "run", ticket }) : { done: 0 };
-      if (stopped) return { text: `Parei no meio: ${done} de ${total} feitos. O item seguinte mudou, já existe lá ou não pôde ser mexido.` };
+      const { done, stopped, undo: entry = null } = ticket ? await send({ action: "run", ticket }) : { done: 0 };
+      const back = entry ? [{ label: "Desfazer", run: () => undo(entry) }] : [];
+      if (stopped) return { text: `Parei no meio: ${done} de ${total} feitos. O item seguinte mudou, já existe lá ou não pôde ser mexido.`, choices: back };
       const said = [];
       for (const step of here) {
         const { text, error } = await step.run();
-        if (error) return { text: `Parei no meio: ${done + said.length} de ${total} feitos. ${text}`, error };
+        if (error) return { text: `Parei no meio: ${done + said.length} de ${total} feitos. ${text}`, choices: back, error };
         said.push(text);
       }
-      if (total > 1 && !organizes) return { text: ["Pronto, fiz tudo.", ...said].join(" ") };
-      if (total === 1 && (AFTER[steps[0]?.do] ?? said[0])) return { text: AFTER[steps[0]?.do] ?? said[0] };
-      return { text: "Pronto.", choices: [open(organizes ? "/Downloads" : steps[0].to.slice(0, steps[0].to.lastIndexOf("/")))] };
+      const reply = after(said);
+      return { ...reply, choices: [...(reply.choices ?? []), ...back] };
     });
     return {
-      text: organizes ? "Vou fazer só isto. O que não está na lista fica onde está:" : "Vou fazer só isto:",
-      items: [...steps.map((step) => DESCRIBE[step.do](step)), ...here.map((step) => step.label)],
+      text: intro, items: [...steps.map((step) => DESCRIBE[step.do](step)), ...here.map((step) => step.label)],
       choices: [{ label: total === 1 ? "Fazer isto" : `Fazer os ${total} passos`, run }, nothing],
     };
+  };
+
+  const plan = ({ host, here }) => attempt(async () => {
+    const planned = host.length === 0 ? { steps: [] } : await send({
+      action: "plan",
+      steps: host.map(({ kind, label: _label, ...fields }) => ({ action: kind, ...fields, ...(kind === "create-reminder" ? { timeZone: timeZone() } : {}) })),
+    });
+    const [first] = planned.steps;
+    if (host.some(({ kind }) => kind === "organize-downloads")) {
+      return show(planned, { here, intro: "Vou fazer só isto. O que não está na lista fica onde está:", after: () => ({ text: "Pronto.", choices: [open("/Downloads")] }) });
+    }
+    return show(planned, { here, after(said) {
+      if (planned.steps.length + here.length > 1) return { text: ["Pronto, fiz tudo.", ...said].join(" ") };
+      const text = AFTER[first?.do] ?? said[0];
+      return text ? { text } : { text: "Pronto.", choices: [open(first.to.slice(0, first.to.lastIndexOf("/")))] };
+    } });
+  });
+
+  const undo = (id) => attempt(async () => {
+    const planned = await send({ action: "undo", id });
+    return show(planned, {
+      intro: `Para desfazer, vou fazer só isto:${planned.left > 0 ? ` (${planned.left} ${planned.left === 1 ? "item mudou depois e fica como está" : "itens mudaram depois e ficam como estão"})` : ""}`,
+      after: () => ({ text: "Pronto, desfeito." }),
+    });
+  });
+
+  const when = (at) => new Date(at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: timeZone() });
+  const history = () => attempt(async () => {
+    const { entries } = await send({ action: "history" });
+    if (entries.length === 0) return { text: "Ainda não fiz nada por aqui." };
+    return { text: "O que já fiz, do mais novo para o mais antigo:", items: entries.map((entry) => ({
+      text: `${when(entry.at)} · ${entry.steps.map((step) => DID[step.do](step)).join("; ")}${entry.total > entry.steps.length ? `; e mais ${entry.total - entry.steps.length}` : ""}${entry.undone ? " · desfeito" : ""}`,
+      ...(entry.canUndo ? { label: "Desfazer", run: () => undo(entry.id) } : {}),
+    })) };
   });
 
   const answer = (result) => {
@@ -130,6 +183,11 @@ export function createFileActions({ send, openFolder, setup, notesOpen = () => f
       };
     }),
     plan,
+    history,
+    "undo-last": () => attempt(async () => {
+      const last = (await send({ action: "history" })).entries.find((entry) => entry.canUndo);
+      return last ? undo(last.id) : { text: "Não há nada que eu possa desfazer." };
+    }),
     ...Object.fromEntries(Object.keys(ACTIONS).filter((action) => ACTIONS[action].onHost)
       .map((action) => [action, (request) => plan({ host: [request], here: [] })])),
     "read-file": ({ path, question }) => attempt(async () => answer(await send({ action: "read-file", path, question }))),

@@ -113,8 +113,9 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
     setup, send, openFolder: actions.openFolder, timeZone: getTimeZone,
     notesOpen: () => root.querySelector('[data-window-id="notes"] [data-app-extension="notes"]') !== null,
   });
+  const did = (kind) => send({ action: "did", kind }).catch(onError);
   const voice = createVoice({ setup, send: (action) => post(windowRef, VOICE_URL, { action }, action === "wait" ? RECORDING_WAIT_MS : BRAIN_WAIT_MS) });
-  const controls = mountAskControls(root, createAsk({ ports: { ...ports, readHealth, now }, actions, brain, files, setup }), { copy: ASK_COPY, voice, onError });
+  const controls = mountAskControls(root, createAsk({ ports: { ...ports, readHealth, now }, actions, brain, files, did, setup }), { copy: ASK_COPY, voice, onError });
   // While the screen is locked the host answers nothing and the reminder waits.
   const reminders = createVisibilityPoll({ documentObject: root.ownerDocument, intervalMs: REMINDERS_MS, task: () => {
     send({ action: "due-reminders" }).then((due) => {

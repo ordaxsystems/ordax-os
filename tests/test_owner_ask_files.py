@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "system/surface/run
 import native_host_server as host  # noqa: E402
 import owner_ai  # noqa: E402
 import owner_ask_files as files  # noqa: E402
+import owner_ask_log as log  # noqa: E402
 import owner_ask_notes as notes  # noqa: E402
 import owner_brain  # noqa: E402
 from native_app_data import list_app_data  # noqa: E402
@@ -70,7 +71,10 @@ class AskFilesTests(unittest.TestCase):
         response = connection.getresponse()
         data = response.read()
         connection.close()
-        return response.status, json.loads(data) if data else None
+        answer = json.loads(data) if data else None
+        if action == "run" and answer:
+            self.entry = answer.pop("undo", None)
+        return response.status, answer
 
     def plan(self, action, **values):
         status, answer = self.post(action, **values)
@@ -293,6 +297,86 @@ class AskFilesTests(unittest.TestCase):
         (self.root / "Documentos/Nova").mkdir()
         self.assertEqual(self.post("run", ticket=plan["ticket"])[1], {"done": 0, "stopped": "exists"})
         self.assertTrue((self.root / "Downloads/Contrato de Aluguel.pdf").exists())
+
+    def history(self):
+        return self.post("history")[1]["entries"]
+
+    def undo(self, entry=None):
+        plan = self.plan("undo", id=entry or self.entry)
+        return [step["do"] for step in plan["steps"]], plan["left"], self.post("run", ticket=plan["ticket"])[1]
+
+    def test_everything_reversible_can_be_undone_after_showing_it(self):
+        self.write("Downloads/praia.jpg", "x")
+        before = self.tree()
+        self.do("organize-downloads")
+        self.assertEqual(self.undo(), (["move", "move", "trash-empty", "trash-empty"], 0, {"done": 4, "stopped": None}))
+        self.assertEqual([path for path in self.tree() if not path.startswith(".ordax-trash")], before)
+        self.assertEqual([(entry["undone"], entry["canUndo"]) for entry in self.history()], [(True, False)])
+        self.refused("undo-gone", "undo", id=self.history()[0]["id"])
+
+        self.do("trash-file", path="Documentos/notas.txt")
+        self.assertEqual(self.undo(), (["restore"], 0, {"done": 1, "stopped": None}))
+        self.assertEqual((self.root / "Documentos/notas.txt").read_text(), "comprar café")
+        self.do("rename-file", path="Documentos/notas.txt", name="outra")
+        self.assertEqual(self.undo()[0], ["rename"])
+        self.assertTrue((self.root / "Documentos/notas.txt").exists())
+
+    def test_undoing_never_replaces_or_deletes_what_came_later(self):
+        self.do("create-folder", path="Documentos/Viagem")
+        made = self.entry
+        self.do("move-file", **{"from": "contrato de aluguel", "to": "Documentos/Viagem"})
+        moved = self.entry
+        self.assertEqual(self.undo(made)[2], {"done": 1, "stopped": None})  # in use: stays
+        self.assertTrue((self.root / "Documentos/Viagem/Contrato de Aluguel.pdf").exists())
+        newer = self.write("Downloads/Contrato de Aluguel.pdf", "novo")
+        self.refused("undo-gone", "undo", id=moved)
+        newer.unlink()
+        plan = self.plan("undo", id=moved)
+        newer.write_text("chegou agora")
+        self.assertEqual(self.post("run", ticket=plan["ticket"])[1], {"done": 0, "stopped": "exists"})
+        self.assertEqual(newer.read_text(), "chegou agora")
+        self.assertTrue(self.history()[1 if self.history()[0]["id"] != moved else 0]["canUndo"])
+        self.refused("undo-gone", "undo", id="nada")
+
+    def test_notes_and_reminders_are_taken_back_without_deleting(self):
+        self.do("create-note", title="Compras", text="café")
+        created = self.entry
+        self.do("append-note", title="Compras", text="leite")
+        appended = self.entry
+        self.refused("undo-gone", "undo", id=created)  # it grew since
+        self.assertEqual(self.undo(appended)[0], ["take-back"])
+        self.assertEqual(self.notes().named(lambda _title: True)[0]["body"], "café")
+        self.do("create-note", title="Outra", text="x")
+        self.assertEqual(self.undo()[0], ["trash-note"])
+        self.assertEqual([note["title"] for note in self.notes().named(lambda _title: True)], ["Compras"])
+        self.assertEqual(len(self.notes().head["notes"]), 2)  # in the trash of the app
+        when = (datetime.now(ZoneInfo("America/Bahia")) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")
+        self.do("create-reminder", text="dentista", when=when, timeZone="America/Bahia")
+        self.assertEqual(self.undo()[0], ["silence"])
+        event, = OwnerCalendarContacts(self.state).list_events()
+        self.assertIsNone(event["reminderMinutes"])
+
+    def test_the_record_is_small_private_and_without_contents(self):
+        owner_brain.write_private(self.state / owner_brain.CONFIG, GROQ)
+        self.post("run", ticket=self.plan("read-file", path="notas", question="minha pergunta")["ticket"])
+        self.do("create-note", title="Compras", text="segredo da receita")
+        for _ in range(3):
+            self.post("did", kind="volume")
+        self.refused("invalid", "did", kind="shell")
+        path = self.state / log.FILE
+        kept = path.read_text()
+        for text in ("comprar café", "É uma lista", "minha pergunta", "receita", GROQ["key"]):
+            self.assertNotIn(text, kept)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual([entry["steps"][0]["do"] for entry in self.history()], ["volume", "note", "read"])
+        self.assertEqual([entry["canUndo"] for entry in self.history()], [False, True, False])
+        many = [{"do": "move", "from": f"/Downloads/{'a' * 200}{number}", "to": "/Documentos/a", "ino": 1} for number in range(100)]
+        for number in range(80):
+            log.add(self.state, [{**many[0], "ino": number}] if number % 2 else many)
+        self.assertLessEqual(path.stat().st_size, log.MAX_BYTES + 100)
+        self.assertLessEqual(len(log.load(self.state)), log.MAX_ENTRIES)
+        path.write_text("quebrado")
+        self.assertEqual(self.history(), [])
 
     def do(self, action, **values):
         return self.post("run", ticket=self.plan(action, **values)["ticket"])[1]

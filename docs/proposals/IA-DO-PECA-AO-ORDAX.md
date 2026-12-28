@@ -57,6 +57,15 @@ recusa o plano todo; ler, listar e cortar o Wi-Fi não entram; dois passos não 
 mesmo item. Aparece uma lista só, com um botão só, na ordem em que será feita: primeiro
 arquivos, notas e lembretes, depois som e páginas. Se um passo falha, os seguintes não rodam.
 
+## Registro e desfazer
+
+`/state/ordax/ask-log.json` (0600) guarda as últimas 60 entradas, até 200 KB: hora, tipo
+do passo, nomes e lugares. Nunca o texto de arquivo ou nota, o pedido nem chave. "O que já
+fiz" mostra as 20 mais novas; "desfazer" pega a última. Desfazer também mostra antes e
+espera o botão; o que mudou depois fica como está. Pasta criada só vai para a Lixeira se
+estiver vazia; nota criada vai para a lixeira das Notas; lembrete para de avisar e
+continua no calendário. Som, página e Wi-Fi ficam só anotados.
+
 ## Voz
 
 O microfone do campo grava só entre o toque do dono e o fim da fala (2 s de
