@@ -12,8 +12,9 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); FONTS=$HERE/../external/package/ordax-fonts
 BASE=$(realpath "$1"); C=$(realpath -m "$2"); W=$(realpath -m "$3"); OUT=$(realpath -m "$4")
-J=${JOBS:-$(nproc)}; T=x86_64-linux-musl; MAP=-ffile-prefix-map=$W=/build; # same bytes from any directory
- SR=$W/sr; I=$W/i; S=$W/s; B=$W/b
+J=${JOBS:-$(nproc)}; T=x86_64-linux-musl
+MAP=-ffile-prefix-map=$W=/build # same bytes from any directory
+SR=$W/sr; I=$W/i; S=$W/s; B=$W/b
 export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0
 mkdir -p "$W" "$W/logs" "$S" "$B" "$I"
 [ "$(sha256sum <"$BASE" | cut -c1-64)" = "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["base_sha256"])' "$HERE/sources.json")" ] ||
@@ -143,6 +144,15 @@ gstbase() { src gst; mes gstbase "$S/gst/subprojects/gst-plugins-base" "" -Dogg=
 gstgood() { mes gstgood "$S/gst/subprojects/gst-plugins-good" "" \
         -Did3demux=enabled -Djpeg=enabled -Dv4l2=enabled -Dv4l2-gudev=enabled -Dv4l2-libv4l2=disabled -Dv4l2-probe=false
     install -Dt "$I/gstgood/$P" "$B"/gstgood/{gst/id3demux/libgstid3demux,ext/jpeg/libgstjpeg,sys/v4l2/libgstvideo4linux2}.so; }
+libva() { src libva; mes libva "$S/libva" "" -Ddriverdir=/usr/lib/va -Dwith_x11=no -Dwith_glx=no -Dwith_wayland=no
+    DESTDIR=$I/libva meson install -C "$B/libva" --no-rebuild; sysroot libva; }
+# i965, not iHD: decodes H.264, HEVC and 8-bit VP9 on Apollo Lake (gen9, PCI 5a84/5a85) at a tenth of the size.
+i965() { src i965; mes i965 "$S/i965" "" -Ddriverdir=/usr/lib/va -Dwith_x11=no -Dwith_wayland_drm=no
+    DESTDIR=$I/i965 meson install -C "$B/i965" --no-rebuild; }
+# No udev: the plugin then tries /dev/dri/renderD* itself.
+gstva() { mes gstva "$S/gst/subprojects/gst-plugins-bad" "sys/va/libgstva.so" -Dva=enabled -Dudev=disabled
+    install -Dt "$I/gstva/$P" "$B/gstva/sys/va/libgstva.so"
+    install -d "$I/gstva/usr/lib"; cp -a "$B"/gstva/gst-libs/gst/va/libgstva-1.0.so.0* "$I/gstva/usr/lib/"; rm -rf "$I"/gstva/usr/lib/*.p "$I"/gstva/usr/lib/*.symbols; }
 readline() { src readline; MAKE_VAR=SHLIB_LIBS=-lncurses auto readline --with-curses bash_cv_termcap_lib=libncurses; }
 sbc() { src sbc; auto sbc --disable-tester --disable-tools; }
 bluez() { src bluez; (cd "$S/bluez" && ./bootstrap)
@@ -174,7 +184,7 @@ filters() { src cups-filters; patches cups-filters; cross; cd "$S/cups-filters";
 
 step src-buildroot src buildroot
 step base base
-for p in toolchain gudev ogg vorbis gstbase gstgood readline sbc bluez pipewire libusb lcms cups qpdf poppler filters; do step $p $p; done
+for p in toolchain gudev ogg vorbis gstbase gstgood libva i965 gstva readline sbc bluez pipewire libusb lcms cups qpdf poppler filters; do step $p $p; done
 step fonts python3 -c '
 import hashlib,sys,subprocess,pathlib
 pkg,cache,out=map(pathlib.Path,sys.argv[1:4]); out.mkdir(parents=True,exist_ok=True)
