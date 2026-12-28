@@ -28,6 +28,9 @@ class ExternalWebContentTests(unittest.TestCase):
                 instance = types.SimpleNamespace()
                 instance.manager = manager
                 instance.set_preferred_languages = lambda languages: setattr(instance, "languages", languages)
+                instance.stored = []
+                instance.get_cookie_manager = lambda: types.SimpleNamespace(
+                    set_persistent_storage=lambda *args: instance.stored.append(args))
                 instance.connect = lambda name, callback: created["signals"].append((name, callback))
                 created["contexts"].append(instance)
                 return instance
@@ -36,7 +39,9 @@ class ExternalWebContentTests(unittest.TestCase):
             importlib.util.spec_from_file_location("external_web_content", MODULE)
         )
         module.__spec__.loader.exec_module(module)
-        webkit = types.SimpleNamespace(WebsiteDataManager=DataManager, WebContext=WebContext)
+        webkit = types.SimpleNamespace(
+            WebsiteDataManager=DataManager, WebContext=WebContext,
+            CookiePersistentStorage=types.SimpleNamespace(SQLITE="sqlite"))
         gi = types.ModuleType("gi")
         repository = types.ModuleType("gi.repository")
         repository.WebKit2 = webkit
@@ -62,6 +67,8 @@ class ExternalWebContentTests(unittest.TestCase):
             )
             self.assertEqual(created["signals"], [("download-started", callback)])
             self.assertEqual(first.languages, ["pt-BR", "en-US"])
+            # Logins survive a restart, in the private profile of external pages.
+            self.assertEqual(first.stored, [(os.path.join(profile, "default", "data", "cookies.sqlite"), "sqlite")])
             self.assertFalse(os.path.exists(os.path.join(profile, "surface", "data")))
 
     def test_external_module_does_not_import_surface_or_browser_product(self):
