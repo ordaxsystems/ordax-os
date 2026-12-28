@@ -20,9 +20,9 @@ capture_saved_ssid() {{ :; }}
 log_broker() {{ echo "${{1%% *}}"; }}
 nudge_wpa() {{ echo nudged; }}
 bounded() {{ case "$*" in *route*) echo "default via 192.168.0.1 dev wlan0" ;; *ping*) {ping} ;; *) shift; "$@" ;; esac; }}
-awk() {{ command awk "$@"; }}
 settle_joined_network() {{{body.replace("/bin/busybox ", "")}
 }}
+command() {{ echo ping; }}
 i=0; while [ $i -lt {cycles} ]; do settle_joined_network wlan0; i=$((i + 1)); done'''],
                 check=True, capture_output=True, text=True)
         return run.stdout.split()

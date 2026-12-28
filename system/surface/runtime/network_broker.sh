@@ -775,10 +775,13 @@ settle_joined_network() {
     # router answers once, ask it every cycle; still silent on the second,
     # join again, a single time (a router may simply not answer pings).
     [ "${ROUTER_ANSWERED:-0}" -eq 0 ] && [ "${ROUTER_SILENT_CYCLES:-0}" -lt 20 ] || return 0
+    # Not every Base ships it; without it there is nothing to conclude.
+    _settle_ping=$(command -v ping || true)
+    [ -n "$_settle_ping" ] || return 0
     _settle_router=$(bounded 3 "$IP_BIN" -4 route show default dev "$1" 2>/dev/null |
         bounded 3 /bin/busybox awk '$2 == "via" { print $3; exit }' || true)
     case "$_settle_router" in ''|*[!0-9.]*) return 0 ;; esac
-    if bounded 4 /bin/busybox ping -c 1 -W 2 "$_settle_router" >/dev/null 2>&1; then
+    if bounded 4 "$_settle_ping" -c 1 -W 2 "$_settle_router" >/dev/null 2>&1; then
         ROUTER_ANSWERED=1
         log_broker "router-answered iface=$1 uptime=$(bounded 2 /bin/busybox cut -d. -f1 /proc/uptime 2>/dev/null || true)"
         return 0
