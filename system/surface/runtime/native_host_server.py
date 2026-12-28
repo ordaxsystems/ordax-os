@@ -6005,8 +6005,11 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             self._empty(204) if answer is None else self._write_json(200, answer)
         except owner_brain.BrainError as exc:
             self._write_json(502, {"reason": str(exc), "retryAfter": exc.retry_after})
-        except (owner_ask_files.AskFilesError, FileSpaceTextTooLargeError, FileSpaceTextEncodingError, OSError, ValueError) as exc:
-            self._write_json(409, {"reason": owner_ask_files.reason_of(exc)})
+        except Exception as exc:  # one word for the page; the words of the owner stay out of the log
+            reason = owner_ask_files.reason_of(exc)
+            if reason == "failed":
+                print(f"ordax-native-host: ask action failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+            self._write_json(409, {"reason": reason})
 
     def _serve_owner_brain(self, parsed_path: str) -> None:
         if self.server.owner_dev_apps is None or self.path != parsed_path:

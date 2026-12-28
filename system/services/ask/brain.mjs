@@ -3,8 +3,8 @@
 import { ACTIONS } from "./actions.mjs";
 
 // Only text goes between quotes: a model copies what it sees, and "50" is not 50.
-const describe = ({ type, enum: options, minimum, maximum }) => (type === "integer" ? `<inteiro de ${minimum} a ${maximum}>`
-  : type === "boolean" ? "<true ou false>" : `"<${options ? options.join(" ou ") : "texto"}>"`);
+const describe = ({ type, enum: options, minimum, maximum, hint = "texto" }) => (type === "integer" ? `<inteiro de ${minimum} a ${maximum}>`
+  : type === "boolean" ? "<true ou false>" : `"<${options ? options.join(" ou ") : hint}>"`);
 
 const LIST = Object.entries(ACTIONS).map(([action, { does, fields }]) => (
   `- {"action":"${action}"${Object.entries(fields).map(([name, rule]) => `,"${name}":${describe(rule)}`).join("")}} ${does}`

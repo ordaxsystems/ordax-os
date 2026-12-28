@@ -69,6 +69,9 @@ export const ACTIONS = Object.freeze({
   "trash-file": { does: "manda um arquivo ou pasta para a Lixeira", fields: { path: text(300) } },
   "organize-downloads": { does: "separa Downloads em pastas por tipo", fields: none },
   "read-file": { does: "lê um arquivo de texto para resumir ou responder sobre ele", fields: { path: text(300) } },
+  "create-note": { does: "cria uma nota", fields: { title: text(120), text: text(4000) } },
+  "append-note": { does: "acrescenta texto ao fim de uma nota que já existe", fields: { title: text(120), text: text(4000) } },
+  "create-reminder": { does: "avisa a pessoa em um dia e hora", fields: { text: text(200), when: { ...text(16), hint: "AAAA-MM-DDTHH:MM" } } },
   status: { does: "diz temperatura, memória, espaço e rede do computador", fields: none },
 });
 

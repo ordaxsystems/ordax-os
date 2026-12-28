@@ -44,6 +44,12 @@ ocultos, atalhos e arquivos com cara de senha ou chave ficam fora; discos USB ta
   senha não vai. A resposta aparece como texto, nunca vira ação nem entra nas trocas
   seguintes; dali até o Esc, toda ação da IA que muda algo pede um clique.
 
+## Notas e lembretes
+
+Criar nota e acrescentar no fim de uma nota gravam nos dados do app Notas, no formato
+dele; a janela das Notas precisa estar fechada. Lembrete é um evento do calendário
+local e aparece no sino. Os três mostram o texto exato antes e usam o mesmo bilhete.
+
 ## Voz
 
 O microfone do campo grava só entre o toque do dono e o fim da fala (2 s de

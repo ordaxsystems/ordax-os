@@ -48,6 +48,24 @@ test("deleting one named thing means the trash; everything is still refused", as
   assert.equal(asked.length, 1);
 });
 
+test("notes and reminders show their words, and an open Notes window comes first", async () => {
+  const sent = [];
+  let open = true;
+  const steps = { "create-note": [{ do: "note", to: "Compras", text: "café" }], "create-reminder": [{ do: "remind", to: "2030-01-02T15:30", text: "dentista" }] };
+  const files = createFileActions({ setup: () => null, openFolder() {}, timeZone: () => "America/Bahia", notesOpen: () => open,
+    send: async (message) => { sent.push(message); return message.action === "run" ? { done: 1, stopped: null } : { ticket: "t", steps: steps[message.action] }; } });
+  const note = await files["create-note"]({ kind: "create-note", title: "Compras", text: "café" });
+  assert.deepEqual(note.items, ["Criar a nota “Compras”:\ncafé"]);
+  const waiting = await note.choices[0].run();
+  assert.match(waiting.text, /Feche a janela das Notas/);
+  assert.equal(sent.length, 1);
+  open = false;
+  assert.match((await waiting.choices[0].run()).text, /app Notas/);
+  const reminder = await files["create-reminder"]({ kind: "create-reminder", text: "dentista", when: "2030-01-02T15:30" });
+  assert.equal(reminder.items[0], "Lembrar em quarta-feira, 2 de janeiro de 2030 às 15:30: dentista");
+  assert.equal(sent.at(-1).timeZone, "America/Bahia");
+});
+
 test("the simple ones need no AI, and problems are said in plain words", async () => {
   const listing = { path: "/Downloads", total: 42, entries: [{ name: "Casa", folder: true }, { name: "a.pdf", folder: false }] };
   const { ask, asked } = computer(() => listing);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What "Peça ao OrdaX" may do with the owner's files, on the Owner USB only.
+"""What "Peça ao OrdaX" may do with the owner's files, notes and reminders, on the Owner USB only.
 
 The page and the AI only name things; this side finds them. A change is first
 described item by item and waits for the owner's button. That button carries a
@@ -21,11 +21,13 @@ import unicodedata
 from pathlib import Path
 
 import owner_ai
+import owner_ask_notes
 import owner_brain
+import owner_dev_apps
 
 PATH = "/__ordax/native/dev-ask-files"
 AGREED = "ordax/credentials/ask-files.json"
-MAX_BODY = 8192
+MAX_BODY = 20_000
 FOLDERS = ("Documentos", "Imagens", "Downloads")
 KINDS = {
     "Imagens": "avif bmp gif heic jpeg jpg png svg webp",
@@ -43,6 +45,7 @@ MAX_INSIDE = 2000
 MAX_DEPTH = 32
 MAX_SEARCHED = 200
 MAX_AGREED = 200
+MAX_WORDS = 4000
 MAX_SENT = 20_000  # as JSON: the relay takes 32 KB, rules and question included
 SECRET_NAME = re.compile(
     r"(?<![a-z])(?:senhas?|passwords?|passwd|credencia(?:l|is)|credentials?|secrets?|tokens?|api[-_ ]?keys?"
@@ -73,6 +76,14 @@ def reachable(name: object) -> bool:
         and not SECRET_NAME.search(fold(name))
 
 
+def words(value: object, limit: int) -> str:
+    """Text the owner sees exactly as it will be kept."""
+    if not isinstance(value, str) or not value.strip() or len(value) > limit \
+            or not all(letter.isprintable() or letter in "\n\u200d" for letter in value):
+        raise AskFilesError("text")
+    return value.strip()
+
+
 def split(path: str) -> tuple[str, str]:
     parent, _slash, name = path.rpartition("/")
     return parent or "/", name
@@ -84,6 +95,7 @@ class AskFiles:
         self.clock = clock
         self.lock = threading.Lock()
         self.waiting: tuple | None = None
+        self.notes_root = owner_dev_apps.DATA_ROOT
 
     # Finding: names as people write them, only inside the owner's folders.
 
@@ -240,9 +252,31 @@ class AskFiles:
             raise AskFilesError("organized")
         return [*made.values(), *steps]
 
+    def _create_note(self, title: object, text: object) -> list[dict]:
+        title, text = words(title, 120), words(text, MAX_WORDS)
+        if "\n" in title:
+            raise AskFilesError("text")
+        return [{"do": "note", "from": None, "to": title, "text": text}]
+
+    def _append_note(self, title: object, text: object) -> list[dict]:
+        text, wanted = words(text, MAX_WORDS), words(title, 120)
+        notes = owner_ask_notes.Notes(self.notes_root)
+        found = notes.named(lambda name: name == wanted) or notes.named(lambda name: fold(name.strip()) == fold(wanted))
+        if len(found) != 1:
+            raise AskFilesError("note-ambiguous" if found else "note-missing")
+        return [{"do": "append", "from": None, "to": found[0]["title"], "text": text,
+                 "note": (found[0]["id"], found[0]["updatedAt"])}]
+
+    @staticmethod
+    def _create_reminder(text: object, when: object, zone: object) -> list[dict]:
+        text = words(text, 200)
+        return [{"do": "remind", "from": None, "to": when, "text": text, "at": owner_ask_notes.moment(when, zone), "zone": zone}]
+
     CHANGES = {"create-folder": (_create_folder, ("path",)), "move-file": (_move_file, ("from", "to")),
                "rename-file": (_rename_file, ("path", "name")), "trash-file": (_trash_file, ("path",)),
-               "organize-downloads": (_organize_downloads, ())}
+               "organize-downloads": (_organize_downloads, ()),
+               "create-note": (_create_note, ("title", "text")), "append-note": (_append_note, ("title", "text")),
+               "create-reminder": (_create_reminder, ("text", "when", "timeZone"))}
 
     def _hold(self, work) -> str:
         ticket = secrets.token_hex(16)
@@ -254,10 +288,10 @@ class AskFiles:
         make, names = self.CHANGES[action]
         if set(values) != set(names):
             raise AskFilesError("invalid")
-        steps = make(self, *(values[name] for name in names))
-        return {"ticket": self._hold(lambda _state_root: self.carry_out(steps)), "steps": [
-            {"do": step["do"], "from": step["from"], "to": step["to"],
-             "inside": len(step["marks"]) - 1 if step["marks"] and step["marks"][0][1] else None} for step in steps]}
+        steps = make.__get__(self, AskFiles)(*(values[name] for name in names))
+        return {"ticket": self._hold(lambda state_root: self.carry_out(steps, state_root)), "steps": [
+            {"do": step["do"], "from": step["from"], "to": step["to"], "text": step.get("text"),
+             "inside": len(step["marks"]) - 1 if step.get("marks") and step["marks"][0][1] else None} for step in steps]}
 
     def run(self, ticket: object, state_root) -> dict:
         with self.lock:
@@ -277,7 +311,7 @@ class AskFiles:
         if not same:
             raise AskFilesError("changed")
 
-    def _do(self, step: dict) -> None:
+    def _do(self, step: dict, state_root) -> None:
         import native_host_server as host
         root = self.server.user_root
         if step["do"] == "create":
@@ -286,10 +320,16 @@ class AskFiles:
             host.trash_user_entry(root, *split(step["from"]))
         elif step["do"] == "rename":
             host.rename_user_entry(root, *split(step["from"]), split(step["to"])[1])
+        elif step["do"] == "note":
+            owner_ask_notes.Notes(self.notes_root).create(step["to"], step["text"])
+        elif step["do"] == "append":
+            owner_ask_notes.Notes(self.notes_root).append(*step["note"], step["text"])
+        elif step["do"] == "remind":
+            owner_ask_notes.remind(state_root, step["text"], step["at"], step["zone"])
         else:
             host.move_user_entry(root, *split(step["from"]), split(step["to"])[0])
 
-    def carry_out(self, steps: list[dict]) -> dict:
+    def carry_out(self, steps: list[dict], state_root) -> dict:
         """All of it, or up to the first surprise. The screen cannot lock halfway through."""
         done = 0
         with self.server.local_session_lock, self.server.file_trash_lock:
@@ -300,9 +340,9 @@ class AskFiles:
             try:
                 for step in steps:
                     self._same(step)
-                    self._do(step)
+                    self._do(step, state_root)
                     done += 1
-            except (AskFilesError, OSError, ValueError) as error:
+            except Exception as error:  # whatever it was, say how far it went
                 return {"done": done, "stopped": reason_of(error)}
         return {"done": done, "stopped": None}
 
@@ -363,6 +403,8 @@ class AskFiles:
             return self.list(payload["path"])
         if action == "read-file" and set(payload) == {"path", "question"}:
             return self.read(payload["path"], payload["question"], state_root)
+        if action == "due-reminders" and not payload:
+            return owner_ask_notes.due(state_root)
         if action == "run" and set(payload) == {"ticket"}:
             return self.run(payload["ticket"], state_root)
         raise AskFilesError("invalid")
@@ -370,7 +412,7 @@ class AskFiles:
 
 def reason_of(error: Exception) -> str:
     import native_host_server as host
-    if isinstance(error, AskFilesError):
+    if isinstance(error, (AskFilesError, owner_ask_notes.NotesError)):
         return str(error)
     for kind, reason in ((FileExistsError, "exists"), ((FileNotFoundError, NotADirectoryError), "missing"),
                          (host.FileSpaceTextTooLargeError, "too-big"), (host.FileSpaceTextEncodingError, "not-text")):

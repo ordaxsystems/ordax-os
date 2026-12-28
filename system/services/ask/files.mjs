@@ -1,5 +1,6 @@
-// The owner's files in "Peça ao OrdaX". The host finds every item, says what a
-// change would do and keeps that plan; the button only sends its ticket back.
+// The owner's files, notes and reminders in "Peça ao OrdaX". The host finds
+// every item, says what a change would do and keeps that plan; the button only
+// sends its ticket back.
 import { explainFailure } from "./requests.mjs";
 import { receiver } from "./voice.mjs";
 
@@ -17,12 +18,18 @@ const PROBLEMS = Object.freeze({
   name: "Esse nome não pode ser usado.",
   "not-folder": "O destino não é uma pasta.",
   "not-text": "Só consigo ler arquivos de texto simples.",
+  "note-ambiguous": "Há mais de uma nota com esse título. Mude o título de uma delas no app Notas.",
+  "note-full": "Essa nota não cabe mais nada. Crie outra.",
+  "note-missing": "Não achei uma nota com esse título.",
+  "notes-busy": "O app Notas ainda está gravando. Abra as Notas uma vez e peça de novo.",
   organized: "Não há nada para organizar em Downloads. O que acabou de chegar espera um minuto.",
   private: "Isso fica fora do meu alcance: itens ocultos, atalhos e arquivos de senha ou chave.",
   "private-inside": "Essa pasta tem itens ocultos, atalhos ou arquivos de senha, então não mexo nela. Use o app Arquivos.",
   "secret-text": "Esse arquivo parece ter uma senha ou chave, então não envio para a IA.",
+  text: "Esse texto está vazio, longo demais ou tem símbolos que não sei guardar.",
   "too-big": "Esse arquivo é grande demais para eu ler (até 256 KB).",
   "too-many": "Essa pasta tem itens demais para eu conferir. Use o app Arquivos.",
+  when: "Diga um dia e uma hora que ainda não passaram, em até um ano.",
   where: "Diga em qual pasta: Documentos, Imagens ou Downloads.",
 });
 
@@ -32,18 +39,32 @@ const folderOf = (path) => place(path.slice(0, path.lastIndexOf("/")));
 const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
 const inside = ({ inside: count }) => (count === null ? "" : count === 0 ? " (pasta vazia)" : ` (pasta com ${count} ${count === 1 ? "item" : "itens"})`);
 
+const spoken = (when) => new Date(`${when}Z`).toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short", timeZone: "UTC" });
+
 const DESCRIBE = Object.freeze({
   create: ({ to }) => `Criar a pasta ${place(to)}`,
   move: (step) => `Mover ${nameOf(step.from)}${inside(step)}: de ${folderOf(step.from)} para ${folderOf(step.to)}`,
   rename: (step) => `Renomear ${place(step.from)}${inside(step)} para ${nameOf(step.to)}`,
+  note: ({ to, text }) => `Criar a nota “${to}”:\n${text}`,
+  append: ({ to, text }) => `Acrescentar ao fim da nota “${to}”:\n${text}`,
+  remind: ({ to, text }) => `Lembrar em ${spoken(to)}: ${text}`,
   trash: (step) => `Mandar para a Lixeira: ${place(step.from)}${inside(step)}`,
+});
+
+const AFTER = Object.freeze({
+  trash: "Está na Lixeira. Dá para restaurar no app Arquivos.",
+  note: "Pronto. A nota está no app Notas.",
+  append: "Pronto. O texto está no fim da nota.",
+  remind: "Pronto. Na hora, o aviso aparece no sino. Se o computador estiver desligado, aparece quando ligar, em até 7 dias.",
 });
 
 /**
  * send(message) => the host's answer, or null when no AI is connected; it
- * throws { reason }. Returns one handler for each file action of the list.
+ * throws { reason }. Returns one handler for each action of the list that lives here.
+ * notesOpen() => true while the Notes window holds its own copy of the notes,
+ * which would replace what is written meanwhile. timeZone() is the owner's.
  */
-export function createFileActions({ send, openFolder, setup }) {
+export function createFileActions({ send, openFolder, setup, notesOpen = () => false, timeZone = () => "UTC" }) {
   const attempt = async (work) => {
     try {
       return await work();
@@ -58,15 +79,19 @@ export function createFileActions({ send, openFolder, setup }) {
   const change = (action) => ({ kind: _kind, label: _label, ...fields }) => attempt(async () => {
     const { ticket, steps } = await send({ action, ...fields });
     const last = steps.at(-1);
+    const run = () => attempt(async () => {
+      if (steps.some((step) => step.do === "note" || step.do === "append") && notesOpen()) {
+        return { text: "Feche a janela das Notas primeiro, para uma cópia não apagar a outra.", choices: [{ label: "Já fechei, fazer", run }, nothing] };
+      }
+      const { done, stopped } = await send({ action: "run", ticket });
+      if (stopped) return { text: `Parei no meio: ${done} de ${steps.length} feitos. O item seguinte mudou, já existe lá ou não pôde ser mexido.` };
+      if (AFTER[last.do]) return { text: AFTER[last.do] };
+      return { text: "Pronto.", choices: [open(action === "organize-downloads" ? "/Downloads" : last.to.slice(0, last.to.lastIndexOf("/")))] };
+    });
     return {
       text: action === "organize-downloads" ? "Vou fazer só isto. O que não está na lista fica onde está:" : "Vou fazer só isto:",
       items: steps.map((step) => DESCRIBE[step.do](step)),
-      choices: [{ label: steps.length === 1 ? "Fazer isto" : `Fazer os ${steps.length} passos`, run: () => attempt(async () => {
-        const { done, stopped } = await send({ action: "run", ticket });
-        if (stopped) return { text: `Parei no meio: ${done} de ${steps.length} feitos. O item seguinte mudou, já existe lá ou não pôde ser mexido.` };
-        return last.do === "trash" ? { text: "Está na Lixeira. Dá para restaurar no app Arquivos." }
-          : { text: "Pronto.", choices: [open(action === "organize-downloads" ? "/Downloads" : last.to.slice(0, last.to.lastIndexOf("/")))] };
-      }) }, nothing],
+      choices: [{ label: steps.length === 1 ? "Fazer isto" : `Fazer os ${steps.length} passos`, run }, nothing],
     };
   });
 
@@ -95,6 +120,9 @@ export function createFileActions({ send, openFolder, setup }) {
     "rename-file": change("rename-file"),
     "trash-file": change("trash-file"),
     "organize-downloads": change("organize-downloads"),
+    "create-note": change("create-note"),
+    "append-note": change("append-note"),
+    "create-reminder": (request) => change("create-reminder")({ ...request, timeZone: timeZone() }),
     "read-file": ({ path, question }) => attempt(async () => answer(await send({ action: "read-file", path, question }))),
   });
 }
