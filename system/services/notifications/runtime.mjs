@@ -42,6 +42,15 @@ function sameDraftContent(entry, draft) {
     && entry.destination?.target === draft.destination?.target;
 }
 
+// "Update 14 applied" says all that "update 13 applied" said: only the newest
+// unread one of its kind is news.
+function supersededBy(entry, draft) {
+  return !entry.read
+    && entry.sourceId === draft.sourceId
+    && draft.presentation?.id === "system-updates.applied"
+    && entry.presentation?.id === draft.presentation.id;
+}
+
 function sameStrings(left, right) {
   return left.length === right.length && left.every((item, index) => item === right[index]);
 }
@@ -209,7 +218,7 @@ export function createNotificationsRuntime({ store = null, now = Date.now } = {}
         createdAt,
         read: false,
       });
-      replaceEntries([entry, ...entries].slice(0, MAX_NOTIFICATIONS));
+      replaceEntries([entry, ...entries.filter((old) => !supersededBy(old, draft))].slice(0, MAX_NOTIFICATIONS));
       return entry;
     },
     setDoNotDisturb(enabled) {
