@@ -61,6 +61,7 @@ STATE = """
 const e = field();
 return JSON.stringify({ login: seen(C.login).length > 0, field: !!e, empty: !!e && !written(e), busy: seen(C.busy).length > 0,
   human: /just a moment|um momento|verify|verifica/i.test(document.title), path: location.host + location.pathname,
+  loading: /loading chatgpt conversation|carregando (a )?conversa/i.test(document.body ? document.body.innerText.slice(-400) : ''),
   size: document.body ? document.body.innerText.length : 0 });
 """
 WRITE = """
@@ -93,8 +94,12 @@ return JSON.stringify([...new Set(found)]);
 """
 # Only for a request made here, and only into this computer's own answer.
 ANSWERED = """
-const turn = [...document.querySelectorAll('[data-testid^="conversation-turn"], [data-message-author-role="assistant"]')].pop();
-return JSON.stringify({ text: String(turn ? turn.innerText : '').slice(0, 100000) });
+const page = String((document.querySelector('main') || document.body).innerText);
+const parts = page.split(/(?:^|\n)(?:O )?ChatGPT (?:said|disse):?[ \t]*\n/i);
+let text = parts.length > 1 ? parts.pop() : '';
+if (/(?:^|\n)(?:You said|Você disse):?[ \t]*\n/i.test(text)) text = '';
+text = text.split(/\n(?:Latest response|Resposta mais recente|Última resposta)[ \t]*\n/i)[0].trim();
+return JSON.stringify({ text: text.slice(0, 100000) });
 """
 PAINTING = re.compile(r"(criando|gerando|creating|generating|getting started)[^\n]{0,40}(imagem|image)|quase pronto|almost", re.I)
 FETCH = """
@@ -223,7 +228,7 @@ class AiCourier:
             if state.get("field"):
                 steady = steady + 1 if state.get("size") == size else 0
                 size = state.get("size")
-                if steady >= 3 and not state.get("busy"):
+                if steady >= 3 and not state.get("busy") and not state.get("loading"):
                     return state
             self.sleep(1)
         if state.get("human"):
@@ -323,7 +328,7 @@ class AiCourier:
                 # A picture is painted after the "stop" button is gone.
                 text = self.answered()
                 self.write_answer(address, text, False)
-                if PAINTING.search(text[-400:]) and quiet < 90:
+                if (not text or PAINTING.search(text[-400:])) and quiet < 90:
                     continue
             if quiet >= (4 if saw and device is not None else 20):
                 break
