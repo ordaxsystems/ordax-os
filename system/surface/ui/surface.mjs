@@ -433,14 +433,11 @@ function syncWindowNode(windowNode, app, windowState, state, index, area, locali
   }
 
   const localizedTitle = appTitle(localization, app);
-  const localizedDescription = appDescription(localization, app);
   syncAttribute(windowNode, "role", "region");
   syncAttribute(windowNode, "aria-label", localizedTitle);
   const titleGroup = windowNode.querySelector(".ordax-window-title-group");
   const titleNode = titleGroup?.querySelector(".ordax-window-title-text");
-  const descriptionNode = titleGroup?.querySelector("small");
   syncText(titleNode, localizedTitle);
-  syncText(descriptionNode, localizedDescription);
   const titlebar = windowNode.querySelector("[data-window-titlebar]");
   syncAttribute(
     titlebar, "aria-label",
@@ -489,7 +486,6 @@ function createWindow(app, windowState, state, index, area, localization) {
   identity.append(mark);
   const titleGroup = element("div", "ordax-window-title-group");
   titleGroup.append(element("h2", "ordax-window-title-text", appTitle(localization, app)));
-  titleGroup.append(element("small", "", appDescription(localization, app)));
   identity.append(titleGroup);
 
   const controls = element("div", "ordax-window-controls");

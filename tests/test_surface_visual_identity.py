@@ -129,9 +129,8 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
                 self.assertIn(declaration, css)
         self.assertIn("var(--ordax-button-bg)", account)
         self.assertIn("var(--ordax-button-text)", account)
-        self.assertIn(".ordax-account-navigation-item[data-active=\"true\"]", account)
-        self.assertIn(".ordax-system-navigation-item[data-active=\"true\"]", system)
-        self.assertIn("box-shadow: 0 0 10px", system)
+        page = (ROOT / "system" / "surface" / "ui" / "section-page.css").read_text(encoding="utf-8")
+        self.assertIn('.ordax-section-navigation-item[aria-current="page"]', page)
 
     def test_projects_styles_are_not_bundled_after_remove_first_cutover(self):
         self.assertFalse((ROOT / "system/apps/projects/projects.css").exists())

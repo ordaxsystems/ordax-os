@@ -390,8 +390,7 @@ kbd {
   min-width: 0;
 }
 
-.ordax-window-title-group .ordax-window-title-text,
-.ordax-window-title-group small {
+.ordax-window-title-group .ordax-window-title-text {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -403,12 +402,6 @@ kbd {
   font-weight: 650;
 }
 
-.ordax-window-title-group small {
-  max-width: 440px;
-  margin-top: 2px;
-  color: var(--ordax-muted);
-  font-size: 0.7rem;
-}
 
 .ordax-window-controls {
   display: flex;

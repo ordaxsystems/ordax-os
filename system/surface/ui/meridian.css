@@ -70,19 +70,18 @@
 [data-meridian] :is(.workspace-window,.ordax-window)[data-active="false"] {opacity:1;border-color:var(--md-border);box-shadow:var(--md-shadow-small);}
 [data-meridian] :is(.workspace-window,.ordax-window)[data-active="true"] {border-color:color-mix(in srgb,var(--md-accent) 42%,var(--md-border));box-shadow:var(--md-window-shadow),var(--md-shadow-small);}
 [data-meridian] :is(.workspace-window,.ordax-window):is([data-maximized="true"],[data-mode="maximized"]) {border:0;border-radius:0;box-shadow:none;}
-[data-meridian] :is(.workspace-window,.ordax-window) :is(.desktop-titlebar,.ordax-window-titlebar) {box-sizing:border-box;height:var(--ordax-window-titlebar-height);min-height:var(--ordax-window-titlebar-height);padding:var(--ordax-window-titlebar-padding);background:transparent;border-bottom:1px solid var(--md-border);}
+[data-meridian] :is(.workspace-window,.ordax-window) :is(.desktop-titlebar,.ordax-window-titlebar) {box-sizing:border-box;height:var(--ordax-window-titlebar-height);min-height:var(--ordax-window-titlebar-height);padding:var(--ordax-window-titlebar-padding);background:transparent;border-bottom:0;}
 [data-meridian] :is(.desktop-window-mark,.ordax-app-mark) {display:grid;place-items:center;width:var(--ordax-window-mark-size);height:var(--ordax-window-mark-size);flex:0 0 var(--ordax-window-mark-size);}
 [data-meridian] .desktop-window-mark svg {width:var(--md-dock-glyph-size);height:var(--md-dock-glyph-size);}
 [data-meridian] .desktop-window-title {align-items:center;gap:var(--md-space-2);color:var(--md-ink);font-size:var(--md-window-title-size);font-weight:560;}
 [data-meridian] .ordax-window-title-group .ordax-window-title-text {font-size:var(--md-window-title-size);font-weight:560;}
-[data-meridian] .ordax-window-title-group small {font-size:var(--md-window-subtitle-size);}
 [data-meridian] :is(.ordax-window-control,.workspace-window .desktop-window-controls button) {display:grid;place-items:center;width:var(--ordax-window-control-size);min-width:var(--ordax-window-control-size);height:var(--ordax-window-control-size);border-radius:var(--md-radius-small);}
 [data-meridian] :is(.ordax-window-control,.workspace-window .desktop-window-controls button) svg {width:var(--md-window-control-glyph-size);height:var(--md-window-control-glyph-size);}
 [data-meridian] :is(.ordax-window-control,.workspace-window .desktop-window-controls button):focus-visible {outline:2px solid var(--md-focus);outline-offset:1px;}
 [data-meridian] :is(.ordax-window-close,.workspace-window .window-close):is(:hover,:focus-visible) {background:var(--md-danger-soft);color:var(--md-danger);}
 [data-meridian] .workspace-navigation {border-top:1px solid var(--md-border);}
-[data-meridian] :is(.ordax-store-layout,.st-root) {background:var(--md-canvas);color:var(--md-ink);}
-[data-meridian] :is(.ordax-store-sidebar,.st-nav) {background:var(--md-subtle);border-color:var(--md-border);}
+[data-meridian] .st-root {background:var(--md-canvas);color:var(--md-ink);}
+[data-meridian] .st-nav {background:var(--md-subtle);border-color:var(--md-border);}
 [data-meridian] :is(.ordax-store-app-card,.st-card) {border-radius:14px;background:var(--md-surface);border-color:var(--md-border);}
 
 [data-meridian] .ordax-store-hero {background:var(--md-art-dark);color:var(--md-on-art);border-radius:16px;border-color:transparent;}
@@ -90,8 +89,6 @@
 [data-meridian] .ordax-store-hero-art {background:var(--md-art-dark);}
 [data-meridian] .ordax-store-hero-orbit {border-color:var(--md-art-light);color:var(--md-art-clay);}
 [data-meridian] .ordax-store-card {border-radius:14px;background:var(--md-surface);border-color:var(--md-border);}
-[data-meridian] .ordax-store-title {font-weight:500;letter-spacing:-.04em;}
-[data-meridian] .ordax-store-nav-item[aria-pressed=true] {background:var(--md-accent-soft);color:var(--md-accent);border-color:var(--md-border);}
 
 /* Shared app identity colors keep matching desktop shortcuts consistent across hosts. */
 [data-meridian] :is(.ordax-desktop-shortcut,.desktop-shortcut)[data-desktop-app="studio"] :is(.ordax-rail-icon,.app-icon) {background:var(--md-accent-soft);color:var(--md-accent);}

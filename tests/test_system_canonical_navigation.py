@@ -20,7 +20,7 @@ class SystemCanonicalNavigationTests(unittest.TestCase):
             self.assertIn(f'id: "{section_id}"', system)
         self.assertIn("validSystemSection", system)
         self.assertIn("data.systemSection", system.replace("dataset", "data"))
-        self.assertIn('aria-current', system)
+        self.assertIn('name: "system"', system)
         self.assertIn('activation.appId === "system"', system)
         self.assertIn("validSystemSection(activation.target)", system)
         self.assertNotIn("sectionId", system)
@@ -39,7 +39,7 @@ class SystemCanonicalNavigationTests(unittest.TestCase):
         self.assertIn('"system.overview.update.status.rolledBack": "Update rolled back"', catalog)
         self.assertIn('"system.overview.update.summary.activationReady": "Base ready for activation"', catalog)
         summary = system.split("const renderSummary = (view) => {", 1)[1].split("\n  const renderMemory = (view) => {", 1)[0]
-        header = system.split("const renderHeader = (view) => {", 1)[1].split("\n  const renderSectionNavigation = (view) => {", 1)[0]
+        header = system.split("createSectionPage(documentObject, {", 1)[1].split("});", 1)[0]
         for forbidden in (
             '"Resumo do sistema"', '"Versão do protótipo"', '"Entrega observada"',
             '"Gerenciamento de entrega não exposto neste host"', '"Atenção na atualização"',
@@ -117,9 +117,10 @@ class SystemCanonicalNavigationTests(unittest.TestCase):
         css = CSS.read_text(encoding="utf-8")
         native = NATIVE.read_text(encoding="utf-8")
         web = WEB.read_text(encoding="utf-8")
-        self.assertIn(".ordax-system-navigation {", css)
-        self.assertIn(".ordax-system-navigation-item", css)
-        self.assertIn('overflow-x: auto', css)
+        page = (ROOT / "system" / "surface" / "ui" / "section-page.css").read_text(encoding="utf-8")
+        self.assertIn(".ordax-section-page > .ordax-section-navigation", page)
+        self.assertIn("overflow-x:auto", page)
+        self.assertNotIn(".ordax-system-navigation", css)
         self.assertIn("mountUpdateControls(root, updateWatcher, appActivation, surface)", native)
         # System overview receives update history + the shared activation
         # channel in its own mount call (indentation changed with the

@@ -1,109 +1,11 @@
-.ordax-app-extension[data-app-extension="system-overview"] {
-  grid-column: 1 / -1;
-  min-height: 470px;
-  overflow: hidden;
-  border: 1px solid var(--ordax-border-soft);
-  border-radius: var(--ordax-radius-lg);
-  background: color-mix(in srgb, var(--ordax-panel) 72%, var(--ordax-window-bg));
-  box-shadow: var(--ordax-shadow-soft);
-}
-
 .ordax-app-extension[data-app-extension="system-overview"]:not([data-ordax-system-overview-view]) {
   padding: var(--ordax-space-5);
 }
 
-.ordax-system-view {
-  display: grid;
-  gap: 0;
-  color: var(--ordax-text);
-}
-
-.ordax-system-navigation {
-  display: flex;
-  gap: 5px;
-  padding: 9px 18px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-  border-bottom: 1px solid var(--ordax-border-soft);
-  background: color-mix(in srgb, var(--ordax-subtle-bg) 76%, transparent);
-}
-
-.ordax-system-navigation-item {
-  min-height: 34px;
-  flex: 0 0 auto;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: var(--ordax-radius-sm);
-  background: transparent;
-  color: var(--ordax-muted);
-  font: inherit;
-  font-size: 0.72rem;
-  font-weight: 620;
-  cursor: pointer;
-  transition:
-    background var(--ordax-motion-fast) var(--ordax-ease-standard),
-    border-color var(--ordax-motion-fast) var(--ordax-ease-standard),
-    color var(--ordax-motion-fast) var(--ordax-ease-standard);
-}
-
-.ordax-system-navigation-item:hover,
-.ordax-system-navigation-item:focus-visible {
-  border-color: var(--ordax-border-soft);
-  background: var(--ordax-hover-bg);
-  color: var(--ordax-text);
-  outline: 2px solid var(--ordax-focus);
-  outline-offset: 1px;
-}
-
-.ordax-system-navigation-item[data-active="true"] {
-  border-color: color-mix(in srgb, var(--ordax-accent) 34%, var(--ordax-border-soft));
-  background: var(--ordax-selected-bg);
-  color: var(--ordax-text);
-  box-shadow: inset 0 -2px 0 var(--ordax-accent);
-}
-
-.ordax-system-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 26px 28px 24px;
-  border-bottom: 1px solid var(--ordax-border-soft);
-  background:
-    radial-gradient(circle at 89% 17%, color-mix(in srgb, var(--ordax-accent) 10%, transparent), transparent 34%),
-    color-mix(in srgb, var(--ordax-panel) 42%, transparent);
-}
-
-.ordax-system-header-copy {
-  max-width: 630px;
-}
-
-.ordax-system-eyebrow,
-.ordax-system-section-kicker,
 .ordax-system-card-label {
   display: block;
   color: var(--ordax-muted);
-  font-size: 0.65rem;
-  font-weight: 720;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.ordax-system-title {
-  margin: 7px 0 0;
-  font-family: var(--ordax-font-display);
-  font-size: clamp(1.8rem, 3vw, 2.6rem);
-  font-weight: var(--ordax-title-weight);
-  letter-spacing: var(--ordax-tracking-tight);
-}
-
-.ordax-system-subtitle {
-  max-width: 590px;
-  margin: 8px 0 0;
-  color: var(--ordax-muted);
-  font-size: 0.82rem;
-  line-height: 1.5;
+  font-size: .875rem;
 }
 
 .ordax-system-health {
@@ -116,7 +18,7 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--ordax-panel) 52%, transparent);
   color: var(--ordax-muted);
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   font-weight: 650;
   white-space: nowrap;
 }
@@ -143,22 +45,16 @@
 
 .ordax-system-summary {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-bottom: 1px solid var(--ordax-border-soft);
-  background: color-mix(in srgb, var(--ordax-panel) 34%, transparent);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .75rem;
 }
 
 .ordax-system-card {
   position: relative;
   min-width: 0;
-  min-height: 116px;
-  padding: 18px 20px;
-  border-inline-end: 1px solid var(--ordax-border-soft);
-  background: color-mix(in srgb, var(--ordax-panel) 42%, transparent);
-}
-
-.ordax-system-card:last-child {
-  border-inline-end: 0;
+  padding: 1.125rem 1.25rem;
+  border-radius: var(--ordax-radius-lg);
+  background: color-mix(in srgb, var(--ordax-text) 6%, transparent);
 }
 
 .ordax-system-card-value {
@@ -174,7 +70,7 @@
   display: block;
   margin-top: 6px;
   color: var(--ordax-muted);
-  font-size: 0.68rem;
+  font-size: .8125rem;
   line-height: 1.35;
 }
 
@@ -228,7 +124,7 @@
   background: transparent;
   color: var(--ordax-text);
   font: inherit;
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   font-weight: 620;
   cursor: pointer;
   transition:
@@ -254,22 +150,8 @@
   cursor: not-allowed;
 }
 
-.ordax-system-resource-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  overflow: hidden;
-  border: 1px solid var(--ordax-border-soft);
-  border-radius: var(--ordax-radius-md);
-  background: color-mix(in srgb, var(--ordax-panel) 38%, transparent);
-}
-
-.ordax-system-resource-grid .ordax-system-card {
-  min-height: 110px;
-}
-
-.ordax-system-resource-grid .ordax-system-card:last-child {
-  border-inline-end: 0;
-}
+.ordax-system-resource-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }
+summary.ordax-system-section-title { cursor: pointer; }
 
 .ordax-system-placeholder,
 .ordax-system-message:empty,
@@ -283,7 +165,7 @@
   padding: 11px 13px;
   border-radius: var(--ordax-radius-sm);
   color: var(--ordax-muted);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   line-height: 1.5;
 }
 
@@ -334,13 +216,13 @@
 
 .ordax-system-fact dt {
   color: var(--ordax-muted);
-  font-size: 0.68rem;
+  font-size: 0.8125rem;
 }
 
 .ordax-system-fact dd {
   min-width: 0;
   margin: 0;
-  font-size: 0.74rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -349,7 +231,7 @@
   max-width: 760px;
   margin: -5px 0 14px;
   color: var(--ordax-muted);
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   line-height: 1.5;
 }
 
@@ -372,7 +254,7 @@
 
 .ordax-system-version-item strong {
   min-width: 0;
-  font-size: 0.74rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -381,7 +263,7 @@
   min-width: 0;
   color: var(--ordax-muted);
   font-family: var(--ordax-font-mono);
-  font-size: 0.66rem;
+  font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
 
@@ -390,7 +272,7 @@
   display: block;
   min-width: 0;
   color: var(--ordax-muted);
-  font-size: 0.62rem;
+  font-size: 0.8125rem;
   line-height: 1.4;
 }
 
@@ -411,10 +293,8 @@
 .ordax-system-history-title {
   margin: 0 0 2px;
   color: var(--ordax-muted);
-  font-size: 0.68rem;
+  font-size: 0.8125rem;
   font-weight: 720;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .ordax-system-history-items {
@@ -441,14 +321,14 @@
 
 .ordax-system-history-item strong {
   min-width: 0;
-  font-size: 0.76rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .ordax-system-history-item span {
   color: var(--ordax-muted);
-  font-size: 0.68rem;
+  font-size: 0.8125rem;
   white-space: nowrap;
 }
 
@@ -456,7 +336,7 @@
   grid-column: 1 / -1;
   color: var(--ordax-muted);
   font-family: var(--ordax-font-mono);
-  font-size: 0.63rem;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
@@ -489,7 +369,7 @@
 
 .ordax-system-capability strong {
   min-width: 0;
-  font-size: 0.76rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -498,7 +378,7 @@
   min-width: 0;
   color: var(--ordax-muted);
   font-family: var(--ordax-font-mono);
-  font-size: 0.63rem;
+  font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
 
@@ -507,17 +387,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .ordax-system-card:nth-child(2) {
-    border-inline-end: 0;
-  }
-
-  .ordax-system-card:nth-child(-n + 2) {
-    border-bottom: 1px solid var(--ordax-border-soft);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ordax-system-navigation-item,
+  
   .ordax-system-action {
     transition: none;
   }
@@ -550,13 +423,13 @@
 }
 
 .ordax-system-update-hero-detail {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--ordax-muted);
 }
 
 .ordax-system-technical {
   margin-top: 10px;
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   color: var(--ordax-muted);
 }
 

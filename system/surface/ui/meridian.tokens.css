@@ -124,13 +124,12 @@
   /* Rail utility targets are a physical CSS-pixel contract, independent of
      the product's 13px body type scale and any host font preference. */
   --md-sidebar-utility-size:44px;
-  --ordax-window-titlebar-height:3.375rem;
-  --ordax-window-titlebar-padding:.25rem .75rem .25rem .9375rem;
-  --ordax-window-mark-size:2.125rem;
-  --ordax-window-control-size:2.75rem;
+  --ordax-window-titlebar-height:2.75rem;
+  --ordax-window-titlebar-padding:0 .5rem 0 1rem;
+  --ordax-window-mark-size:1.625rem;
+  --ordax-window-control-size:2.5rem;
   --md-window-radius:.875rem;
-  --md-window-title-size:.875rem;
-  --md-window-subtitle-size:.6875rem;
+  --md-window-title-size:.9375rem;
   --md-window-control-glyph-size:1rem;
   --ordax-window-width:clamp(52.5rem,60vw,96rem);
   --ordax-window-gutter:clamp(2rem,3vw,6rem);
@@ -385,7 +384,7 @@
 :where([data-meridian] button) { background: transparent; border: 0; }
 /* One look for every action inside an app window: it must read as a button
    before the pointer finds it, and be easy to hit on a small touchpad. */
-.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"]) {
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"], [class*="-icon"]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -401,16 +400,16 @@
   line-height: 1.2;
   cursor: pointer;
 }
-.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"]):hover:not(:disabled) {
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"], [class*="-icon"]):hover:not(:disabled) {
   border-color: var(--md-accent);
   background: var(--md-accent-soft);
 }
-.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"]):is([class*="primary"], [data-primary], [type="submit"], .ordax-store-action) {
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"], [class*="-icon"]):is([class*="primary"], [data-primary], [type="submit"], .ordax-store-action) {
   border-color: var(--md-accent);
   background: var(--md-accent);
   color: var(--md-accent-text);
 }
-.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"]):disabled {
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"], [class*="-icon"]):disabled {
   border-style: dashed;
   background: transparent;
   color: var(--md-muted);

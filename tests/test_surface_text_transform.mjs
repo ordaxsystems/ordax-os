@@ -35,15 +35,10 @@ test("text-transform inventory: uppercase eyebrows only, no capitalize/lowercase
       if (match[1] === "uppercase") uppercase += 1;
     }
   }
-  assert.equal(uppercase, 23, "new uppercase owner must be reviewed for user text");
+  assert.equal(uppercase, 17, "new uppercase owner must be reviewed for user text");
 });
 
 test("literal modifiers cancel the eyebrow transform and tracking", async () => {
-  const account = await readFile(join(root, "system/surface/ui/account.css"), "utf8");
-  assert.match(
-    account,
-    /\.ordax-account-card-label\.ordax-account-card-label-literal\s*\{[^}]*letter-spacing:\s*0\.02em;[^}]*text-transform:\s*none;/,
-  );
   const meridian = await readFile(
     join(root, "system/surface/workspace/components/central/meridian.css"),
     "utf8",
@@ -53,21 +48,14 @@ test("literal modifiers cancel the eyebrow transform and tracking", async () => 
     /\.meridian-eyebrow>\.meridian-eyebrow-literal\s*\{[^}]*letter-spacing:\.02em;[^}]*text-transform:none;/,
   );
   // Static eyebrow copy keeps the designed uppercase.
-  assert.match(account, /\.ordax-account-eyebrow,\s*\.ordax-account-card-label\s*\{[^}]*text-transform:\s*uppercase;/);
   assert.match(meridian, /\.meridian-eyebrow\s*\{[^}]*text-transform:uppercase;/);
 });
 
 test("user text and identifiers inside labels render literal", async () => {
-  const account = await readFile(
-    join(root, "system/surface/ui/account-overview-controls.mjs"),
-    "utf8",
-  );
-  const repository = account.split("\n").find((line) => line.includes("repositoryFullName ??"));
-  assert.ok(repository?.includes("ordax-account-card-label-literal"), repository);
-  const conflict = account
-    .split("\n")
-    .find((line) => line.includes("account.memory.conflicts.item"));
-  assert.ok(conflict?.includes("ordax-account-card-label-literal"), conflict);
+  for (const name of ["account", "settings", "system", "store"]) {
+    const css = await readFile(join(root, `system/surface/ui/${name}.css`), "utf8");
+    assert.doesNotMatch(css, /text-transform:\s*uppercase/, name);
+  }
   const home = await readFile(
     join(root, "system/surface/workspace/components/central/meridian-home.tsx"),
     "utf8",
@@ -84,5 +72,4 @@ test("README carries the text-transform rule", async () => {
   const readme = await readFile(join(root, "system/surface/README.md"), "utf8");
   assert.match(readme, /## Text-transform rule/);
   assert.match(readme, /meridian-eyebrow-literal/);
-  assert.match(readme, /ordax-account-card-label-literal/);
 });

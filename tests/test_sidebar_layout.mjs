@@ -332,9 +332,9 @@ test("Web and Native windows share the Meridian chrome and titlebar control scal
     readFile(new URL("../system/surface/workspace/components/central/window-layer.tsx", import.meta.url), "utf8"),
     readFile(new URL("../system/surface/ui/surface.mjs", import.meta.url), "utf8"),
   ]);
-  assert.ok(tokens.includes("--ordax-window-titlebar-height:3.375rem"));
-  assert.ok(tokens.includes("--ordax-window-control-size:2.75rem"));
-  assert.ok(tokens.includes("--ordax-window-mark-size:2.125rem"));
+  assert.ok(tokens.includes("--ordax-window-titlebar-height:2.75rem"));
+  assert.ok(tokens.includes("--ordax-window-control-size:2.5rem"));
+  assert.ok(tokens.includes("--ordax-window-mark-size:1.625rem"));
   assert.ok(sharedStyles.includes(":is(.workspace-window,.ordax-window)"));
   assert.ok(sharedStyles.includes('[data-active="false"] {opacity:1'));
   assert.ok(sharedStyles.includes(':is([data-maximized="true"],[data-mode="maximized"])'));

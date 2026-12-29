@@ -151,20 +151,8 @@ export function mountOwnerDevApps({
     panel.replaceChildren(slot);
   };
 
-  // Notes for a project are one click away; the page gets the room first.
-  let roomGiven = false;
-  const giveRoom = () => {
-    const body = roomGiven ? null : root.querySelector(`[data-app-extension="${SLOT}"] .ordax-internet-body`);
-    if (!body) return;
-    roomGiven = true;
-    if (!body.classList.contains("project-collapsed")) {
-      body.closest(".ordax-internet-view")?.querySelector('[data-browser-action="more"]')?.click();
-    }
-  };
-
   const onRender = () => {
     provideSlot();
-    windowRef.queueMicrotask(giveRoom);
     for (const [tool, appId] of [["browser", "internet"], ["files", "files"]]) {
       const button = has(appId) ? root.querySelector(`[data-owner-tool="${tool}"]`) : null;
       if (button) button.dataset.active = String(surface.getActiveAppId() === appId);

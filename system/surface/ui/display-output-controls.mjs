@@ -56,7 +56,6 @@ export function mountDisplayOutputControls(container, {
 
   const section = make(documentObject, "section", "ordax-settings-section ordax-settings-display-capability");
   section.append(
-    make(documentObject, "span", "ordax-settings-section-kicker", translate("settings.display.host.kicker")),
     make(documentObject, "h4", "ordax-settings-section-title", translate("settings.display.host.title")),
     make(documentObject, "p", "ordax-settings-section-copy", translate("settings.display.host.description")),
   );

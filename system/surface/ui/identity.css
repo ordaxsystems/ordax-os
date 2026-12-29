@@ -364,9 +364,7 @@ body { background: var(--md-canvas); font-weight: 400; }
 }
 
 /* First-party headings use the product type system rather than landing type. */
-.ordax-settings-title,
-.ordax-system-title,
-.ordax-account-title,
+
 .ordax-quick-panel-header h2,
 .ordax-quick-battery-status strong,
 .ordax-notes-title,

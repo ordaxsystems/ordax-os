@@ -1203,7 +1203,8 @@ Eyebrow/kicker uppercase (`text-transform: uppercase`) is for static product
 copy only. User text and identifiers rendered inside an eyebrow or card label
 — Space name, repository full name, object id — keep their literal case and
 normal tracking through the literal modifier of the owning label
-(`meridian-eyebrow-literal`, `ordax-account-card-label-literal`); the visual
+(`meridian-eyebrow-literal`); Settings, System, Account and Store draw no
+uppercase labels at all; the visual
 transform must never rewrite a name or identifier being read (DOM text stays
 intact either way, so copy is not proof the reading is right).
 

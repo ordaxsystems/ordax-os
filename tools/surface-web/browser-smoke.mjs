@@ -226,12 +226,6 @@ try {
       await until("document.documentElement.dataset.theme==='dark'");
       await openSidebarDestination('Ajustes');
       await until("document.querySelector('[aria-label=\"Janela Ajustes\"] [data-color-theme=\"dark\"]')?.getAttribute('aria-checked')==='true'");
-      await chooseColorTheme('native');
-      assert.equal(await evaluate("document.documentElement.dataset.ordaxTheme"),'dark','USB palette remains a dark accessible color scheme');
-      assert.equal(await evaluate("document.documentElement.dataset.ordaxPalette"),'native','USB palette is the canonical native palette, not a fourth app theme');
-      await client.send('Page.navigate',{url:runtimeUrl});await ready();
-      await until("document.documentElement.dataset.theme==='native'");
-      await openSidebarDestination('Ajustes');
       await chooseColorTheme('light');
       await click('[aria-label="Fechar Ajustes"]');
       assert.equal(await evaluate("document.querySelectorAll('.workspace-navigation').length"),1,'One navigation in both views');

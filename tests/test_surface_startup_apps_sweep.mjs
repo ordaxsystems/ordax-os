@@ -98,6 +98,6 @@ test("no settings section is dedicated to startup apps", () => {
     controls,
     /import \{ SETTINGS_SECTIONS, isSettingsSection as validSettingsSection \} from "..\/..\/services\/surface\/settings-sections\.mjs";/,
   );
-  assert.match(controls, /for \(const section of SETTINGS_SECTIONS\)/);
+  assert.match(controls, /items: SETTINGS_SECTIONS\.map\(/);
   assert.ok(!sections.some((id) => /startup|autostart|login/.test(id)));
 });
