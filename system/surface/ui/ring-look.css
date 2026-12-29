@@ -98,7 +98,7 @@
 .ordax-shell[data-look="ring"][data-scene="app"] > .ordax-ring-top { display:none; }
 
 /* The shelf: big on the Central, a thin bar over the windows. */
-.ordax-shell.ordax-shell.meridian-native-workspace.meridian-workspace[data-look="ring"] .ordax-dock-shortcuts [data-owner-tool]:is([data-owner-tool="browser"], [data-owner-tool="files"], [data-owner-tool="remote-access"]):not([data-active="true"]),
+.ordax-shell.ordax-shell.meridian-native-workspace.meridian-workspace[data-look="ring"] .ordax-dock-shortcuts [data-owner-tool]:is([data-owner-tool="browser"], [data-owner-tool="files"], [data-owner-tool="remote-access"]:not([data-active="true"])),
 .ordax-shell.ordax-shell.meridian-native-workspace.meridian-workspace[data-look="ring"] .ordax-dock-shortcuts [data-dock-pinned-app]:is([data-dock-pinned-app="settings"], [data-dock-pinned-app="account"], [data-dock-pinned-app="system"]):not([data-open-window]),
 .ordax-shell.ordax-shell.meridian-native-workspace.meridian-workspace[data-look="ring"] :is(.ordax-presentation-toggle, .meridian-dock-divider, .ordax-dock-launcher) { display:none; }
 .ordax-shell.ordax-shell.meridian-native-workspace.meridian-workspace[data-look="ring"] .ordax-dock-shortcuts [data-shelf]:not([hidden]) { display:grid; }
@@ -169,7 +169,8 @@
 .ordax-ring-more { display:flex; gap:.5rem; margin-top:.75rem; }
 .ordax-ring-more > button { min-height:2.5rem; padding:0 .875rem; border:1px solid var(--ordax-border); border-radius:.75rem; background:none; color:inherit; font:inherit; font-size:.875rem; cursor:pointer; }
 .ordax-shell:not([data-look="ring"]) .ordax-ring-more { display:none; }
-@media (max-width:1199px) { .ordax-shell[data-look="ring"][data-scene="app"] .ordax-dock-shortcuts [data-shelf] > span:last-child { display:none; } }
+/* Over a window the shelf is icons; only the app in front keeps its name. */
+.ordax-shell[data-look="ring"][data-scene="app"].meridian-native-workspace.meridian-workspace .ordax-dock-shortcuts > .ordax-dock-shortcut:not([data-active="true"]) { gap:0; padding-inline:.375rem; font-size:0; }
 .ordax-shell[data-look="ring"] .ordax-quick-panel-notifications { inset-inline:auto 12px; }
 .ordax-shell[data-look="ring"][data-scene="home"] .ordax-quick-panel-notifications { top:4.25rem; bottom:auto; }
 .ordax-shell[data-look="ring"].meridian-native-workspace.meridian-workspace .meridian-taskbar-end .ordax-rail-power:not([hidden]) { display:grid; place-items:center; width:2.5rem; min-width:2.5rem; height:2.5rem; min-height:0; padding:0; border:0; border-radius:.625rem; background:none; color:var(--ordax-concept-lead); cursor:pointer; }
