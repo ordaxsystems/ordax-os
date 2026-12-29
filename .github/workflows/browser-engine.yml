@@ -2,10 +2,8 @@ name: Browser engine
 
 on:
   pull_request:
-    paths: ['bootstrap/browser-engine/**', '.github/workflows/browser-engine.yml']
-  push:
-    branches: [main]
-    paths: ['bootstrap/browser-engine/**', '.github/workflows/browser-engine.yml']
+    paths: ['bootstrap/browser-engine/**', 'system/surface/runtime/forge-engine.json', '.github/workflows/browser-engine.yml']
+  workflow_dispatch: # from main: builds again and publishes what the system pins
 
 permissions:
   contents: read
@@ -49,7 +47,7 @@ jobs:
   # The image is reproducible, so the pin is written before anything is
   # published: only the exact file the system already expects leaves here.
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 15
