@@ -689,6 +689,13 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
                         env=env, check=True, text=True, capture_output=True,
                     )
                     self.assertEqual(result.stdout, expected)
+                    if expected == "reload:0":
+                        # A Surface served from a release slot cannot be reloaded into new files.
+                        slot = subprocess.run(
+                            ["sh", "-ec", fn + '\nclassify_changes "$1" "$2"\nprintf "%s" "$APPLY_MODE"', "classify", base, head],
+                            env=dict(env, SURFACE_SYSTEM_ROOT="/state/ordax/releases/x/system"),
+                            check=True, text=True, capture_output=True)
+                        self.assertEqual(slot.stdout, "surface-restart")
 
     def test_supervisor_local_commit_gate_and_dirty_quarantine(self):
         text = SYSTEM_SUPERVISOR.read_text(encoding="utf-8")

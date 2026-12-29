@@ -136,6 +136,8 @@ CHECKOUT_ERROR=""
 UPDATE_JOB_PID=""
 SURFACE_PID=""
 SURFACE_STARTED_AT=0
+# Tree the running Surface serves; empty until it starts.
+SURFACE_SYSTEM_ROOT=""
 SURFACE_STALE_RECOVERY_ARMED=1
 # Diagnostic-only, one-shot Owner boot witness. This is not update state and
 # never authorizes an operation. It costs at most a few atomic writes per boot.
@@ -1697,6 +1699,7 @@ start_surface_from_system() {
     ORDAX_SOURCE_SHA="$surface_source_sha" \
         "$surface_entrypoint" &
     SURFACE_PID=$!
+    SURFACE_SYSTEM_ROOT=$surface_system_root
     SURFACE_STARTED_AT=$(epoch_now)
     log "Surface $surface_source_sha started as pid $SURFACE_PID"
 }
@@ -2346,6 +2349,13 @@ EOF
        [ "$supervisor_changed" -eq 0 ] && [ "$surface_host_changed" -eq 0 ] &&
        [ "$live_surface_changed" -eq 0 ]; then
         return 0
+    fi
+
+    # A Surface started from a release slot never reads the live checkout: a
+    # reload would show the same old files and still acknowledge the new SHA.
+    if [ "$live_surface_changed" -eq 1 ] && [ -n "${SURFACE_SYSTEM_ROOT:-}" ] &&
+       [ "$SURFACE_SYSTEM_ROOT" != "$SYSTEM_ROOT" ]; then
+        surface_host_changed=1
     fi
 
     # Hot reload: a change confined to live Surface files (UI/CSS/i18n,
