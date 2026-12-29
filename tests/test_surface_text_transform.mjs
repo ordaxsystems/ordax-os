@@ -35,7 +35,7 @@ test("text-transform inventory: uppercase eyebrows only, no capitalize/lowercase
       if (match[1] === "uppercase") uppercase += 1;
     }
   }
-  assert.equal(uppercase, 17, "new uppercase owner must be reviewed for user text");
+  assert.equal(uppercase, 12, "new uppercase owner must be reviewed for user text");
 });
 
 test("literal modifiers cancel the eyebrow transform and tracking", async () => {

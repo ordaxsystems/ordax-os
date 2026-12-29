@@ -9,11 +9,7 @@
 
 /* Backdrop: light that costs nothing to draw, or the bay. */
 .ordax-shell[data-look="ring"].meridian-native-workspace.meridian-workspace {
-  background:
-    radial-gradient(38% 46% at 50% 38%, rgb(214 140 62 / 30%), transparent 72%),
-    radial-gradient(70% 60% at 88% 78%, rgb(20 92 52 / 72%), transparent 74%),
-    radial-gradient(76% 70% at 10% 24%, rgb(8 58 104 / 78%), transparent 76%),
-    linear-gradient(180deg, #04161f, #06231f);
+  background:var(--ordax-ring-ground);
 }
 .ordax-shell[data-look="ring"][data-backdrop="photo"].meridian-native-workspace.meridian-workspace {
   background:
@@ -163,3 +159,15 @@
 .ordax-shell[data-look="ring"].meridian-native-workspace.meridian-workspace .meridian-taskbar-end .ordax-native-theme-toggle svg { color:var(--ordax-concept-lead); }
 [data-ordax-contrast="high"] .ordax-shell[data-look="ring"].meridian-native-workspace.meridian-workspace { background:var(--ordax-concept-solid); }
 @media (prefers-contrast: more) { .ordax-shell[data-look="ring"].meridian-native-workspace.meridian-workspace { background:var(--ordax-concept-solid); } }
+
+/* Loading, before anything else exists: the same ground, the ring turning, one line. */
+.ordax-boot-screen[data-look="ring"] { background:var(--ordax-ring-ground); color:var(--ordax-concept-ink); }
+.ordax-boot-screen[data-look="ring"]::before, .ordax-boot-screen[data-look="ring"]::after { content:none; }
+.ordax-boot-screen[data-look="ring"] .ordax-boot-screen-card { gap:1.25rem; padding:0; border:0; background:none; box-shadow:none; }
+.ordax-boot-screen[data-look="ring"] .ordax-boot-wordmark { font-size:2.5rem; font-weight:600; letter-spacing:-.02em; }
+.ordax-boot-screen[data-look="ring"] .ordax-boot-status { min-height:1.4em; color:var(--ordax-concept-muted); font-size:.9375rem; }
+.ordax-boot-screen[data-look="ring"][data-state="error"] .ordax-ring::after { background:var(--ordax-concept-peach-ink); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-ordax-motion="reduced"]) .ordax-boot-screen[data-look="ring"]:not([data-state="error"]) .ordax-ring::after { animation:ordax-ring-turn 1.6s linear infinite; }
+}
+@media (max-height: 420px) { .ordax-boot-screen[data-look="ring"] .ordax-ring { width:5rem; height:5rem; } }

@@ -70,8 +70,6 @@ test('inventory: backdrop-filter owners are the known mounted sheets', () => {
   const owners = mounted.filter((f) => /backdrop-filter:(?!\s*none\b)/.test(read(f))).sort();
   assert.deepEqual(owners, [
     'system/surface/ui/central.css',
-    'system/surface/ui/first-run.css',
-    'system/surface/ui/local-session-lock.css',
     'system/surface/workspace/components/central/styles.css',
     'system/surface/workspace/components/store/presentation/styles.css',
   ]);

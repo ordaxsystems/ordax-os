@@ -10,9 +10,11 @@ const bootTheme=read('system/composition/web/boot-theme.js');
 test('critical canvas pinned to meridian tokens',()=>{
   assert.match(tokens,/--md-canvas:#eef3f1/); assert.match(tokens,/--md-canvas:#061a20/);
   // Native host: critical paint stays inline (no public CSP governs it).
-  assert.match(native,/<html[^>]*data-meridian[^>]*style="background:#eef3f1;color-scheme:light"/);
+  // It is the ring ground, the same in both themes, so nothing flashes.
+  assert.match(read('system/surface/ui/tokens.css'),/--ordax-concept-bg: #04161f;/);
+  assert.match(native,/<html[^>]*data-meridian[^>]*style="background:#04161f;color-scheme:dark"/);
   assert.match(native,/<body style="margin:0;background:inherit/);
-  assert.match(native,/name="theme-color" content="#eef3f1"/);
+  assert.match(native,/name="theme-color" content="#04161f"/);
   assert.doesNotMatch(native,/<style/);
   // Web host: the public CSP forbids style attributes, so the same critical
   // paint is delivered by the boot sheet and the classic boot-theme script.
@@ -26,7 +28,7 @@ test('critical canvas pinned to meridian tokens',()=>{
 test('boot critical paint covers without overriding hidden',()=>{
   const boot=native.match(/id="ordax-boot-screen"[^>]*style="([^"]*)"/)[1];
   assert.match(boot,/position:fixed;inset:0/);
-  assert.match(boot,/background:var\(--ordax-bg,#eef3f1\)/);
+  assert.match(boot,/background:var\(--ordax-ring-ground,#04161f\);color:#f6f3e7/);
   assert.doesNotMatch(boot,/(^|;)display:/);
   // Web host: the boot screen carries no style attribute; the boot sheet
   // owns the cover, and its [hidden] rule keeps display authority.

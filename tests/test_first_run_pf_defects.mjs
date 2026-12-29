@@ -6,11 +6,10 @@ import { translateFirstRunText } from "../system/services/i18n/first-run.mjs";
 
 const src = readFileSync(new URL("../system/surface/ui/first-run.mjs", import.meta.url), "utf8");
 
-test("PF1 guidance/meta created once, translated per render", () => {
+test("PF1 guidance created once, translated per render; nothing decorative looks like a control", () => {
   assert.equal((src.match(/ordax-first-run-guidance/g) || []).length, 1);
-  assert.equal((src.match(/ordax-first-run-welcome-meta/g) || []).length, 1);
-  assert.match(src, /progressAccessibilityLabel\.textContent = translateFirstRunText/);
-  assert.doesNotMatch(src, /createTextNode\("Acessibilidade"\)/);
+  assert.match(src, /progressGuidance\.textContent = translateFirstRunText/);
+  assert.doesNotMatch(src, /welcome-meta|"Acessibilidade"/);
 });
 
 function fakeButton(action, dataset) {

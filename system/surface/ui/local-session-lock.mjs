@@ -115,12 +115,13 @@ export function mountLocalSessionLock(
         }
       : null;
 
+    const recoveryOpen = overlay.querySelector("details")?.open === true;
     overlay.replaceChildren();
     const card = documentObject.createElement("main");
     card.className = "ordax-local-session-lock-card";
-    const brand = documentObject.createElement("strong");
-    brand.className = "ordax-local-session-lock-brand";
-    brand.textContent = "OrdaX";
+    const ring = documentObject.createElement("span");
+    ring.className = "ordax-ring";
+    ring.setAttribute("aria-hidden", "true");
     const title = documentObject.createElement("h1");
     title.id = "ordax-local-session-lock-title";
     title.textContent = t("localSession.lock.title");
@@ -134,7 +135,9 @@ export function mountLocalSessionLock(
     form.className = "ordax-local-session-lock-form";
     form.dataset.localSessionUnlockForm = "";
     const label = documentObject.createElement("label");
-    label.textContent = t("localSession.lock.secretLabel");
+    const labelText = documentObject.createElement("span");
+    labelText.className = "ordax-lock-sr-only";
+    labelText.textContent = t("localSession.lock.secretLabel");
     const input = documentObject.createElement("input");
     input.type = "password";
     input.autocomplete = "current-password";
@@ -155,7 +158,7 @@ export function mountLocalSessionLock(
         );
       }
     }
-    label.append(input);
+    label.append(labelText, input);
     const button = documentObject.createElement("button");
     button.type = "submit";
     button.textContent = pending
@@ -168,14 +171,19 @@ export function mountLocalSessionLock(
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
     status.textContent = messageId ? t(messageId) : "";
-    const recovery = documentObject.createElement("p");
+    const recovery = documentObject.createElement("details");
     recovery.className = "ordax-local-session-lock-recovery";
-    recovery.dataset.localSessionRecoveryHint = "";
+    recovery.open = recoveryOpen;
+    const recoverySummary = documentObject.createElement("summary");
+    recoverySummary.textContent = t("localSession.lock.forgot");
+    const recoveryHint = documentObject.createElement("p");
+    recoveryHint.dataset.localSessionRecoveryHint = "";
     // Owner-device hint: the same field accepts the recovery code derived
     // from the owner's seeded key, and the MCP agent can restart the
     // Surface without the keyboard.
-    recovery.textContent = t("localSession.lock.recoveryHint");
-    card.append(brand, title, copy, form, status, recovery);
+    recoveryHint.textContent = t("localSession.lock.recoveryHint");
+    recovery.append(recoverySummary, recoveryHint);
+    card.append(ring, title, copy, form, status, recovery);
     overlay.append(card);
 
     queueMicrotask(() => {

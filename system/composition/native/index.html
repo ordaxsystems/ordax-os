@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="und" data-meridian style="background:#eef3f1;color-scheme:light">
+<html lang="und" data-meridian style="background:#04161f;color-scheme:dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#eef3f1" />
+    <meta name="theme-color" content="#04161f" />
     <title>OrdaX</title>
     <link rel="preload" href="../../surface/ui/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../../surface/ui/tokens.css" />
@@ -217,17 +217,16 @@
   <body style="margin:0;background:inherit;color:inherit;font-family:system-ui,sans-serif">
     <div
       id="ordax-boot-screen"
-      class="ordax-boot-screen" style="position:fixed;inset:0;z-index:10000;background:var(--ordax-bg,#eef3f1);color:var(--ordax-text,#12292d);text-align:center;padding-top:40vh"
+      class="ordax-boot-screen" style="position:fixed;inset:0;z-index:10000;background:var(--ordax-ring-ground,#04161f);color:#f6f3e7;text-align:center"
+      data-look="ring"
       data-state="loading"
       aria-busy="true"
       tabindex="-1"
     >
       <div class="ordax-boot-screen-card">
-        <span class="ordax-boot-mark" aria-hidden="true"></span>
+        <span class="ordax-ring" aria-hidden="true"></span>
         <strong class="ordax-boot-wordmark">OrdaX</strong>
-        <span class="ordax-boot-spinner" aria-hidden="true"></span>
-        <span class="ordax-boot-status" data-ordax-boot-status role="status" aria-live="polite" aria-atomic="true">OrdaX</span>
-        <span class="ordax-boot-progress" aria-hidden="true"></span>
+        <span class="ordax-boot-status" data-ordax-boot-status role="status" aria-live="polite" aria-atomic="true"></span>
       </div>
     </div>
     <div id="ordax-root" data-meridian></div>

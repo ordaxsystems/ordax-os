@@ -642,7 +642,7 @@ class NativeLocalSessionTests(unittest.TestCase):
         # The hint is localized: the lock card renders it next to the unlock
         # form (same field accepts the owner recovery code), and the catalog
         # documents both recovery paths in every locale.
-        self.assertIn('recovery.textContent = t("localSession.lock.recoveryHint")', lock)
+        self.assertIn('recoveryHint.textContent = t("localSession.lock.recoveryHint")', lock)
         self.assertIn("card.append(brand, title, copy, form, status, recovery)", lock)
         self.assertIn(
             '"localSession.lock.recoveryHint": "Esqueceu o PIN? Digite aqui o '
