@@ -12,7 +12,7 @@ class SettingsDeepLocalizationTests(unittest.TestCase):
         controls = CONTROLS.read_text(encoding="utf-8")
         for marker in (
             "PREFERENCE_PRESENTATION_IDS",
-            't("settings.preference.active")',
+            'const title = presentation?.title ? t(presentation.title)',
             't("settings.keyboard.title")',
             't("settings.keyboard.description")',
             't("settings.keyboard.marker.nextStart")',
@@ -32,7 +32,7 @@ class SettingsDeepLocalizationTests(unittest.TestCase):
     def test_network_uses_semantic_catalog_ids_and_locale_aware_time(self):
         controls = CONTROLS.read_text(encoding="utf-8")
         for marker in (
-            't("settings.network.title")',
+            't("settings.page.connection")',
             '"settings.network.description.management"',
             '"settings.network.interfaces.stale"',
             '"settings.network.management.stale"',
@@ -48,10 +48,9 @@ class SettingsDeepLocalizationTests(unittest.TestCase):
             self.assertIn(marker, controls)
         # Both observation paths must respect the locale and regional timezone.
         for timestamp in ("networkLastSuccessAt", "networkManagementLastSuccessAt"):
-            self.assertRegex(
-                controls,
-                rf"formatReceivedAt\(\s*{timestamp},\s*localization\.getLocale\(\),\s*resolveRegionalTimeZone\(preferenceSnapshot\)\s*\)",
-            )
+            self.assertIn(f"late({timestamp})", controls)
+        self.assertIn("formatReceivedAt(at, localization.getLocale(), zone())", controls)
+        self.assertIn("const zone = () => resolveRegionalTimeZone(preferenceSnapshot)", controls)
         for hardcoded in (
             '"Rede e conexões"',
             '"Procurar redes"',
@@ -93,9 +92,9 @@ class SettingsDeepLocalizationTests(unittest.TestCase):
         settings = SETTINGS_CATALOG.read_text(encoding="utf-8")
         network = NETWORK_CATALOG.read_text(encoding="utf-8")
         pairs = (
-            ('"settings.preference.appearance.title": "Tema do OrdaX"', '"settings.preference.appearance.title": "OrdaX theme"'),
+            ('"settings.preference.appearance.title": "Tema"', '"settings.preference.appearance.title": "Theme"'),
             ('"settings.keyboard.title": "Layout do teclado"', '"settings.keyboard.title": "Keyboard layout"'),
-            ('"settings.network.title": "Rede e conexões"', '"settings.network.title": "Network and connections"'),
+            ('"settings.page.connection": "Conexão"', '"settings.page.connection": "Connection"'),
             ('"settings.network.connectivity.online": "Conectado à rede"', '"settings.network.connectivity.online": "Host connectivity available"'),
         )
         for source, english in pairs:

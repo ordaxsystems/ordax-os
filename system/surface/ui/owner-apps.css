@@ -3,9 +3,9 @@
 .ordax-apps-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 .ordax-apps-button { min-height: 44px; padding: 10px 16px; border-radius: 10px; cursor: pointer; }
 .ordax-apps-button[aria-selected="true"] { font-weight: 700; text-decoration: underline; }
-.ordax-apps-field { display: flex; flex-direction: column; gap: 4px; }
+.ordax-apps-field { display: grid; grid-template-columns: minmax(5rem, 9rem) minmax(0, 1fr); align-items: center; gap: 10px; margin-block: 6px; }
 .ordax-apps-input { min-height: 44px; padding: 10px; border-radius: 8px; }
-textarea.ordax-apps-input { min-height: 120px; }
+textarea.ordax-apps-input { min-height: 96px; }
 .ordax-apps-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .ordax-apps-media-element, .ordax-apps-photo-preview { max-width: 100%; }
 .ordax-apps-photo-thumb { max-width: 160px; max-height: 120px; object-fit: cover; border-radius: 8px; cursor: pointer; }

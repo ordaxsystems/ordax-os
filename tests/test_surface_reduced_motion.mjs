@@ -50,7 +50,6 @@ test("inventory: every animation/transition sheet is reduced-motion covered or d
   // A new sheet must join one of those groups deliberately.
   const declaredCovered = new Set([
     "system/surface/ui/meridian.css",
-    "system/surface/ui/settings.css",
     "system/surface/ui/spaces/presentation/styles.css",
   ]);
   const uncovered = [];

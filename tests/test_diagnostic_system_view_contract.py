@@ -47,9 +47,12 @@ class SystemDiagnosticsReviewViewContractTests(unittest.TestCase):
         self.assertIn("system.diagnostics.review.events.unavailable", source)
         self.assertIn("system.diagnostics.review.events.empty", source)
         self.assertIn("system.diagnostics.review.freshness.staleDetail", source)
-        self.assertIn("esta ausência não é prova de que o sistema esteja sem problemas", catalog)
+        self.assertIn("isso não prova que está tudo bem", catalog)
         self.assertIn("Isso não é um atestado geral de saúde", catalog)
         self.assertIn("Isso não prova falha do supervisor", catalog)
+        # "No problems" is only said when every source could be read.
+        self.assertIn("review.eventCount === null", source)
+        self.assertIn('partial ? "system.diagnostics.review.partial" : "system.diagnostics.page.ok"', source)
         self.assertNotIn("Nenhum problema registrado", source)
         self.assertNotIn("Operando normalmente", source)
         self.assertNotIn("Sistema saudável", source)

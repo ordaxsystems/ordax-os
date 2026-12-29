@@ -34,8 +34,7 @@ test('legal links are underlined without hover or focus', async () => {
 
 test('status dots keep adjacent state text', async () => {
   const settings = await read('system/surface/ui/settings-overview-controls.mjs');
-  assert.match(settings, /ordax-settings-network-dot/);
-  assert.match(settings, /state: t\(stateMessageId\)/);
+  assert.match(settings, /value: t\(NETWORK_INTERFACE_STATE_MESSAGE_IDS\[entry\.state\]/);
   const notifications = await read('system/surface/ui/notification-center-controls.mjs');
   assert.match(notifications, /notifications\.level\.\$\{entry\.level\}/);
   assert.match(notifications, /markRead\.hidden = entry\.read;/);

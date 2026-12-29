@@ -96,7 +96,8 @@ export function mountDisplayOutputControls(container, {
   examplesButton.type = "button";
   examplesButton.dataset.settingsDisplayExamples = "true";
   controls.append(outputLabel, modeLabel, scaleLabel, actionRow, previewNote);
-  section.append(status, retryButton, controls, examplesButton);
+  section.append(status, retryButton, controls);
+  if (onExamples) section.append(examplesButton);
   container.replaceChildren(section);
 
   const selectedOutput = () => snapshot?.outputs.find((output) => output.id === outputSelect.value) ?? null;

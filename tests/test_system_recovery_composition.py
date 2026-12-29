@@ -25,7 +25,7 @@ class SystemRecoveryCompositionTests(unittest.TestCase):
         self.assertIn("createNativeRecoveryStatus", native)
         self.assertIn("recoveryStatus,", native)
         self.assertIn("assertRecoveryStatusPort", ui)
-        self.assertIn("renderRecovery(view)", ui)
+        self.assertIn("renderSafety(", ui)
         self.assertIn("systemRecoveryRefresh", ui)
         self.assertIn('"/__ordax/native/recovery-status"', adapter)
         self.assertNotIn("rollback(", adapter)

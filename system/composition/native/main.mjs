@@ -1,3 +1,4 @@
+import { createSystemTools } from "../../surface/ui/system-tools.mjs";
 import { hasNativeHostBridge, postNativeHostMessage } from "../../adapters/native/host-bridge.mjs";
 import { mountOwnerToolShortcuts } from "../../adapters/native/owner-tools.mjs";
 import { createNativeIsolatedComponentModuleImporter } from "../../adapters/native/isolated-component-executor.mjs";
@@ -1363,157 +1364,35 @@ async function start() {
   let storeCatalog = createUnavailableAppStoreCatalogPort();
   let storeOverviewControls = null;
   let systemOverviewControls = null; // lazy: mounted after first paint
-  // Owner terminal inside the System window extension slot, mounted when
-  // the window first renders (slot is created by the shell on open).
-  let terminalControls = null;
-  let ownerNotesControls = null;
-  let fileSearchControls = null;
-  let browserVaultControls = null;
-  let devtoolsControls = null;
-  let ownerSlotControlsMounted = false;
-  let ownerSlotControlsLoading = false;
-  let fileSearchLoading = false;
-  let browserVaultLoading = false;
-  const browserOwnerBridge = createBrowserOwnerBridge(window);
-  let terminalLoading = false;
-  // Owner slot controls (media/notes/backup/calendar/devtools/apps,
-  // file search, browser vault) only mount inside a window slot the
-  // shell creates on open, so their modules must not be parsed before
-  // first paint either -- the same rule the terminal already followed.
-  // Each loads through dynamic import() when its slot first exists;
-  // the MutationObserver below re-runs on the next render if the
-  // window closed while the module was loading, and a failed load is
-  // reported by name and retried on the next render instead of
-  // leaving the slot silently empty forever.
-  const mountTerminalWhenReady = () => {
-    // Files consome o fileSearch na própria janela quando ela existe;
-    // senão cai no slot do Sistema (sempre alcançável, sem duplicar).
-    if (!fileSearchControls && !fileSearchLoading) {
-      const filesSlot = (ownerDevApps?.has("files") ? null : root.querySelector(
-        '[data-window-id="files"] [data-app-extension], [data-window-id="files"] .ordax-app-panel',
-      )) ?? root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
-      if (filesSlot) {
-        fileSearchLoading = true;
-        void import("../../surface/ui/file-search-controls.mjs")
-          .then(({ mountFileSearchControls }) => {
-            if (!filesSlot.isConnected || fileSearchControls) return;
-            fileSearchControls = mountFileSearchControls(filesSlot, {
-              documentObject: root.ownerDocument,
-              port: fileSearch,
-              translate: (id, params) => surface.localization.translate(id, params),
-            });
-          })
-          .catch((error) => reportClientDiagnostic("file-search-controls", error))
-          .finally(() => { fileSearchLoading = false; });
-      }
-    }
-    // Senhas/extensões na janela Internet quando existe; senão Sistema.
-    if (!browserVaultControls && !browserVaultLoading) {
-      const internetSlot = (ownerDevApps?.has("internet") ? null : root.querySelector(
-        '[data-window-id="internet"] [data-app-extension], [data-window-id="internet"] .ordax-app-panel',
-      )) ?? root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
-      if (internetSlot) {
-        browserVaultLoading = true;
-        void import("../../surface/ui/browser-vault-controls.mjs")
-          .then(({ mountBrowserVaultControls }) => {
-            if (!internetSlot.isConnected || browserVaultControls) return;
-            browserVaultControls = mountBrowserVaultControls(internetSlot, {
-              documentObject: root.ownerDocument,
-              translate: (id, params) => surface.localization.translate(id, params),
-              bridge: browserOwnerBridge,
-              getActiveTabId: () => browserSession.getSnapshot().activeTabId,
-            });
-          })
-          .catch((error) => reportClientDiagnostic("browser-vault-controls", error))
-          .finally(() => { browserVaultLoading = false; });
-      }
-    }
-    const slot = root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
-    if (!slot) return;
-    // Labels from the i18n catalog (terminal.*/media.*, 5 locales).
-    const translate = (id, params) => surface.localization.translate(id, params);
-    if (!ownerSlotControlsMounted && !ownerSlotControlsLoading) {
-      ownerSlotControlsLoading = true;
-      void Promise.all([
-        import("../../surface/ui/owner-media-controls.mjs"),
-        import("../../surface/ui/owner-notes-controls.mjs"),
-        import("../../surface/ui/owner-backup-controls.mjs"),
-        import("../../surface/ui/calendar-contacts-controls.mjs"),
-        import("../../surface/ui/devtools-controls.mjs"),
-      ]).then(([mediaModule, notesModule, backupModule, calendarModule, devtoolsModule]) => {
-        if (!slot.isConnected || ownerSlotControlsMounted) return;
-        ownerSlotControlsMounted = true;
-        mediaModule.mountOwnerMediaControls(slot, { documentObject: root.ownerDocument, translate });
-        // Notas/tarefas locais do dono, sem conta, no mesmo slot do Sistema.
-        ownerNotesControls = notesModule.mountOwnerNotesControls(slot, {
-          documentObject: root.ownerDocument,
-          port: ownerSystemPorts?.notesTasks ?? null,
-          translate,
-        });
-        // Backup do dono: consumidor UI da porta owner-backup (export/
-        // inspect/restore), mesmo slot, sem conta. Sem port diz indisponível.
-        backupModule.mountOwnerBackupControls(slot, {
-          documentObject: root.ownerDocument,
-          port: ownerSystemPorts?.backup ?? null,
-          translate,
-        });
-        // Calendário/contatos locais do dono, sem conta/sync, mesmo slot.
-        calendarModule.mountCalendarContactsControls(slot, {
-          documentObject: root.ownerDocument,
-          port: ownerSystemPorts?.calendarContacts ?? null,
-          translate,
-        });
-        // Devtools do dono (git/editor/containers/vm/ssh/sync), mesmo slot;
-        // sem ownerSystemPorts.devtools monta honesto como indisponível.
-        devtoolsControls = devtoolsModule.mountDevtoolsControls(slot, {
-          documentObject: root.ownerDocument,
-          port: typeof ownerSystemPorts?.devtools === "function"
-            ? { devtools: ownerSystemPorts.devtools }
-            : null,
-          translate,
-        });
-      })
-        .catch((error) => reportClientDiagnostic("owner-slot-controls", error))
-        .finally(() => { ownerSlotControlsLoading = false; });
-    }
-    if (terminalControls || terminalLoading) return;
-    terminalLoading = true;
-    void import("../../surface/ui/terminal-controls.mjs")
-      .then(({ mountTerminalControls }) => {
-        // The System window may have closed while the module loaded; the
-        // observer re-runs on the next render and mounts into the live slot.
-        if (!slot.isConnected || terminalControls) return;
-        terminalControls = mountTerminalControls(slot, {
-          documentObject: root.ownerDocument,
-          port: ownerSystemPorts?.terminal ?? null,
-          translate,
-        });
-      })
-      .catch((error) => reportClientDiagnostic("terminal-controls", error))
-      .finally(() => { terminalLoading = false; });
-  };
-  mountTerminalWhenReady();
-  let ownerAppsControls = null;
-  let ownerAppsLoading = false;
-  const mountOwnerAppsWhenReady = () => {
-    const slot = root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
-    if (!slot || ownerAppsControls || ownerAppsLoading) return;
-    ownerAppsLoading = true;
-    void import("../../surface/ui/owner-apps-controls.mjs")
-      .then(({ mountOwnerAppsControls }) => {
-        if (!slot.isConnected || ownerAppsControls) return;
-        ownerAppsControls = mountOwnerAppsControls(slot, {
-          documentObject: root.ownerDocument,
-          translate: (id, params) => surface.localization.translate(id, params),
-          port: ownerSystemPorts?.apps ?? null,
-        });
-      })
-      .catch((error) => reportClientDiagnostic("owner-apps-controls", error))
-      .finally(() => { ownerAppsLoading = false; });
-  };
-  mountOwnerAppsWhenReady();
-  const terminalObserver = new MutationObserver(() => { mountTerminalWhenReady(); mountOwnerAppsWhenReady(); });
-  terminalObserver.observe(root, { childList: true, subtree: true });
+  // Owner tools: pages of the System window. Their modules load only when
+  // the person first opens one, never before first paint.
+  const translateTool = (id, params) => surface.localization.translate(id, params);
+  const toolOptions = (port) => ({ documentObject: root.ownerDocument, translate: translateTool, port: port ?? null });
+  const systemTools = createSystemTools([
+    { id: "calendar", load: async (place) => (await import("../../surface/ui/calendar-contacts-controls.mjs"))
+      .mountCalendarContactsControls(place, toolOptions(ownerSystemPorts?.calendarContacts)) },
+    { id: "tasks", load: async (place) => (await import("../../surface/ui/owner-notes-controls.mjs"))
+      .mountOwnerNotesControls(place, toolOptions(ownerSystemPorts?.notesTasks)) },
+    { id: "apps", load: async (place) => (await import("../../surface/ui/owner-apps-controls.mjs"))
+      .mountOwnerAppsControls(place, toolOptions(ownerSystemPorts?.apps)) },
+    { id: "search", load: async (place) => (await import("../../surface/ui/file-search-controls.mjs"))
+      .mountFileSearchControls(place, toolOptions(fileSearch)) },
+    { id: "passwords", load: async (place) => (await import("../../surface/ui/browser-vault-controls.mjs"))
+      .mountBrowserVaultControls(place, {
+        documentObject: root.ownerDocument,
+        translate: translateTool,
+        bridge: createBrowserOwnerBridge(window),
+        getActiveTabId: () => browserSession.getSnapshot().activeTabId,
+      }) },
+    { id: "capture", load: async (place) => (await import("../../surface/ui/owner-media-controls.mjs"))
+      .mountOwnerMediaControls(place, { documentObject: root.ownerDocument, translate: translateTool }) },
+    { id: "terminal", load: async (place) => (await import("../../surface/ui/terminal-controls.mjs"))
+      .mountTerminalControls(place, toolOptions(ownerSystemPorts?.terminal)) },
+    // Without a devtools port the panel names itself unavailable.
+    { id: "devtools", load: async (place) => (await import("../../surface/ui/devtools-controls.mjs"))
+      .mountDevtoolsControls(place, toolOptions(typeof ownerSystemPorts?.devtools === "function"
+        ? { devtools: ownerSystemPorts.devtools } : null)) },
+  ], { onError: (id, error) => reportClientDiagnostic(`system-tool-${id}`, error) });
   const updateControls = mountUpdateControls(root, updateWatcher, appActivation, surface);
   const powerControls = mountPowerControls(root, powerActions, surface, updateWatcher);
 
@@ -1667,6 +1546,7 @@ async function start() {
       selectedSpaceIntelligence,
       recoveryStatus,
       desktopProductRuntimeStatus,
+      systemTools,
       );
     } catch (error) {
       reportClientDiagnostic("system-overview", error);
@@ -2094,8 +1974,7 @@ async function start() {
       unsubscribeStoreCapabilityDiscovery?.();
       verifiedSemanticsRefresh?.dispose();
       nativeCapabilityDiscovery = null;
-      terminalObserver.disconnect();
-      terminalControls?.destroy?.();
+      systemTools.destroy();
       localSessionLock?.destroy();
       firstRun?.destroy();
       disposeFileDropGuard();

@@ -76,18 +76,20 @@ test("no Surface promise of default app or open-with without a wired flow", () =
 
 test("settings sections and preferences carry no default-app choice", () => {
   // Sections live in their canonical owner module now; the Settings view
-  // and the navigation search both render/index from it. Exactly nine.
+  // and the navigation search both render/index from it. The whole list.
   const sections = SETTINGS_SECTIONS.map((section) => section.id);
   assert.deepEqual(sections, [
     "appearance",
-    "audio",
     "display",
-    "accessibility",
-    "regional",
+    "audio",
     "network",
-    "intelligence",
-    "security",
+    "devices",
     "notifications",
+    "security",
+    "backup",
+    "regional",
+    "accessibility",
+    "intelligence",
   ]);
   assert.ok(
     !sections.some((id) => /(^|-)apps?(-|$)|default|files?/.test(id)),

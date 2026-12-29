@@ -121,7 +121,7 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("let metricsPrimed = false", source)
         self.assertIn("let historyPrimed = false", source)
         self.assertIn("let recoveryPrimed = false", source)
-        self.assertIn('["overview", "storage", "diagnostics"].includes(activeSection)', source)
+        self.assertIn('["overview", "storage", "diagnostics", "about"].includes(activeSection)', source)
         self.assertIn('if (activeSection === "updates")', source)
         self.assertIn("historyPrimed = false;\n      refreshVisibleSection();", source)
         tail = source.split("const unsubscribeUpdate = updatePort?.subscribe(", 1)[1]
@@ -361,14 +361,14 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("assertUpdateStatusPort", overview)
         self.assertIn("assertUpdateHistoryPort", overview)
         self.assertIn("assertSystemMetricsPort", overview)
-        self.assertIn('t("system.history.title")', overview)
-        self.assertIn('t("system.about.delivery.description")', overview)
+        self.assertIn('t("system.page.releases")', overview)
+        self.assertIn('t("system.about.delivery.unavailable")', overview)
         self.assertIn("assertComponentManager", overview)
         self.assertIn("validateComponentManagerSnapshot", overview)
-        self.assertIn('t("system.components.versionsTitle")', overview)
-        self.assertIn('"system.components.releaseMode.bundled"', overview)
-        self.assertIn('"system.components.releaseMode.componentSlot"', overview)
-        self.assertIn('"system.components.version.detail.bundled"', overview)
+        self.assertIn('t("system.components.scope.title")', overview)
+        self.assertIn('"system.components.channel.systemBundle"', overview)
+        self.assertIn('"system.components.channel.independent"', overview)
+        self.assertIn('"system.components.channel.developmentGit"', overview)
         self.assertIn("services/update/presentation.mjs", overview)
         self.assertIn("createSectionPage(", overview)
         self.assertIn("../../surface/ui/system.css", native_html)
@@ -406,7 +406,7 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn('"network.quick.action.disconnect"', overview)
         self.assertIn('"settings.network.action.forget"', overview)
         self.assertIn('"network.quick.action.reconnect"', overview)
-        self.assertIn('input.type = "password"', overview)
+        self.assertIn('type: "password"', overview)
         self.assertIn('input.value = ""', overview)
         self.assertIn("shouldSubmitTextInputOnEnter(event)", overview)
         self.assertIn('event.key === "Escape"', overview)
@@ -557,7 +557,7 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("updateSnapshot.runtimeSurfaceSha", overview)
         self.assertIn('t("system.overview.delivery.number"', overview)
         self.assertIn("America/Bahia", overview)
-        self.assertIn('t("system.updates.fact.runtimeSurface")', overview)
+        self.assertIn('add("runtimeSurface", updateSnapshot.runtimeSurfaceSha', overview)
         self.assertIn('target: "updates"', controls)
 
     def test_shared_preference_path_has_no_platform_storage_shortcut(self):
@@ -701,6 +701,8 @@ class SurfaceUiContractTests(unittest.TestCase):
                 # ordax.local), shown as text for the owner to type on
                 # another device; never fetched or loaded as an asset.
                 text = text.replace('"https://ordax.local:17641"', '""')
+            # The name of the SVG language, never an address to fetch.
+            text = text.replace('"http://www.w3.org/2000/svg"', '""')
             self.assertNotIn("http://", text, path)
             self.assertNotIn("https://", text, path)
             self.assertNotIn("cdn.", text.lower(), path)

@@ -57,7 +57,7 @@ test('favorite shortcuts mirror the same confirmation states', () => {
 });
 
 test('native Settings and the README keep the success-state rule', () => {
-  assert.match(nativeSettings, /\["pending", "saved", "session-only"\]\.includes\(persistence\)/);
+  assert.match(nativeSettings, /\["pending", "session-only"\]\.includes\(persistence\)/);
   assert.match(nativeSettings, /settings\.preference\.persistence\.\$\{persistence\}/);
   assert.match(readme, /Success state rule/);
   assert.match(readme, /not-written.*pending.*saved.*session-only/s);

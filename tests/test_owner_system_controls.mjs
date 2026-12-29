@@ -92,17 +92,17 @@ test("system panel renders cards and wires actions, failure named", async () => 
     },
     disk: { usage: async () => ({ filesystem: { percentUsed: 42 }, cache: { cleanableBytes: 5e6 }, areas: [] }), cleanCaches: async () => ({ ok: true }) },
     powerCapabilities: async () => ({ suspend: { available: true }, hibernate: { available: false, reason: "hibernate-swap-resume-absent" } }),
-    backup: { export: async () => ({ archive: "/state/backup.tar.gz" }), inspect: async () => ({}), restore: async () => { calls.push(["restore"]); return { ok: true }; } },
+    backup: { list: async () => ({ ok: true, backups: [{ archive: "/state/backup.tar.gz", at: 1767000000, bytes: 5e6 }] }), export: async () => ({ ok: true }), restore: async (archive) => { calls.push(["restore", archive]); return { ok: true }; } },
     secureBoot: async () => ({ status: "enabled" }),
     localApps: { list: async () => ({ apps: [{ id: "a1", name: "App" }] }), uninstall: async () => ({ ok: true }) },
     localAccounts: { list: async () => ({ accounts: [{ id: "u1", displayName: "Ana", isActive: true }] }), create: async () => ({}), switch: async () => ({}), remove: async () => ({}) },
-    routines: { list: async () => ({ routines: [{ id: "r1", name: "Bom dia", time: "08:00" }] }), upsert: async () => ({}), remove: async () => ({}), runDue: async () => ({ ok: true }) },
+    routines: { list: async () => ({ routines: [{ id: "r1", name: "Bom dia", time: "08:00" }] }), upsert: async (r) => { calls.push(["routine", r.id, r.action.type]); return {}; }, remove: async () => ({}), runDue: async () => ({ ok: true }) },
   };
   const mounted = mountOwnerSystemControls(container, { documentObject: doc, ports, group: "system" });
   await tick(); await tick();
   const nodes = container.walk();
   const cards = nodes.filter((n) => n.dataset.ownerCard).map((n) => n.dataset.ownerCard);
-  assert.deepEqual(cards, ["devices", "disk", "power-capabilities", "brightness", "backup", "secure-boot", "local-apps", "local-accounts", "routines"]);
+  assert.deepEqual(cards, ["devices", "installer", "disk", "power-capabilities", "brightness", "backup", "secure-boot", "local-apps", "local-accounts", "routines"]);
   const text = nodes.map((n) => n.textContent).join(" ");
   assert.match(text, /HP/);
   assert.match(text, /42%/);
@@ -122,7 +122,10 @@ test("system panel renders cards and wires actions, failure named", async () => 
   restore.click(); await tick();
   assert.equal(calls.filter(([c]) => c === "restore").length, 0);
   restore.click(); await tick();
-  assert.equal(calls.filter(([c]) => c === "restore").length, 1);
+  assert.deepEqual(calls.filter(([c]) => c === "restore"), [["restore", "/state/backup.tar.gz"]]);
+  // One press keeps a copy every day, through the same routines.
+  nodes.find((n) => n.dataset.ownerAction === "backup-daily").click(); await tick();
+  assert.deepEqual(calls.filter(([c]) => c === "routine"), [["routine", "daily-backup", "backup"]]);
   mounted.destroy();
   assert.equal(container.children.length, 0);
 });
@@ -267,7 +270,7 @@ test("network and notifications groups mount their cards; missing port named", a
 
   const empty = new FakeNode("div"); empty.ownerDocument = doc;
   mountOwnerSystemControls(empty, { documentObject: doc, ports: null, group: "notifications" });
-  assert.match(empty.walk().map((n) => n.textContent).join(" "), /Indisponível neste host/);
+  assert.match(empty.walk().map((n) => n.textContent).join(" "), /Não disponível neste computador/);
 });
 
 test("notifications card opens the entry destination through the activation port", async () => {

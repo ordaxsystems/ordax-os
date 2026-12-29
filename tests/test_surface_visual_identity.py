@@ -117,7 +117,8 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
     def test_account_and_system_views_follow_shared_surface_materials(self):
         account = ACCOUNT_CSS.read_text(encoding="utf-8")
         system = SYSTEM_CSS.read_text(encoding="utf-8")
-        for css in (account, system):
+        page = (ROOT / "system" / "surface" / "ui" / "section-page.css").read_text(encoding="utf-8")
+        for css in (account, system + page):
             for declaration in (
                 "var(--ordax-panel)",
                 "var(--ordax-accent)",
@@ -141,14 +142,11 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
         self.assertIn("--ordax-accent", tokens)
 
     def test_settings_previews_match_canonical_light_and_dark_palettes(self):
-        css = SETTINGS_CSS.read_text(encoding="utf-8")
-        previews = css[css.index('.ordax-settings-theme-preview {'):]
-        self.assertNotRegex(previews, r'#[a-fA-F0-9]{3,8}\b')
-        for token in ('app-bg', 'rail-bg', 'accent', 'text', 'muted'):
-            self.assertIn(f'var(--ordax-{token})', previews)
-        tokens = (SURFACE / 'tokens.css').read_text(encoding='utf-8')
-        for theme in ('light', 'dark'):
-            self.assertIn(f'[data-theme-preview="{theme}"]', tokens)
+        page = (SURFACE / "section-page.css").read_text(encoding="utf-8")
+        kit = (SURFACE / "page-kit.mjs").read_text(encoding="utf-8")
+        self.assertIn(".ordax-page-preview {", page)
+        self.assertIn('.ordax-page-preview[data-scheme="light"]', page)
+        self.assertIn("element.dataset.scheme = scheme", kit)
 
     def test_accessible_palette_contrast_in_both_materials(self):
         css = (SURFACE / 'tokens.css').read_text(encoding='utf-8')

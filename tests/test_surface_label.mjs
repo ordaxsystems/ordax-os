@@ -65,8 +65,9 @@ test("toggle row text acts as the label and verb-named actions are plain buttons
   assert.match(firstRun, /ordax-first-run-aura-row-copy-toggle/);
   assert.match(firstRun, /copy\.addEventListener\("click", \(\) => control\.click\(\)\)/);
   const settings = read("system/surface/ui/settings-overview-controls.mjs");
-  assert.match(settings, /dndCopy\.addEventListener\("click", \(\) => dndButton\.click\(\)\)/);
-  assert.match(settings, /copy\.addEventListener\("click", \(\) => action\.click\(\)\)/);
+  assert.match(settings, /kit\.toggle\(\{ on: quiet, name: t\("settings\.notifications\.dnd\.title"\)/);
+  assert.match(read("system/surface/ui/page-kit.mjs"), /const toggle = [\s\S]*?setAttribute\("aria-label", name\)/,
+    "a switch is named by the setting");
   const connector = settings.slice(settings.indexOf("settingsConnectorToggle") - 400, settings.indexOf("settingsConnectorToggle") + 200);
   assert.doesNotMatch(connector, /role", "switch"|aria-checked/, "a switch is named by the setting, not by the verb");
 });

@@ -18,17 +18,9 @@ test("home tagline and system values wrap instead of truncating", () => {
   const tagline = ruleBody(identity, ".meridian-native-workspace .ordax-home-tagline");
   assert.doesNotMatch(tagline, /text-overflow:\s*ellipsis|white-space:\s*nowrap/);
 
-  const system = read("system/surface/ui/system.css");
-  for (const selector of [
-    ".ordax-system-card-value",
-    ".ordax-system-fact dd",
-    ".ordax-system-version-item strong",
-    ".ordax-system-version-item span",
-    ".ordax-system-history-item strong",
-    ".ordax-system-capability strong",
-    ".ordax-system-capability small",
-  ]) {
-    const body = ruleBody(system, selector);
+  const page = read("system/surface/ui/section-page.css");
+  for (const selector of [".ordax-page-row-copy > strong", ".ordax-page-row-copy > span"]) {
+    const body = page.match(/\.ordax-page-row-copy[^{]*\{[^}]*\}/g).join("");
     assert.doesNotMatch(body, /text-overflow:\s*ellipsis|white-space:\s*nowrap/, selector);
     assert.match(body, /overflow-wrap:\s*anywhere/, selector);
   }
@@ -42,9 +34,7 @@ test("truncated labels carry their own full text as title", () => {
     ["system/surface/ui/account-overview-controls.mjs", "identityName.title = sessionSnapshot.displayName"],
     ["system/surface/ui/space-switcher-controls.mjs", "optionName.title = space.name"],
     ["system/surface/ui/space-switcher-controls.mjs", "title.title = nextTitle"],
-    ["system/surface/ui/settings-overview-controls.mjs", "ssidNode.title = entry.ssid"],
-    ["system/surface/ui/settings-overview-controls.mjs", "headingSummary.title = summary"],
-    ["system/surface/ui/settings-overview-controls.mjs", "interfaceDetail.title = detail"],
+    ["system/surface/ui/settings-overview-controls.mjs", "button.title = entry.ssid"],
   ];
   for (const [path, needle] of expectations) {
     assert.ok(read(path).includes(needle), `${path}: ${needle}`);

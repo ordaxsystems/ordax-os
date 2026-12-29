@@ -83,10 +83,10 @@ class SettingsLocalAiViewTests(unittest.TestCase):
         for key in (
             "settings.section.intelligence",
             "settings.section.intelligence.subtitle",
-            "settings.intelligence.pinned",
-            "settings.intelligence.active",
+            "settings.page.model.included",
+            "settings.page.model.running",
             "settings.intelligence.notActive",
-            "settings.intelligence.selectionPolicy",
+            "settings.intelligence.description",
             "settings.intelligence.openStoreModels",
             *("settings.intelligence.state." + state
               for state in ("ready", "busy", "error", "stopped", "unavailable")),

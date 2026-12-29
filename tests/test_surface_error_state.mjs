@@ -20,7 +20,7 @@ test("catalog and connector errors announce through the feedback owner", async (
   assert.match(switcher, /from "\.\/surface-feedback\.mjs"/);
   assert.match(switcher, /markSurfaceFeedback\(\s*element\("p", "ordax-space-switcher-empty", t\("account\.spaces\.error"\)\), "attention"\)/);
   const settings = await read("system/surface/ui/settings-overview-controls.mjs");
-  assert.match(settings, /if \(connectorError\) section\.append\(markSurfaceFeedback\(/);
+  assert.match(settings, /if \(connectorError\) view\.append\(note\(t\("settings\.connector\.error"\), "attention"\)\)/);
 });
 
 test("mixed-tone account messages carry their tone to the owner", async () => {

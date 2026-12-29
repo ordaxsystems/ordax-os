@@ -240,6 +240,7 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       cwd: () => ownerJson(windowRef, "/__ordax/native/terminal", { action: "cwd" }),
     }),
     backup: Object.freeze({
+      list: () => ownerJson(windowRef, "/__ordax/native/owner-backup", { action: "list" }),
       export: () => ownerJson(windowRef, "/__ordax/native/owner-backup", { action: "export" }),
       inspect: (archive) => ownerJson(windowRef, "/__ordax/native/owner-backup", { action: "inspect", archive }),
       restore: (archive) => ownerJson(windowRef, "/__ordax/native/owner-backup", { action: "restore", archive }),
