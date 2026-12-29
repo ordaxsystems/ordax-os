@@ -58,3 +58,39 @@ test("a folder link opens the plain Files window only while the app is not insta
   click();
   assert.deepEqual(posted, [{ type: "owner-files.open", target: "/Downloads", timeZone: "UTC" }]);
 });
+
+test("once Forge is here it is the browser: the shelf, the assistant and the machine's keys", () => {
+  const { windowRef, posted, announce } = fixture(true);
+  const shell = { dataset: {} };
+  const shelf = { dataset: {} };
+  const root = Object.assign(new EventTarget(), { dataset: {},
+    querySelector: (selector) => (selector === "[data-ordax-shell]" ? shell : null), querySelectorAll: () => [shelf] });
+  windowRef.KeyboardEvent = class extends Event { constructor(type, options) { super(type, options); this.key = options.key; } };
+  const keys = [];
+  windowRef.document.dispatchEvent = (event) => keys.push(event.key);
+  mountOwnerToolShortcuts(windowRef, root);
+  announce();
+  const host = (detail) => windowRef.dispatchEvent(new CustomEvent("ordax-browser-host", { detail }));
+  const link = { closest: (selector) => (selector.includes('"internet"') ? link : null) };
+  const click = () => {
+    const event = new Event("click", { cancelable: true });
+    Object.defineProperty(event, "target", { value: link });
+    root.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const site = () => windowRef.dispatchEvent(new CustomEvent("ordax:open-site", { detail: { url: "https://a.test/" }, cancelable: true }));
+  assert.equal(click(), false);
+  assert.equal(site(), true);
+  assert.deepEqual(posted, []);
+  host({ type: "owner-forge.state", ready: true });
+  assert.equal(root.dataset.forgeBrowser, "true");
+  assert.equal(click(), true);
+  assert.equal(site(), false);
+  assert.deepEqual(posted, [{ type: "owner-forge.open" }, { type: "owner-forge.open", url: "https://a.test/" }]);
+  host({ type: "owner-panel.state", visible: "forge" });
+  assert.deepEqual([shell.dataset.ownerFront, shelf.dataset.front], ["forge", "true"]);
+  host({ type: "owner-panel.state", visible: null });
+  assert.deepEqual([shell.dataset.ownerFront, shelf.dataset.front], ["", "false"]);
+  host({ type: "owner-forge.key", key: "MonBrightnessUp" });
+  assert.deepEqual(keys, ["BrightnessUp"]);
+});

@@ -23,7 +23,7 @@ test("persistent keyboard writes share exactly the native-state bind mounted by 
 test("launcher binds state and applies XKB before Cage, without claiming live apply", () => {
   const bind = launcher.indexOf('bind_runtime_mounts || fallback_with_reason');
   const keyboard = launcher.indexOf("\nconfigure_keyboard_layout\n", bind);
-  const compositor = launcher.indexOf("/usr/bin/cage -s --", keyboard);
+  const compositor = launcher.indexOf('"$CAGE" -s --', keyboard);
   assert.ok(bind >= 0 && keyboard > bind && compositor > keyboard,
     "persistent state must mount before XKB selection and Cage launch");
   assert.ok(launcher.includes('export XKB_DEFAULT_VARIANT XKB_DEFAULT_OPTIONS ORDAX_KEYBOARD_LAYOUT_ID'));
