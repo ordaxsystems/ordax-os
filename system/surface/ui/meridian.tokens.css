@@ -409,6 +409,9 @@
   background: var(--md-accent);
   color: var(--md-accent-text);
 }
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"], [class*="-icon"]):is([class*="primary"], [data-primary], [type="submit"], .ordax-store-action):hover:not(:disabled) {
+  background: var(--md-accent-hover);
+}
 .ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"], [class*="-icon"]):disabled {
   border-style: dashed;
   background: transparent;

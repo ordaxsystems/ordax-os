@@ -1,6 +1,16 @@
 import { assertLocalizationPort } from "../../contracts/localization.mjs";
 
+const RESOURCE_ALERTS = Object.freeze([
+  "memory.low", "memory.critical", "storage.low", "storage.critical", "processor.low",
+  "temperature.low", "temperature.critical", "battery.low", "battery.critical",
+]);
+
 const PRESENTATIONS = Object.freeze({
+  ...Object.fromEntries(RESOURCE_ALERTS.map((name) => [`system-resources.${name.replace(".", "-")}`, Object.freeze({
+    sourceId: "system-resources",
+    titleMessageId: `resources.${name}.title`,
+    messageMessageId: `resources.${name}.message`,
+  })])),
   "system-updates.base-refresh-required": Object.freeze({
     sourceId: "system-updates",
     titleMessageId: "notifications.update.basePending.title",

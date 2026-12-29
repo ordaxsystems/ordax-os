@@ -280,6 +280,17 @@ export const SYSTEM_SOURCE_MESSAGES = Object.freeze({
   "system.components.scope.system": "OrdaX e sistema",
   "system.components.scope.applications": "Aplicativos",
   "system.components.scope.productionBoundary": "Mostra como cada parte se atualiza hoje. Não é uma loja nem libera atualizações novas.",
+  "system.section.performance": "Desempenho",
+  "resources.consumers.title": "O que está usando o computador",
+  "resources.consumer.system": "OrdaX (sistema)",
+  "resources.consumer.page": "Página do navegador",
+  "resources.consumer.detail": "{memory} da memória · {processor} do processador",
+  "resources.action.close": "Fechar",
+  "resources.action.confirm": "Fechar mesmo",
+  "resources.action.warning": "O que não foi salvo ali se perde.",
+  "resources.action.closing": "Fechando…",
+  "resources.action.done": "Fechado. Para voltar à página, use Recarregar no navegador.",
+  "resources.action.failed": "Não foi possível fechar. Tente de novo.",
 });
 
 export const SYSTEM_ENGLISH_MESSAGES = Object.freeze({
@@ -564,4 +575,15 @@ export const SYSTEM_ENGLISH_MESSAGES = Object.freeze({
   "system.components.scope.system": "OrdaX and system",
   "system.components.scope.applications": "Applications",
   "system.components.scope.productionBoundary": "Shows how each part updates today. It is not a store and does not enable new updates.",
+  "system.section.performance": "Performance",
+  "resources.consumers.title": "What is using the computer",
+  "resources.consumer.system": "OrdaX (system)",
+  "resources.consumer.page": "Browser page",
+  "resources.consumer.detail": "{memory} of memory · {processor} of the processor",
+  "resources.action.close": "Close",
+  "resources.action.confirm": "Close anyway",
+  "resources.action.warning": "Anything not saved there is lost.",
+  "resources.action.closing": "Closing…",
+  "resources.action.done": "Closed. To return to the page, use Reload in the browser.",
+  "resources.action.failed": "Could not close it. Try again.",
 });

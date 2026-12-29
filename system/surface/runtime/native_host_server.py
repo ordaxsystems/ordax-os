@@ -60,6 +60,7 @@ import owner_ask_voice
 import owner_brain
 import owner_dev_apps
 import owner_external_disks
+import native_resources
 import owner_health
 from native_component_slots import (
     COMPONENT_MODULE_PREFIX,
@@ -5730,6 +5731,7 @@ class NativeHostServer(ThreadingHTTPServer):
         self.local_session_failures = 0
         self.local_session_retry_after = 0.0
         self.user_root = user_root
+        self.resources = native_resources.NativeResources(user_root)
         self.product_mode = product_mode if product_mode in {"usb", "native-disk"} else None
         self.distribution_profile = (
             distribution_profile
@@ -6776,6 +6778,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         if parsed_path == owner_external_disks.PATH:
             self._serve_external_disks()
             return
+        if parsed_path == native_resources.PATH:
+            self._serve_resources()
+            return
         if parsed_path == owner_health.PATH:
             if self.client_address[0] != "127.0.0.1" or self.server.owner_dev_apps is None or urlsplit(self.path).query:
                 self._empty(404)
@@ -7447,6 +7452,26 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             print(f"ordax-native-host: external disks unavailable: {exc}", file=sys.stderr, flush=True)
             self._empty(503)
 
+    def _serve_resources(self, payload: dict | None = None) -> None:
+        if self.client_address[0] != "127.0.0.1" or self.path != native_resources.PATH:
+            self._empty(404)
+            return
+        try:
+            if payload is None:
+                self._write_json(200, self.server.resources.read())
+            elif set(payload) != {"action", "id"} or payload["action"] != "close" or not isinstance(payload["id"], str):
+                self._empty(400)
+            else:
+                self.server.resources.close(payload["id"])
+                self._write_json(200, {"closed": True})
+        except native_resources.ResourceError as exc:
+            self._write_json(409, {"reason": str(exc)})
+        except ValueError:
+            self._empty(503 if payload is None else 400)
+        except OSError as exc:
+            print(f"ordax-native-host: resources unavailable: {exc}", file=sys.stderr, flush=True)
+            self._empty(503)
+
     def _serve_owner_dev_data(self, app: str) -> None:
         if self.server.owner_dev_apps is None:
             self._empty(404)
@@ -7542,6 +7567,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path == owner_ask_files.PATH:
             self._serve_ask_files()
+            return
+        if parsed_path == native_resources.PATH:
+            self._serve_resources(self._read_json_body() or {})
             return
         if parsed_path == owner_external_disks.PATH:
             self._serve_external_disks(self._read_json_body() or {})

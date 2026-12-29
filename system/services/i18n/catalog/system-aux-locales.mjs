@@ -42,7 +42,18 @@ export const SURFACE_SYSTEM_AUX_SPANISH_MESSAGES = Object.freeze({
   "system.intelligence.message.analyzing": "Analizando solo las señales locales mostradas por Sistema…",
   "system.intelligence.message.completed": "Explicación local completada. No se ejecutó ninguna acción.",
   "system.intelligence.message.failed": "No se pudo obtener una explicación local en esta ejecución.",
-  "system.intelligence.answer.provenance": "Fuente: snapshot local de Sistema · autoridad: ninguna"
+  "system.intelligence.answer.provenance": "Fuente: snapshot local de Sistema · autoridad: ninguna",
+  "system.section.performance": "Rendimiento",
+  "resources.consumers.title": "Qué está usando el equipo",
+  "resources.consumer.system": "OrdaX (sistema)",
+  "resources.consumer.page": "Página del navegador",
+  "resources.consumer.detail": "{memory} de la memoria · {processor} del procesador",
+  "resources.action.close": "Cerrar",
+  "resources.action.confirm": "Cerrar de todos modos",
+  "resources.action.warning": "Lo que no se guardó ahí se pierde.",
+  "resources.action.closing": "Cerrando…",
+  "resources.action.done": "Cerrado. Para volver a la página, usa Recargar en el navegador.",
+  "resources.action.failed": "No se pudo cerrar. Inténtalo de nuevo.",
 });
 export const SURFACE_SYSTEM_AUX_GERMAN_MESSAGES = Object.freeze({
   "system.section.overview": "Übersicht",
@@ -87,7 +98,18 @@ export const SURFACE_SYSTEM_AUX_GERMAN_MESSAGES = Object.freeze({
   "system.intelligence.message.analyzing": "Nur die lokal von System angezeigten Signale werden analysiert…",
   "system.intelligence.message.completed": "Lokale Erklärung abgeschlossen. Es wurde keine Aktion ausgeführt.",
   "system.intelligence.message.failed": "In diesem Lauf konnte keine lokale Erklärung erstellt werden.",
-  "system.intelligence.answer.provenance": "Quelle: lokaler System-Snapshot · Berechtigung: keine"
+  "system.intelligence.answer.provenance": "Quelle: lokaler System-Snapshot · Berechtigung: keine",
+  "system.section.performance": "Leistung",
+  "resources.consumers.title": "Was den Computer belegt",
+  "resources.consumer.system": "OrdaX (System)",
+  "resources.consumer.page": "Browserseite",
+  "resources.consumer.detail": "{memory} des Arbeitsspeichers · {processor} des Prozessors",
+  "resources.action.close": "Schließen",
+  "resources.action.confirm": "Trotzdem schließen",
+  "resources.action.warning": "Nicht Gespeichertes geht dort verloren.",
+  "resources.action.closing": "Wird geschlossen…",
+  "resources.action.done": "Geschlossen. Um zur Seite zurückzukehren, lade sie im Browser neu.",
+  "resources.action.failed": "Schließen nicht möglich. Versuche es erneut.",
 });
 export const SURFACE_SYSTEM_AUX_FRENCH_MESSAGES = Object.freeze({
   "system.section.overview": "Vue d’ensemble",
@@ -132,5 +154,16 @@ export const SURFACE_SYSTEM_AUX_FRENCH_MESSAGES = Object.freeze({
   "system.intelligence.message.analyzing": "Analyse des seuls signaux locaux affichés par Système…",
   "system.intelligence.message.completed": "Explication locale terminée. Aucune action n’a été exécutée.",
   "system.intelligence.message.failed": "Impossible d’obtenir une explication locale pour cette exécution.",
-  "system.intelligence.answer.provenance": "Source : instantané local de Système · autorité : aucune"
+  "system.intelligence.answer.provenance": "Source : instantané local de Système · autorité : aucune",
+  "system.section.performance": "Performances",
+  "resources.consumers.title": "Ce qui utilise l’ordinateur",
+  "resources.consumer.system": "OrdaX (système)",
+  "resources.consumer.page": "Page du navigateur",
+  "resources.consumer.detail": "{memory} de la mémoire · {processor} du processeur",
+  "resources.action.close": "Fermer",
+  "resources.action.confirm": "Fermer quand même",
+  "resources.action.warning": "Ce qui n’y est pas enregistré sera perdu.",
+  "resources.action.closing": "Fermeture…",
+  "resources.action.done": "Fermé. Pour revenir à la page, utilisez Recharger dans le navigateur.",
+  "resources.action.failed": "Fermeture impossible. Réessayez.",
 });
