@@ -83,8 +83,8 @@ test('hero overlay and spaces cover floors hold in both themes', () => {
     '.md-spaces-hero.has-cover .md-spaces-hero-identity::before');
   assert.ok(Math.min(...spaces) >= 94, `spaces cover scrim ${spaces}`);
   // md-muted needs 94% surface over black (light) / 82% over white (dark).
-  assert.ok(contrast(hex('#676b63'), comp(hex('#fffcf7'), 0.94, BLACK)) >= 4.5);
-  assert.ok(contrast(hex('#b2bcaf'), comp(hex('#29332c'), 0.94, WHITE)) >= 4.5);
+  assert.ok(contrast(hex('#676b63'), comp(hex('#fbfcfa'), 0.94, BLACK)) >= 4.5);
+  assert.ok(contrast(hex('#abbfbf'), comp(hex('#0c272e'), 0.94, WHITE)) >= 4.5);
 });
 
 test('space cards, ready tiles and tinted radials keep muted text legible', () => {
@@ -109,5 +109,5 @@ test('space cards, ready tiles and tinted radials keep muted text legible', () =
     const stops = alphas(journeys, marker);
     assert.ok(stops[0] <= 50, `${marker}: soft tint ${stops[0]}%`);
   }
-  assert.ok(contrast(hex('#676b63'), comp(hex('#f1ded3'), 0.5, hex('#f4f2ed'))) >= 4.5);
+  assert.ok(contrast(hex('#676b63'), comp(hex('#f8e3c8'), 0.5, hex('#eef3f1'))) >= 4.5);
 });

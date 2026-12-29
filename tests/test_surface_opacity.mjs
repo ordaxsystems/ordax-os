@@ -52,8 +52,8 @@ test("reduced transparency is honored by every material owner", async () => {
   // Opaque glass: no alpha channel on the reduced-transparency values.
   assert.match(central, /--ct-glass: var\(--ordax-concept-glass-opaque\);/);
   assert.match(central, /--ct-glass-strong: var\(--ordax-concept-glass-strong-opaque\);/);
-  assert.match(tokens, /--ordax-concept-glass-opaque: rgb\(20 27 23\);/);
-  assert.match(tokens, /--ordax-concept-glass-strong-opaque: rgb\(18 24 21\);/);
+  assert.match(tokens, /--ordax-concept-glass-opaque: rgb\(8 28 35\);/);
+  assert.match(tokens, /--ordax-concept-glass-strong-opaque: rgb\(5 22 28\);/);
   assert.match(central, /--ct-blur: none;/);
 
   const store = await read(

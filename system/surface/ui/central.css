@@ -344,16 +344,13 @@
 /* OrdaX Internet fills its window: the page is what the owner came to see. */
 .ordax-dock-shortcuts:has([data-owner-tool="browser"]) [data-launch-app="internet"],
 .ordax-statusbar:has([data-owner-tool="browser"]) .ordax-running-app[data-open-window="internet"] { display:none; }
-.meridian-native-workspace [data-window-id="internet"] .ordax-window-body { display:block; padding:0; overflow:hidden; }
+.meridian-native-workspace [data-window-id="internet"] .ordax-window-body { display:block; padding:0; overflow:hidden; scrollbar-gutter:auto; }
 .meridian-native-workspace [data-window-id="internet"] .ordax-app-extension { height:100%; min-height:0; margin:0; padding:0; border:0; border-radius:0; }
-.meridian-native-workspace [data-window-id="internet"] .ordax-internet-view { min-height:0; }
-.meridian-native-workspace [data-window-id="internet"] .ordax-internet-toolbar { grid-template-columns:repeat(3, 2.25rem) minmax(160px, 1fr) auto repeat(4, 2.25rem); }
-.meridian-native-workspace [data-window-id="internet"] .ordax-internet-toolbar .ordax-internet-icon-button { width:2.25rem; min-height:0; height:2.25rem; padding:0; border:0; }
 
 /* Files and its viewers do the same; each brings its own scrolling and frame. */
 .ordax-dock-shortcuts:has([data-owner-tool="files"]) [data-launch-app="files"],
 .ordax-statusbar:has([data-owner-tool="files"]) .ordax-running-app[data-open-window="files"] { display:none; }
-.meridian-native-workspace .ordax-window-body:has(> .ordax-app-extension > .ordax-owner-app) { display:block; padding:0; overflow:hidden; }
+.meridian-native-workspace .ordax-window-body:has(> .ordax-app-extension > .ordax-owner-app) { display:block; padding:0; overflow:hidden; scrollbar-gutter:auto; }
 .meridian-native-workspace .ordax-app-extension:has(> .ordax-owner-app) { height:100%; min-height:0; margin:0; padding:0; border:0; border-radius:0; }
 .ordax-owner-app { height:100%; min-height:0; overflow:auto; }
 .ordax-app-extension:has(> .ordax-external-disks) { display:flex; flex-direction:column; }
@@ -363,35 +360,11 @@
 .ordax-external-disks strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ordax-external-disks p { margin:.25rem 0; }
 .ordax-external-disks p:empty { display:none; }
-/* The list scrolls by itself, so places, buttons and the chosen file stay in sight. */
 .ordax-owner-app :is(.ordax-files-component-frame, .ordax-files-component-frame > div, .ordax-files-view) { height:100%; min-height:0; }
 .ordax-owner-app :is([data-window-id="notes"], [data-window-id="notes"] > .ordax-app-extension, .ordax-notes-view) { height:100%; min-height:0; }
-.ordax-owner-app .ordax-files-view { grid-template-rows:minmax(0, 1fr); }
-.ordax-owner-app :is(.ordax-files-locations, .ordax-files-content) { overflow:auto; }
-.ordax-owner-app .ordax-files-content > * { flex:none; }
-.ordax-owner-app .ordax-files-content > .ordax-files-list { flex:0 1 auto; min-height:11rem; overflow:auto; }
-.ordax-owner-app .ordax-files-toolbar { flex-wrap:wrap; }
-.ordax-owner-app .ordax-files-breadcrumb { flex:1 0 8rem; }
-.ordax-owner-app .ordax-files-search { flex:0 1 11rem; min-width:9rem; }
 /* On this device both lead nowhere: one browses the system's own folders, the other downloads to itself. */
 .ordax-owner-app :is([data-file-import-toggle], [data-file-export]) { display:none !important; }
-.ordax-owner-app .ordax-files-details { flex-direction:column; align-items:stretch; gap:.625rem; }
 .ordax-owner-app :is(.ordax-image-viewer, .ordax-media-player) main { grid-template:minmax(0, 1fr) / minmax(0, 1fr); }
-/* Notes measures the screen, not its window: the sidebar's width is missing from its sums. */
-.meridian-native-workspace .ordax-window[data-app-id="notes"][data-maximized="true"] { width:100%; height:100%; }
-@media (max-width: 1500px) {
-  .ordax-owner-app .ordax-notes-view { grid-template-columns:190px 250px minmax(0, 1fr); }
-  .ordax-owner-app .ordax-notes-references { position:absolute; z-index:6; inset:0 0 0 auto; width:290px; }
-  .ordax-owner-app .ordax-notes-refs-toggle { display:inline-block; }
-}
-.ordax-owner-app .ordax-notes-new { color:var(--md-accent-text); }
-.ordax-owner-app .ordax-notes-new:is(:hover, :focus-visible) { background:var(--ordax-button-bg); }
-.ordax-owner-app [data-notes-action="intelligence-summary"] { display:none !important; }
-/* The stick's font has no wide plus sign and would draw an empty box. */
-.ordax-owner-app .ordax-notes-new::first-letter { font-size:0; }
-.ordax-owner-app [data-notes-action="new-project"] { font-size:0; }
-.ordax-owner-app [data-notes-action="new-project"]::after { content:"+"; font-size:1.125rem; }
-
 /* The bar answers: a field in front, the launcher reduced to its shortcut. */
 .meridian-native-workspace .ordax-ask { order:2; width:min(100%, 40rem); margin-top:clamp(1rem, 2.4cqi, 2.25rem); }
 .meridian-native-workspace .ordax-ask-bar {

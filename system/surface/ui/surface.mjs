@@ -135,12 +135,6 @@ function syncAppIcon(node, app) {
   if (!glyph) syncText(node, app.monogram);
   else if (!node.querySelector("svg")) node.innerHTML = glyph;
 }
-// System apps keep their initials as window marks; downloaded apps have none
-// of their own there, so they carry the same drawing as everywhere else.
-function syncAppMark(node, app) {
-  if (app.presentation) syncAppIcon(node, app);
-  else syncText(node, app.monogram);
-}
 function syncAttribute(node, name, value) {
   if (node && node.getAttribute(name) !== value) node.setAttribute(name, value);
 }
@@ -439,14 +433,11 @@ function syncWindowNode(windowNode, app, windowState, state, index, area, locali
   }
 
   const localizedTitle = appTitle(localization, app);
-  const localizedDescription = appDescription(localization, app);
   syncAttribute(windowNode, "role", "region");
   syncAttribute(windowNode, "aria-label", localizedTitle);
   const titleGroup = windowNode.querySelector(".ordax-window-title-group");
   const titleNode = titleGroup?.querySelector(".ordax-window-title-text");
-  const descriptionNode = titleGroup?.querySelector("small");
   syncText(titleNode, localizedTitle);
-  syncText(descriptionNode, localizedDescription);
   const titlebar = windowNode.querySelector("[data-window-titlebar]");
   syncAttribute(
     titlebar, "aria-label",
@@ -491,11 +482,10 @@ function createWindow(app, windowState, state, index, area, localization) {
 
   const identity = element("div", "ordax-window-identity");
   const mark = element("span", "ordax-app-mark");
-  syncAppMark(mark, app);
+  syncAppIcon(mark, app);
   identity.append(mark);
   const titleGroup = element("div", "ordax-window-title-group");
   titleGroup.append(element("h2", "ordax-window-title-text", appTitle(localization, app)));
-  titleGroup.append(element("small", "", appDescription(localization, app)));
   identity.append(titleGroup);
 
   const controls = element("div", "ordax-window-controls");
@@ -795,7 +785,7 @@ export function mountSurface(
       );
       // The monogram is catalog presentation too: a synced catalog that
       // renames an app must not leave the old mark on the reused tile.
-      syncAppMark(button.querySelector(".ordax-app-mark"), app);
+      syncAppIcon(button.querySelector(".ordax-app-mark"), app);
       syncAttribute(
         button, "title",
         available

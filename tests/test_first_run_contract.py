@@ -129,7 +129,7 @@ class FirstRunContractTests(unittest.TestCase):
         # from SETTINGS_SECTIONS, keeping regional editable after first run.
         sections = SETTINGS_SECTIONS.read_text(encoding="utf-8")
         self.assertIn('Object.freeze({ id: "regional", messageId: "settings.section.regional" })', sections)
-        self.assertIn("for (const section of SETTINGS_SECTIONS)", settings)
+        self.assertIn("items: SETTINGS_SECTIONS.map(", settings)
         self.assertIn('t(`settings.section.${activeSection}`)', settings)
         self.assertIn('"regional.locale": Object.freeze({', settings)
         self.assertIn('"regional.time-zone": Object.freeze({', settings)

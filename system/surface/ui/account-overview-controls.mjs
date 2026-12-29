@@ -1,4 +1,4 @@
-import { captureSectionNavigationScroll, restoreSectionNavigationScroll, restoreSectionFocusFallback } from "./section-navigation.mjs";
+import { createSectionPage, captureSectionNavigationScroll, restoreSectionNavigationScroll, restoreSectionFocusFallback } from "./section-navigation.mjs";
 import { markSurfaceFeedback } from "./surface-feedback.mjs";
 import { withIdentityActionTimeout } from "./identity-action-timeout.mjs";
 import { assertAppActivationPort } from "../../contracts/app-activation.mjs";
@@ -392,52 +392,11 @@ export function mountAccountOverviewControls(
     }
   };
 
-  const renderHeader = (view) => {
-    const header = node(documentObject, "header", "ordax-account-header");
-    header.append(
-      node(documentObject, "span", "ordax-account-eyebrow", t("account.eyebrow")),
-      node(
-        documentObject,
-        "h3",
-        "ordax-account-title",
-        t(`account.section.${activeSection}.title`),
-      ),
-      node(
-        documentObject,
-        "p",
-        "ordax-account-subtitle",
-        t(`account.section.${activeSection}.subtitle`),
-      ),
-    );
-    view.append(header);
-  };
-
-  const renderSectionNavigation = (view) => {
-    const navigation = node(documentObject, "nav", "ordax-account-navigation ordax-section-navigation");
-    navigation.setAttribute("aria-label", t("account.navigation.aria"));
-    for (const section of ACCOUNT_SECTIONS) {
-      const button = node(
-        documentObject,
-        "button",
-        "ordax-account-navigation-item ordax-section-navigation-item",
-        t(section.messageId),
-      );
-      button.type = "button";
-      button.dataset.accountSection = section.id;
-      const active = activeSection === section.id;
-      button.dataset.active = String(active);
-      button.setAttribute("aria-current", active ? "page" : "false");
-      navigation.append(button);
-    }
-    view.append(navigation);
-  };
-
   const renderIdentity = (view) => {
     const section = node(documentObject, "section", "ordax-account-section");
     const heading = node(documentObject, "div", "ordax-account-section-heading");
     const copy = node(documentObject, "div");
     copy.append(
-      node(documentObject, "span", "ordax-account-eyebrow", t("account.identity.eyebrow")),
       node(documentObject, "h4", "ordax-account-section-title", t("account.identity.title")),
       node(
         documentObject,
@@ -719,7 +678,6 @@ export function mountAccountOverviewControls(
   const renderSpaces = (view) => {
     const section = node(documentObject, "section", "ordax-account-section");
     section.append(
-      node(documentObject, "span", "ordax-account-eyebrow", t("account.spaces.eyebrow")),
       node(documentObject, "h4", "ordax-account-section-title", t("account.spaces.title")),
       node(documentObject, "p", "ordax-account-subtitle", t("account.spaces.subtitle")),
     );
@@ -929,7 +887,6 @@ export function mountAccountOverviewControls(
     const section = node(documentObject, "section", "ordax-account-section");
     section.dataset.accountProjectBindings = "";
     section.append(
-      node(documentObject, "span", "ordax-account-eyebrow", t("account.projects.mcp.eyebrow")),
       node(documentObject, "h4", "ordax-account-section-title", t("account.projects.mcp.title")),
       node(documentObject, "p", "ordax-account-subtitle", t("account.projects.mcp.description")),
     );
@@ -969,7 +926,7 @@ export function mountAccountOverviewControls(
       const card = node(documentObject, "article", "ordax-account-card");
       card.dataset.state = project.linkedLocalProjectId ? "available" : "neutral";
       card.append(
-        node(documentObject, "span", project.repositoryFullName ? "ordax-account-card-label ordax-account-card-label-literal" : "ordax-account-card-label", project.repositoryFullName ?? t("account.projects.mcp.repositoryPending")),
+        node(documentObject, "span", "ordax-account-card-label", project.repositoryFullName ?? t("account.projects.mcp.repositoryPending")),
         node(documentObject, "strong", "ordax-account-card-value", project.name),
       );
       if (project.linkedLocalProjectId !== null) {
@@ -1004,7 +961,6 @@ export function mountAccountOverviewControls(
   const renderProfiles = (view) => {
     const section = node(documentObject, "section", "ordax-account-section");
     section.append(
-      node(documentObject, "span", "ordax-account-eyebrow", t("account.profiles.eyebrow")),
       node(documentObject, "h4", "ordax-account-section-title", t("account.profiles.title")),
       node(documentObject, "p", "ordax-account-subtitle", t("account.profiles.subtitle")),
     );
@@ -1177,7 +1133,6 @@ export function mountAccountOverviewControls(
   const renderMemory = (view) => {
     const section = node(documentObject, "section", "ordax-account-section");
     section.append(
-      node(documentObject, "span", "ordax-account-eyebrow", t("account.memory.eyebrow")),
       node(documentObject, "h4", "ordax-account-section-title", t("account.memory.title")),
       node(documentObject, "p", "ordax-account-subtitle", t("account.memory.subtitle")),
     );
@@ -1247,7 +1202,7 @@ export function mountAccountOverviewControls(
         const card = node(documentObject, "article", "ordax-account-card");
         card.dataset.state = conflict.state === "manual-resolution-required" ? "neutral" : "unavailable";
         card.append(
-          node(documentObject, "span", "ordax-account-card-label ordax-account-card-label-literal", t("account.memory.conflicts.item", { id: conflict.objectId })),
+          node(documentObject, "span", "ordax-account-card-label", t("account.memory.conflicts.item", { id: conflict.objectId })),
           node(documentObject, "strong", "ordax-account-card-value",
             conflict.state === "manual-resolution-required"
               ? t("account.memory.conflicts.manual")
@@ -1316,7 +1271,6 @@ export function mountAccountOverviewControls(
   const renderContinuity = (view) => {
     const section = node(documentObject, "section", "ordax-account-section");
     section.append(
-      node(documentObject, "span", "ordax-account-eyebrow", t("account.continuity.eyebrow")),
       node(documentObject, "h4", "ordax-account-section-title", t("account.continuity.title")),
       node(
         documentObject,
@@ -1452,9 +1406,14 @@ export function mountAccountOverviewControls(
     slot.replaceChildren();
     slot.dataset.ordaxAccountOverviewView = "";
     slot.dataset.accountActiveSection = activeSection;
-    const view = node(documentObject, "div", "ordax-account-view");
-    renderHeader(view);
-    renderSectionNavigation(view);
+    const { page, content: view } = createSectionPage(documentObject, {
+      name: "account",
+      navigationLabel: t("account.navigation.aria"),
+      dataKey: "accountSection",
+      items: ACCOUNT_SECTIONS.map(({ id, messageId }) => ({ id, label: t(messageId), active: activeSection === id })),
+      title: t(`account.section.${activeSection}.title`),
+      subtitle: t(`account.section.${activeSection}.subtitle`),
+    });
     if (activeSection === "overview") {
       renderIdentity(view);
     } else if (activeSection === "spaces") {
@@ -1465,7 +1424,7 @@ export function mountAccountOverviewControls(
     } else if (activeSection === "sync") {
       renderContinuity(view);
     }
-    slot.append(view);
+    slot.append(page);
     restoreInteractionState(slot, interaction);
   };
 

@@ -19,10 +19,10 @@ function walk(directory) {
   });
 }
 
-test('theme choice is explicit: Claro, Escuro or OrdaX USB, never a system promise', () => {
+test('theme choice is explicit: Claro or Escuro, never a system promise', () => {
   assert.deepEqual(appearancePreference.options.map((option) => option.value), ['light', 'dark']);
   assert.equal(appearancePreference.defaultValue, 'light');
-  assert.deepEqual(COLOR_THEME_OPTIONS.map((option) => option.value), ['light', 'dark', 'native']);
+  assert.deepEqual(COLOR_THEME_OPTIONS.map((option) => option.value), ['light', 'dark']);
   assert.throws(() => appearancePreference.validate('system'), /Unsupported appearance theme/);
   assert.throws(() => appearancePreference.validate('auto'), /Unsupported appearance theme/);
   let writes = 0;
@@ -82,13 +82,13 @@ test('inventory: no Surface owner consumes the system color scheme', () => {
   );
 });
 
-test('inventory: Settings presents exactly the three explicit options in every locale', () => {
+test('inventory: Settings presents exactly the two explicit options in every locale', () => {
   const settings = readFileSync(join(ROOT, 'system/surface/ui/settings-overview-controls.mjs'), 'utf8');
   const presentation = settings.match(/"appearance\.theme": Object\.freeze\(\{([\s\S]*?)\n  \}\),/);
   assert.ok(presentation, 'appearance presentation block exists');
   assert.deepEqual(
     [...presentation[1].matchAll(/^\s{6}(\w+): Object\.freeze\(\{/gm)].map((match) => match[1]),
-    ['light', 'dark', 'native'],
+    ['light', 'dark'],
   );
   const catalogs = [
     'system/services/i18n/catalog/settings.mjs',
@@ -96,8 +96,8 @@ test('inventory: Settings presents exactly the three explicit options in every l
   ].map((path) => readFileSync(join(ROOT, path), 'utf8')).join('\n');
   const optionKeys = [...catalogs.matchAll(/"settings\.preference\.appearance\.option\.(\w+)(?:\.description)?":/g)]
     .map((match) => match[1]);
-  assert.deepEqual([...new Set(optionKeys)].sort(), ['dark', 'light', 'native']);
-  assert.equal(optionKeys.length, 30, 'label + description for 3 options in 5 locales');
+  assert.deepEqual([...new Set(optionKeys)].sort(), ['dark', 'light']);
+  assert.equal(optionKeys.length, 20, 'label + description for 2 options in 5 locales');
   for (const host of ['native', 'web']) {
     const html = readFileSync(join(ROOT, `system/composition/${host}/index.html`), 'utf8');
     assert.match(html, /<meta name="color-scheme" content="light dark"\s*\/?>/,

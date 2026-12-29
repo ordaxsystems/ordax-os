@@ -655,7 +655,7 @@ Home continuation is one list ordered by real activity across projects and recen
 
 ## First paint rule
 
-Both composition hosts paint the Meridian canvas (`#f4f2ed`, dark `#202824`) before any bundle loads, so first paint is never unstyled white or the wrong theme. The Native host paints from critical inline attributes on `html`/`body`/boot screen; the Web host delivers the same critical paint as external files — the boot sheet (`system/surface/ui/boot-screen.css`) carries the document/body/boot-screen declarations and two classic scripts (the Web `boot-theme.js` and the shared `system/surface/ui/boot-watchdog.js`) load before the entry module — because the public Content-Security-Policy forbids inline scripts and style attributes. The Web host also reads the persisted `appearance.theme` before first paint (in `boot-theme.js`). Critical paint must not set `display` on the boot screen (it would override `[hidden]`), and its colors are pinned to `--md-canvas` by `tests/test_surface_first_paint.mjs`. Once the themed sheets are live, the boot owner clears the critical centering so the sheet grid centers the card, and the document color-scheme owner projects the resolved canvas background (restoring the original on destroy) so a later theme switch never leaves the light canvas behind.
+Both composition hosts paint the Meridian canvas (`#eef3f1`, dark `#061a20`) before any bundle loads, so first paint is never unstyled white or the wrong theme. The Native host paints from critical inline attributes on `html`/`body`/boot screen; the Web host delivers the same critical paint as external files — the boot sheet (`system/surface/ui/boot-screen.css`) carries the document/body/boot-screen declarations and two classic scripts (the Web `boot-theme.js` and the shared `system/surface/ui/boot-watchdog.js`) load before the entry module — because the public Content-Security-Policy forbids inline scripts and style attributes. The Web host also reads the persisted `appearance.theme` before first paint (in `boot-theme.js`). Critical paint must not set `display` on the boot screen (it would override `[hidden]`), and its colors are pinned to `--md-canvas` by `tests/test_surface_first_paint.mjs`. Once the themed sheets are live, the boot owner clears the critical centering so the sheet grid centers the card, and the document color-scheme owner projects the resolved canvas background (restoring the original on destroy) so a later theme switch never leaves the light canvas behind.
 
 ## First-time rule
 
@@ -1203,7 +1203,8 @@ Eyebrow/kicker uppercase (`text-transform: uppercase`) is for static product
 copy only. User text and identifiers rendered inside an eyebrow or card label
 — Space name, repository full name, object id — keep their literal case and
 normal tracking through the literal modifier of the owning label
-(`meridian-eyebrow-literal`, `ordax-account-card-label-literal`); the visual
+(`meridian-eyebrow-literal`); Settings, System, Account and Store draw no
+uppercase labels at all; the visual
 transform must never rewrite a name or identifier being read (DOM text stays
 intact either way, so copy is not proof the reading is right).
 

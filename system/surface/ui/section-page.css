@@ -1,0 +1,38 @@
+/* The one skeleton of Settings, System, Account and Store: sections on the left,
+   one title and open content on the right. The window is the only frame. */
+.ordax-window-body:has(> .ordax-app-extension > .ordax-section-page) { display:block; padding:0; overflow:hidden; scrollbar-gutter:auto; }
+.ordax-window-body > .ordax-app-extension.ordax-app-extension:has(> .ordax-section-page) {
+  height:100%; min-height:0; margin:0; padding:0; overflow:hidden; border:0; border-radius:0; background:none; box-shadow:none;
+}
+.ordax-section-page { display:grid; grid-template-columns:14rem minmax(0, 1fr); height:100%; min-height:0; color:var(--ordax-text); }
+
+.ordax-section-page > .ordax-section-navigation { display:flex; flex-direction:column; gap:.125rem; padding:1.5rem .75rem 1.5rem 1.25rem; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.ordax-section-page .ordax-section-navigation-item {
+  flex:none; min-height:2.75rem; padding:0 1rem; border:0; border-radius:var(--ordax-radius-lg);
+  background:none; color:var(--ordax-muted); font:inherit; font-size:.9375rem; text-align:start; cursor:pointer;
+}
+.ordax-section-page .ordax-section-navigation-item:hover { background:color-mix(in srgb, var(--ordax-text) 7%, transparent); color:var(--ordax-text); }
+.ordax-section-page .ordax-section-navigation-item:focus-visible { outline:2px solid var(--ordax-focus); outline-offset:-2px; }
+.ordax-section-page .ordax-section-navigation-item[aria-current="page"] { background:var(--ordax-selected-bg); color:var(--ordax-accent); font-weight:600; }
+
+.ordax-section-page-content { container:section-page / inline-size; min-width:0; padding:1.75rem clamp(1.25rem, 3vw, 3rem) 3rem; overflow-y:auto; overscroll-behavior:contain; }
+.ordax-section-page-content > * { max-width:64rem; }
+.ordax-section-page-header { display:flex; align-items:flex-start; justify-content:space-between; gap:1.5rem; }
+.ordax-section-page-title { margin:0; font-size:1.75rem; font-weight:600; line-height:1.2; letter-spacing:-.02em; }
+.ordax-section-page-subtitle { max-width:44rem; margin:.375rem 0 0; color:var(--ordax-muted); font-size:.9375rem; line-height:1.5; }
+
+/* A section is a title and what it controls; space separates them, not lines. */
+.ordax-section-page-content > :not(.ordax-section-page-header):not(:empty) { margin-top:2rem; }
+.ordax-section-page-content > :is(section, details), .ordax-section-page-content > div > section { padding:0; border:0; background:none; }
+.ordax-section-page-content > section > :is(h3, h4), .ordax-section-page-content > div > section > :is(h3, h4),
+.ordax-section-page :is(.ordax-settings-section-title, .ordax-system-section-title, .ordax-account-section-title) { margin:0; font-size:1.125rem; font-weight:600; }
+.ordax-section-page :is(.ordax-settings-section-copy, .ordax-settings-section-note) { margin:.25rem 0 0; font-size:.875rem; }
+.ordax-section-page :is(.ordax-settings-audio-refresh, .ordax-settings-audio-examples) { margin:.75rem .75rem 0 0; }
+.ordax-store-local-install { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:.5rem .75rem; }
+.ordax-store-local-install > :is(h3, p) { grid-column:1 / -1; margin:0; }
+.ordax-store-local-install > input { padding-inline:1rem; }
+
+@media (max-width: 860px) {
+  .ordax-section-page { grid-template-columns:minmax(0, 1fr); grid-template-rows:auto minmax(0, 1fr); }
+  .ordax-section-page > .ordax-section-navigation { flex-direction:row; padding:.75rem 1rem 0; overflow-x:auto; }
+}

@@ -1,4 +1,4 @@
-import { captureSectionNavigationScroll, restoreSectionNavigationScroll, restoreSectionFocusFallback } from "./section-navigation.mjs";
+import { createSectionPage, captureSectionNavigationScroll, restoreSectionNavigationScroll, restoreSectionFocusFallback } from "./section-navigation.mjs";
 import { sameHostPresentationSnapshot } from "./host-presentation-snapshot.mjs";
 import { markSurfaceFeedback } from "./surface-feedback.mjs";
 import { formatByteSize } from "../../services/i18n/byte-format.mjs";
@@ -652,20 +652,7 @@ export function mountSystemOverviewControls(
     target.focus({ preventScroll: true });
   };
 
-  const renderHeader = (view) => {
-    const header = node(documentObject, "header", "ordax-system-header");
-    const copy = node(documentObject, "div", "ordax-system-header-copy");
-    copy.append(
-      node(documentObject, "span", "ordax-system-eyebrow", t("system.eyebrow")),
-      node(documentObject, "h3", "ordax-system-title", t(`system.section.${activeSection}`)),
-      node(
-        documentObject,
-        "p",
-        "ordax-system-subtitle",
-        t(`system.section.${activeSection}.subtitle`),
-      ),
-    );
-
+  const createHealth = () => {
     const health = node(documentObject, "span", "ordax-system-health");
     const alerting = updateIsAlerting(updateSnapshot);
     health.dataset.state =
@@ -681,28 +668,7 @@ export function mountSystemOverviewControls(
           : updateSnapshot
             ? t(overviewUpdateStatusMessageId(updateSnapshot.status))
             : t("system.overview.health.active");
-    header.append(copy, health);
-    view.append(header);
-  };
-
-  const renderSectionNavigation = (view) => {
-    const navigation = node(documentObject, "nav", "ordax-system-navigation ordax-section-navigation");
-    navigation.setAttribute("aria-label", t("system.navigation.aria"));
-    for (const section of SYSTEM_SECTIONS) {
-      const button = node(
-        documentObject,
-        "button",
-        "ordax-system-navigation-item ordax-section-navigation-item",
-        t(section.messageId),
-      );
-      button.type = "button";
-      button.dataset.systemSection = section.id;
-      const active = activeSection === section.id;
-      button.dataset.active = String(active);
-      button.setAttribute("aria-current", active ? "page" : "false");
-      navigation.append(button);
-    }
-    view.append(navigation);
+    return health;
   };
 
   const renderSummary = (view) => {
@@ -792,7 +758,6 @@ export function mountSystemOverviewControls(
     const heading = node(documentObject, "div", "ordax-system-section-heading");
     const headingCopy = node(documentObject, "div");
     headingCopy.append(
-      node(documentObject, "span", "ordax-system-section-kicker", t("system.resources.memory.kicker")),
       node(documentObject, "h4", "ordax-system-section-title", t("system.resources.memory.title")),
     );
     const refresh = node(
@@ -854,7 +819,6 @@ export function mountSystemOverviewControls(
     const heading = node(documentObject, "div", "ordax-system-section-heading");
     const headingCopy = node(documentObject, "div");
     headingCopy.append(
-      node(documentObject, "span", "ordax-system-section-kicker", t("system.resources.storage.kicker")),
       node(documentObject, "h4", "ordax-system-section-title", t("system.resources.storage.title")),
     );
     const refresh = node(
@@ -924,7 +888,6 @@ export function mountSystemOverviewControls(
     const heading = node(documentObject, "div", "ordax-system-section-heading");
     const headingCopy = node(documentObject, "div");
     headingCopy.append(
-      node(documentObject, "span", "ordax-system-section-kicker", t("system.updates.kicker")),
       node(documentObject, "h4", "ordax-system-section-title", t("system.updates.title")),
     );
     if (updateSnapshot?.manualCheckAvailable === true && typeof updatePort?.requestCheck === "function") {
@@ -1206,7 +1169,6 @@ export function mountSystemOverviewControls(
     const heading = node(documentObject, "div", "ordax-system-section-heading");
     const headingCopy = node(documentObject, "div");
     headingCopy.append(
-      node(documentObject, "span", "ordax-system-section-kicker", t("system.recovery.kicker")),
       node(documentObject, "h4", "ordax-system-section-title", t("system.recovery.title")),
     );
     const refresh = node(
@@ -1337,16 +1299,15 @@ export function mountSystemOverviewControls(
     return messageId ? t(messageId) : String(channel?.label ?? channel?.id ?? "");
   };
 
+  // A part-by-part list only helps when something is wrong: closed until asked for.
+  let componentListOpen = false;
   const renderComponentUpdateScopes = (view) => {
-    const section = node(documentObject, "section", "ordax-system-section");
-    const heading = node(documentObject, "div", "ordax-system-section-heading");
-    const headingCopy = node(documentObject, "div");
-    headingCopy.append(
-      node(documentObject, "span", "ordax-system-section-kicker", t("system.components.scope.kicker")),
-      node(documentObject, "h4", "ordax-system-section-title", t("system.components.scope.title")),
+    const section = node(documentObject, "details", "ordax-system-section");
+    section.open = componentListOpen;
+    section.addEventListener("toggle", () => { componentListOpen = section.open; });
+    section.append(
+      node(documentObject, "summary", "ordax-system-section-title", t("system.components.scope.title")),
     );
-    heading.append(headingCopy);
-    section.append(heading);
 
     if (!componentSnapshot) {
       section.append(
@@ -1468,7 +1429,6 @@ export function mountSystemOverviewControls(
     const versionHeading = node(documentObject, "div", "ordax-system-section-heading");
     const versionHeadingCopy = node(documentObject, "div");
     versionHeadingCopy.append(
-      node(documentObject, "span", "ordax-system-section-kicker", t("system.about.productVersion.kicker")),
       node(documentObject, "h4", "ordax-system-section-title", productVersionLabel()),
     );
     versionHeading.append(versionHeadingCopy);
@@ -1495,7 +1455,6 @@ export function mountSystemOverviewControls(
     const deliveryHeading = node(documentObject, "div", "ordax-system-section-heading");
     const deliveryHeadingCopy = node(documentObject, "div");
     deliveryHeadingCopy.append(
-      node(documentObject, "span", "ordax-system-section-kicker", t("system.about.delivery.kicker")),
       node(
         documentObject,
         "h4",
@@ -1546,7 +1505,6 @@ export function mountSystemOverviewControls(
     const heading = node(documentObject, "div", "ordax-system-section-heading");
     const headingCopy = node(documentObject, "div");
     headingCopy.append(
-      node(documentObject, "span", "ordax-system-section-kicker", t("system.components.kicker")),
       node(documentObject, "h4", "ordax-system-section-title", t("system.components.versionsTitle")),
     );
     heading.append(headingCopy);
@@ -1650,7 +1608,6 @@ export function mountSystemOverviewControls(
     const heading = node(documentObject, "div", "ordax-system-section-heading");
     const headingCopy = node(documentObject, "div");
     headingCopy.append(
-      node(documentObject, "span", "ordax-system-section-kicker", t("system.history.kicker")),
       node(documentObject, "h4", "ordax-system-section-title", t("system.history.title")),
     );
     const refresh = node(documentObject, "button", "ordax-system-action", t("system.history.refresh"));
@@ -1752,7 +1709,6 @@ export function mountSystemOverviewControls(
     const heading = node(documentObject, "div", "ordax-system-section-heading");
     const headingCopy = node(documentObject, "div");
     headingCopy.append(
-      node(documentObject, "span", "ordax-system-section-kicker", t("system.capabilities.kicker")),
       node(documentObject, "h4", "ordax-system-section-title", t("system.capabilities.title")),
     );
     heading.append(headingCopy);
@@ -1789,7 +1745,6 @@ export function mountSystemOverviewControls(
     const heading = node(documentObject, "div", "ordax-system-section-heading");
     const headingCopy = node(documentObject, "div");
     headingCopy.append(
-      node(documentObject, "span", "ordax-system-section-kicker", t("system.intelligence.kicker")),
       node(documentObject, "h4", "ordax-system-section-title", t("system.intelligence.title")),
     );
     const action = node(
@@ -1868,9 +1823,15 @@ export function mountSystemOverviewControls(
     slot.dataset.ordaxSystemOverviewView = "";
     slot.dataset.systemActiveSection = activeSection;
 
-    const view = node(documentObject, "div", "ordax-system-view");
-    renderHeader(view);
-    renderSectionNavigation(view);
+    const { page, content: view } = createSectionPage(documentObject, {
+      name: "system",
+      navigationLabel: t("system.navigation.aria"),
+      dataKey: "systemSection",
+      items: SYSTEM_SECTIONS.map(({ id, messageId }) => ({ id, label: t(messageId), active: activeSection === id })),
+      title: t(`system.section.${activeSection}`),
+      subtitle: t(`system.section.${activeSection}.subtitle`),
+      status: createHealth(),
+    });
     let diagnosticMount = null;
 
     if (activeSection === "overview") {
@@ -1890,7 +1851,7 @@ export function mountSystemOverviewControls(
     } else if (activeSection === "about") {
       renderComponentVersions(view);
     }
-    slot.append(view);
+    slot.append(page);
 
     if (diagnosticMount) {
       diagnosticsReviewMount = mountSystemDiagnosticsReview(

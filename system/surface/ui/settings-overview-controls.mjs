@@ -1,4 +1,4 @@
-import { captureSectionNavigationScroll, restoreSectionNavigationScroll, restoreSectionFocusFallback } from "./section-navigation.mjs";
+import { createSectionPage, captureSectionNavigationScroll, restoreSectionNavigationScroll, restoreSectionFocusFallback } from "./section-navigation.mjs";
 import { sameHostPresentationSnapshot } from "./host-presentation-snapshot.mjs";
 import { markSurfaceFeedback } from "./surface-feedback.mjs";
 import { shouldSubmitTextInputOnEnter } from "./keyboard-submit.mjs";
@@ -97,10 +97,6 @@ const PREFERENCE_PRESENTATION_IDS = Object.freeze({
       dark: Object.freeze({
         label: "settings.preference.appearance.option.dark",
         description: "settings.preference.appearance.option.dark.description",
-      }),
-      native: Object.freeze({
-        label: "settings.preference.appearance.option.native",
-        description: "settings.preference.appearance.option.native.description",
       }),
     }),
   }),
@@ -514,41 +510,6 @@ export function mountSettingsOverviewControls(
     }
   };
 
-  const renderHeader = (view) => {
-    const header = node(documentObject, "header", "ordax-settings-header");
-    header.append(
-      node(documentObject, "span", "ordax-settings-eyebrow", t("settings.eyebrow")),
-      node(documentObject, "h3", "ordax-settings-title", t(`settings.section.${activeSection}`)),
-      node(
-        documentObject,
-        "p",
-        "ordax-settings-subtitle",
-        t(`settings.section.${activeSection}.subtitle`),
-      ),
-    );
-    view.append(header);
-  };
-
-  const renderSectionNavigation = (view) => {
-    const navigation = node(documentObject, "nav", "ordax-settings-navigation ordax-section-navigation");
-    navigation.setAttribute("aria-label", t("settings.navigation.aria"));
-    for (const section of SETTINGS_SECTIONS) {
-      const button = node(
-        documentObject,
-        "button",
-        "ordax-settings-navigation-item ordax-section-navigation-item",
-        t(section.messageId),
-      );
-      button.type = "button";
-      button.dataset.settingsSection = section.id;
-      const active = activeSection === section.id;
-      button.dataset.active = String(active);
-      button.setAttribute("aria-current", active ? "page" : "false");
-      navigation.append(button);
-    }
-    view.append(navigation);
-  };
-
   const renderPreferences = (view, sectionId) => {
     for (const definition of listPreferenceDefinitions()) {
       if (definition.sectionId !== sectionId) continue;
@@ -556,14 +517,6 @@ export function mountSettingsOverviewControls(
       const section = node(documentObject, "section", "ordax-settings-section");
       section.dataset.settingsPreference = definition.id;
       section.append(
-        node(
-          documentObject,
-          "span",
-          "ordax-settings-section-kicker",
-          presentation?.label
-            ? t(presentation.label)
-            : (definition.label ?? t("settings.preference.fallbackLabel")),
-        ),
         node(
           documentObject,
           "h4",
@@ -612,7 +565,7 @@ export function mountSettingsOverviewControls(
           options.setAttribute("aria-label", presentation?.title ? t(presentation.title) : (definition.title ?? definition.id));
         }
         for (const option of choices) {
-          const selectedValue = themePreference ? resolveColorAppearance(preferenceSnapshot).colorTheme : preferenceSnapshot[definition.id];
+          const selectedValue = themePreference ? resolveColorAppearance(preferenceSnapshot).scheme : preferenceSnapshot[definition.id];
           const selected = selectedValue === option.value;
           const optionPresentation = presentation?.options?.[option.value] ?? null;
           const button = node(documentObject, "button", "ordax-settings-option");
@@ -693,7 +646,6 @@ export function mountSettingsOverviewControls(
     const section = node(documentObject, "section", "ordax-settings-section");
     section.dataset.settingsKeyboardLayoutSection = "";
     section.append(
-      node(documentObject, "span", "ordax-settings-section-kicker", t("settings.keyboard.kicker")),
       node(documentObject, "h4", "ordax-settings-section-title", t("settings.keyboard.title")),
       node(
         documentObject,
@@ -972,12 +924,6 @@ export function mountSettingsOverviewControls(
     section.append(
       node(
         documentObject,
-        "span",
-        "ordax-settings-section-kicker",
-        t("settings.security.kicker"),
-      ),
-      node(
-        documentObject,
         "h4",
         "ordax-settings-section-title",
         t("settings.security.title"),
@@ -1105,12 +1051,6 @@ export function mountSettingsOverviewControls(
     policySection.append(
       node(
         documentObject,
-        "span",
-        "ordax-settings-section-kicker",
-        t("settings.notifications.presentation.kicker"),
-      ),
-      node(
-        documentObject,
         "h4",
         "ordax-settings-section-title",
         t("settings.notifications.dnd.title"),
@@ -1182,12 +1122,6 @@ export function mountSettingsOverviewControls(
 
     const sourceSection = node(documentObject, "section", "ordax-settings-section");
     sourceSection.append(
-      node(
-        documentObject,
-        "span",
-        "ordax-settings-section-kicker",
-        t("settings.notifications.sources.kicker"),
-      ),
       node(
         documentObject,
         "h4",
@@ -1474,7 +1408,6 @@ export function mountSettingsOverviewControls(
     const section = node(documentObject, "section", "ordax-settings-section");
     section.dataset.settingsNetwork = "";
     section.append(
-      node(documentObject, "span", "ordax-settings-section-kicker", t("settings.network.kicker")),
       node(documentObject, "h4", "ordax-settings-section-title", t("settings.network.title")),
       node(
         documentObject,
@@ -1584,7 +1517,6 @@ export function mountSettingsOverviewControls(
     const section = node(documentObject, "section", "ordax-settings-section");
     section.dataset.settingsIntelligence = "";
     section.append(
-      node(documentObject, "span", "ordax-settings-section-kicker", t("settings.intelligence.kicker")),
       node(documentObject, "h4", "ordax-settings-section-title", t("settings.intelligence.title")),
       node(documentObject, "p", "ordax-settings-section-description", t("settings.intelligence.description")),
     );
@@ -1627,9 +1559,14 @@ export function mountSettingsOverviewControls(
     slot.replaceChildren();
     slot.dataset.ordaxSettingsOverviewView = "";
     slot.dataset.settingsActiveSection = activeSection;
-    const view = node(documentObject, "div", "ordax-settings-view");
-    renderHeader(view);
-    renderSectionNavigation(view);
+    const { page, content: view } = createSectionPage(documentObject, {
+      name: "settings",
+      navigationLabel: t("settings.navigation.aria"),
+      dataKey: "settingsSection",
+      items: SETTINGS_SECTIONS.map(({ id, messageId }) => ({ id, label: t(messageId), active: activeSection === id })),
+      title: t(`settings.section.${activeSection}`),
+      subtitle: t(`settings.section.${activeSection}.subtitle`),
+    });
     if (["appearance", "display", "accessibility", "regional"].includes(activeSection)) {
       renderPreferences(view, activeSection);
       if (activeSection === "display") renderDisplayCapability(view);
@@ -1651,7 +1588,7 @@ export function mountSettingsOverviewControls(
       renderNotifications(view);
       renderOwnerSystem(view, "notifications");
     }
-    slot.append(view);
+    slot.append(page);
     restoreInteractionState(slot, interaction);
   };
 

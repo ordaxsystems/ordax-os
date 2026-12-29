@@ -155,18 +155,7 @@ body { background: var(--md-canvas); font-weight: 400; }
   box-shadow: none;
 }
 
-.ordax-window-titlebar {
-  border-bottom-color: var(--md-border);
-  background: var(--md-surface);
-}
-
-.ordax-app-mark {
-  border-color: var(--md-border);
-  border-radius: var(--md-radius-small);
-  background: var(--md-subtle);
-  color: var(--md-accent);
-  font-weight: 650;
-}
+.ordax-app-mark { font-weight: 650; }
 
 .ordax-window-title-group .ordax-window-title-text,
 .ordax-app-panel-title {
@@ -237,10 +226,15 @@ body { background: var(--md-canvas); font-weight: 400; }
   min-height: 54px;
   margin-bottom: 10px;
   padding: 0 10px;
-  border: 1px solid var(--md-border-strong);
-  border-radius: var(--md-radius-small);
-  background: color-mix(in srgb, var(--md-surface) 78%, transparent);
+  border: 0;
+  border-radius: 1.75rem;
+  background: var(--md-field);
+  color: var(--md-field-ink);
 }
+.ordax-launcher-search:focus-within { box-shadow: 0 0 0 3px var(--md-accent), 0 8px 30px var(--md-field-glow); }
+.ordax-launcher-search input { color: var(--md-field-ink); }
+.ordax-launcher-search { --ordax-placeholder: var(--md-field-muted); }
+.ordax-launcher-search :is(.ordax-command-icon, kbd) { color: var(--md-field-muted); }
 
 .ordax-launcher-heading {
   padding: 3px 4px 10px;
@@ -265,9 +259,6 @@ body { background: var(--md-canvas); font-weight: 400; }
   width: 2.375rem;
   height: 2.375rem;
   flex: 0 0 auto;
-  border-color: var(--md-border);
-  border-radius: var(--md-radius-small);
-  background: color-mix(in srgb, var(--md-accent) 7%, transparent);
 }
 
 .ordax-launcher-app-copy strong {
@@ -283,12 +274,6 @@ body { background: var(--md-canvas); font-weight: 400; }
 .ordax-launcher-app[data-selected="true"] {
   border-color: var(--md-border);
   background: var(--md-subtle);
-}
-
-.ordax-launcher-app[data-selected="true"] .ordax-app-mark,
-.ordax-launcher-app:hover .ordax-app-mark {
-  border-color: color-mix(in srgb, var(--md-accent) 45%, var(--md-border));
-  background: var(--md-accent-soft);
 }
 
 .ordax-statusbar {
@@ -379,9 +364,7 @@ body { background: var(--md-canvas); font-weight: 400; }
 }
 
 /* First-party headings use the product type system rather than landing type. */
-.ordax-settings-title,
-.ordax-system-title,
-.ordax-account-title,
+
 .ordax-quick-panel-header h2,
 .ordax-quick-battery-status strong,
 .ordax-notes-title,
@@ -593,12 +576,15 @@ body { background: var(--md-canvas); font-weight: 400; }
 .meridian-native-workspace .meridian-native-dock[data-scroll-after="true"]:not([data-scroll-before="true"]) { mask-image:linear-gradient(270deg,transparent,#000 .5rem); }
 .meridian-native-workspace .meridian-native-dock:focus-within { mask-image:none; }
 .meridian-native-workspace .meridian-dock-shortcuts { display:flex; flex:0 0 auto; align-items:center; }
-.meridian-native-workspace [data-dock-pinned-app="studio"] .ordax-rail-icon { background:var(--md-accent-soft); color:var(--md-accent); }
-.meridian-native-workspace [data-dock-pinned-app="files"] .ordax-rail-icon { background:var(--md-sage-soft); color:var(--md-sage); }
-.meridian-native-workspace [data-dock-pinned-app="store"] .ordax-rail-icon { background:var(--md-amber-soft); color:var(--md-amber); }
-.meridian-native-workspace [data-dock-pinned-app="account"] .ordax-rail-icon { background:var(--md-rose-soft); color:var(--md-rose); }
-.meridian-native-workspace [data-dock-pinned-app="settings"] .ordax-rail-icon { background:var(--md-slate-soft); color:var(--md-slate); }
-.meridian-native-workspace [data-dock-pinned-app="system"] .ordax-rail-icon { background:var(--md-blue-soft); color:var(--md-blue); }
+/* One picture per app, the same on the shelf, the launcher and the window. */
+[data-meridian] :is(.ordax-window, .ordax-launcher-app, .ordax-dock-shortcut, .ordax-running-app) { --app-tile:var(--md-tile-neutral); }
+[data-meridian] :is([data-app-id="internet"], [data-launch-app="internet"], [data-dock-pinned-app="internet"], [data-open-window="internet"], [data-owner-tool="browser"]) { --app-tile:var(--md-tile-blue); }
+[data-meridian] :is([data-app-id="files"], [data-launch-app="files"], [data-dock-pinned-app="files"], [data-open-window="files"], [data-owner-tool="files"]) { --app-tile:var(--md-tile-orange); }
+[data-meridian] :is([data-app-id="notes"], [data-launch-app="notes"], [data-dock-pinned-app="notes"]) { --app-tile:var(--md-tile-olive); }
+[data-meridian] :is([data-shelf="photos"], [data-app-id="image-viewer"], [data-launch-app="image-viewer"]) { --app-tile:var(--md-tile-teal); }
+[data-meridian] :is([data-shelf="forge"], [data-app-id="media-player"], [data-launch-app="media-player"]) { --app-tile:var(--md-tile-red); }
+[data-meridian] :is([data-app-id="store"], [data-launch-app="store"], [data-dock-pinned-app="store"]) { --app-tile:var(--md-tile-violet); }
+[data-meridian] :is(.ordax-app-mark, .ordax-dock-shortcut .ordax-rail-icon, .ordax-running-app .ordax-rail-icon) { border:0; border-radius:50%; background:var(--app-tile); color:var(--md-tile-ink); }
 .meridian-native-workspace .meridian-dock-divider { width:1px; height:1.5625rem; flex:0 0 1px; margin-inline:.1875rem; background:var(--md-border); }
 .meridian-native-workspace .ordax-dock-launcher { padding:0; color:var(--md-muted); }
 .meridian-native-workspace .ordax-dock-launcher:hover { background:var(--md-subtle); color:var(--md-ink); }

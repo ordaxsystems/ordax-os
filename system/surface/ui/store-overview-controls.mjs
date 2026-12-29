@@ -16,7 +16,7 @@ import { shouldSubmitTextInputOnEnter } from "./keyboard-submit.mjs";
 import { STORE_OPERATIONS, storeEntryOpenAvailable, storeEntryVisualState, storeEmptyPresentation } from "./store-entry-presentation.mjs";
 import { captureStoreControlFocus, restoreStoreControlFocus } from "./store-control-focus.mjs";
 import { syncSearchHighlight } from "./search-highlight.mjs";
-import { captureSectionNavigationScroll, restoreSectionNavigationScroll } from "./section-navigation.mjs";
+import { createSectionPage, captureSectionNavigationScroll, restoreSectionNavigationScroll } from "./section-navigation.mjs";
 import { captureScrollPosition, restoreScrollPosition, scrollRestoreDecision } from "./scroll-restore.mjs";
 import { STORE_UPDATE_BATCH_SCHEMA, createStoreUpdateRequestBatch } from "../../services/apps/store-update-request-batch.mjs";
 import { listFirstRunDefaultAppIds } from "../../services/apps/first-run-selection.mjs";
@@ -774,27 +774,14 @@ export function mountStoreOverviewControls(
     slot.replaceChildren();
 
     const documentObject = slot.ownerDocument;
-    const layout = node(documentObject, "div", "ordax-store-layout");
-    const sidebar = node(documentObject, "aside", "ordax-store-sidebar");
-    sidebar.append(node(documentObject, "div", "ordax-store-sidebar-title", t("store.title")));
-    const nav = node(documentObject, "nav", "ordax-store-nav ordax-section-navigation");
-    nav.setAttribute("aria-label", t("store.navigation.label"));
-    for (const view of VIEWS) {
-      const button = makeButton(documentObject, "ordax-store-nav-item ordax-section-navigation-item", t("store.navigation." + view), "storeView", view);
-      button.setAttribute("aria-pressed", String(activeView === view));
-      if (activeView === view) button.setAttribute("aria-current", "page");
-      nav.append(button);
-    }
-    sidebar.append(nav);
-    const main = node(documentObject, "main", "ordax-store-main");
-    const header = node(documentObject, "header", "ordax-store-header");
-    const copy = node(documentObject, "div", "ordax-store-heading");
-    copy.append(
-      node(documentObject, "span", "ordax-section-kicker", t("store.title")),
-      node(documentObject, "h2", "ordax-store-title", t("store.subtitle")),
-    );
-    header.append(copy);
-    main.append(header);
+    const { page: layout, content: main } = createSectionPage(documentObject, {
+      name: "store",
+      navigationLabel: t("store.navigation.label"),
+      dataKey: "storeView",
+      items: VIEWS.map((view) => ({ id: view, label: t("store.navigation." + view), active: activeView === view })),
+      title: t("store.navigation." + activeView),
+      subtitle: t("store.subtitle"),
+    });
     // Keep actionable Store feedback near its controls, not below up to
     // 256 app cards. Request acceptance never means an OS installation.
     if (requestMessageId !== null) {
@@ -1003,7 +990,6 @@ export function mountStoreOverviewControls(
     const security = node(documentObject, "p", "ordax-store-security", t("store.security.note"));
     security.dataset.storeAuthority = "none";
     main.append(security);
-    layout.append(sidebar, main);
     slot.append(layout);
     if (scrollDecision.action === "save-list") {
       savedListScroll = scrollDecision.position;

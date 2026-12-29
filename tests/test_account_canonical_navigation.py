@@ -303,10 +303,8 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
     def test_navigation_is_responsive_and_privacy_debug_list_was_removed(self):
         css = CSS.read_text(encoding="utf-8")
         controls = ACCOUNT.read_text(encoding="utf-8")
-        self.assertIn(".ordax-account-navigation {", css)
-        self.assertIn(".ordax-account-navigation-item", css)
-        self.assertIn("overflow-x: auto", css)
-        self.assertIn("flex: 0 0 auto", css)
+        self.assertIn("createSectionPage(", controls)
+        self.assertNotIn(".ordax-account-navigation", css)
         self.assertNotIn("ordax-account-facts", css)
         self.assertNotIn("renderPrivacy", controls)
 

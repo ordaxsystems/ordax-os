@@ -82,20 +82,20 @@ test("every accent-color declaration is a theme token, never auto or hard-coded"
 test("accent tokens keep non-text contrast and glyph ink keeps text contrast", () => {
   const pairs = [
     // [accent, canvas/surface, glyph ink]
-    ["#a44426", "#f4f2ed", "#fffaf5"],
-    ["#a44426", "#fffcf7", "#fffaf5"],
-    ["#edaa87", "#202824", "#28251e"],
-    ["#edaa87", "#29332c", "#28251e"],
+    ["#9a4f0c", "#eef3f1", "#fffaf5"],
+    ["#9a4f0c", "#fbfcfa", "#fffaf5"],
+    ["#f4b26a", "#061a20", "#2a1704"],
+    ["#f4b26a", "#0c272e", "#2a1704"],
     ["#8dbbff", "#0a0f1f", "#101d38"],
     ["#8dbbff", "#121b2d", "#101d38"],
     ["#235ac0", "#edf3fc", "#ffffff"],
     ["#235ac0", "#ffffff", "#ffffff"],
     // --md-amber paints the attention meter (spaces presentation); glyph ink
     // is unused there, so the ink pair repeats the accent-on-surface check.
-    ["#785916", "#f4f2ed", "#f4f2ed"],
-    ["#785916", "#fffcf7", "#fffcf7"],
-    ["#dec994", "#202824", "#202824"],
-    ["#dec994", "#29332c", "#29332c"],
+    ["#785916", "#eef3f1", "#eef3f1"],
+    ["#785916", "#fbfcfa", "#fbfcfa"],
+    ["#f0cf87", "#061a20", "#061a20"],
+    ["#f0cf87", "#0c272e", "#0c272e"],
   ];
   for (const [accent, surface, ink] of pairs) {
     assert.ok(contrast(accent, surface) >= 3, `${accent} on ${surface}`);
@@ -104,16 +104,16 @@ test("accent tokens keep non-text contrast and glyph ink keeps text contrast", (
   // The attention meter's amber fill is a non-text indicator: it keeps 3:1
   // against canvas/surface and against its own --md-border track, both schemes.
   for (const [amber, surface] of [
-    ["#785916", "#f4f2ed"], ["#785916", "#fffcf7"], ["#785916", "#dcded4"],
-    ["#dec994", "#202824"], ["#dec994", "#29332c"], ["#dec994", "#465045"],
+    ["#785916", "#eef3f1"], ["#785916", "#fbfcfa"], ["#785916", "#cbd8d5"],
+    ["#f0cf87", "#061a20"], ["#f0cf87", "#0c272e"], ["#f0cf87", "#2a4a50"],
   ]) {
     assert.ok(contrast(amber, surface) >= 3, `amber ${amber} on ${surface}`);
   }
   // The pinned values are the tokens the owners actually resolve to.
   const meridian = read("system/surface/ui/meridian.tokens.css");
   const tokens = read("system/surface/ui/tokens.css");
-  for (const value of ["#a44426", "#edaa87"]) assert.ok(meridian.includes(`--md-accent:${value}`));
-  for (const value of ["#785916", "#dec994"]) assert.ok(meridian.includes(`--md-amber:${value}`));
+  for (const value of ["#9a4f0c", "#f4b26a"]) assert.ok(meridian.includes(`--md-accent:${value}`));
+  for (const value of ["#785916", "#f0cf87"]) assert.ok(meridian.includes(`--md-amber:${value}`));
   assert.match(meridian, /--md-amber:\s*CanvasText;/, "amber must stay a forced-colors system token");
   for (const value of ["#8dbbff", "#235ac0"]) assert.ok(tokens.includes(`--ordax-accent: ${value}`));
 });

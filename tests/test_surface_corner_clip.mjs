@@ -8,7 +8,6 @@ const read = (f) => readFileSync(join(root, f), "utf8");
 
 const RAILS = [
   // [file, selector fragment that must carry clip room, ring extent px]
-  ["system/surface/ui/store.css", ".ordax-store-nav", 5],
   ["system/surface/ui/identity.css", ".meridian-native-dock", 4],
   ["system/surface/workspace/components/central/meridian.css", ".meridian-dock", 4],
   ["system/surface/ui/notification-center.css", ".ordax-notification-scroll", 4],

@@ -64,9 +64,9 @@ test("Settings and System navigation consume the same localization owner", async
     assert.match(source, /const t = localization\.translate/);
   }
   assert.match(settings, /t\("settings\.navigation\.aria"\)/);
-  assert.match(settings, /t\(section\.messageId\)/);
+  assert.match(settings, /label: t\(messageId\)/);
   assert.match(system, /t\("system\.navigation\.aria"\)/);
-  assert.match(system, /t\(section\.messageId\)/);
+  assert.match(system, /label: t\(messageId\)/);
 });
 
 test("Account consumes the shared localization owner end to end", async () => {
