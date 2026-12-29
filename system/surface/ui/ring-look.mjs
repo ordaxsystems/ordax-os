@@ -8,8 +8,9 @@ const MAX_NOTICES = 3;
  * actions: { ask, openPhotos, openForge (or null) }.
  * look: { get, set, subscribe }; notifications: the Surface port;
  * lastPage(): the title of the page left open, or null.
+ * space: { read(): { name, folder } or null, subscribe }, the Space in use.
  */
-export function mountRingLook(root, { copy, look, actions, notifications = null, lastPage = () => null } = {}) {
+export function mountRingLook(root, { copy, look, actions, notifications = null, lastPage = () => null, space = null } = {}) {
   const documentObject = root.ownerDocument;
   const shell = root.querySelector("[data-ordax-shell]");
   const intro = shell?.querySelector(".ordax-home-intro");
@@ -58,6 +59,14 @@ export function mountRingLook(root, { copy, look, actions, notifications = null,
     item.dataset.dockPinnedApp = id;
     item.hidden = root.querySelector(`[data-app-launcher] [data-launch-app="${id}"]`) === null;
   }
+  // Files opens where the Space in use keeps its things.
+  const filesItem = shelf.querySelector('[data-shelf="files"]');
+  const followSpace = () => {
+    const folder = space?.read()?.folder ?? "/";
+    if (folder === "/") delete filesItem.dataset.appTarget;
+    else filesItem.dataset.appTarget = folder;
+  };
+  followSpace();
   place(copy.photos, "photos", 4).addEventListener("click", actions.openPhotos, { signal: events.signal });
   if (actions.openForge) place(copy.forge, "forge", 5).addEventListener("click", actions.openForge, { signal: events.signal });
 
@@ -151,6 +160,7 @@ export function mountRingLook(root, { copy, look, actions, notifications = null,
   renderChips();
   renderNow();
   const unsubscribeLook = look.subscribe(apply);
+  const unsubscribeSpace = space?.subscribe(followSpace);
   const unsubscribeNotices = notifications?.subscribe(renderNow);
   root.addEventListener("click", (event) => {
     if (event.target.closest?.("[data-show-desktop]")) renderChips();
@@ -160,6 +170,7 @@ export function mountRingLook(root, { copy, look, actions, notifications = null,
     destroy() {
       unsubscribeLook();
       unsubscribeNotices?.();
+      unsubscribeSpace?.();
       watch.disconnect();
       events.abort();
       for (const [item, mark] of homes) mark.replaceWith(item);

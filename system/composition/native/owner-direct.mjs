@@ -110,8 +110,9 @@ export function createOwnerIdentitySession(identitySession, ownerSubjectId) {
 
 // Spaces catalog with a local fallback: account Spaces when the account
 // catalog is ready; otherwise one local personal Space owned by the owner
-// subject, so create/select/use never require sign-in on the stick.
-export function createOwnerSpacesCatalog(accountSpaces, ownerSubjectId) {
+// subject plus the ones made on this computer, so create/select/use never
+// require sign-in on the stick.
+export function createOwnerSpacesCatalog(accountSpaces, ownerSubjectId, localSpaces = null) {
   const subject = boundedSubject(ownerSubjectId);
   if (!subject) return accountSpaces;
   const localSnapshot = () => validateSpacesSnapshot({
@@ -125,7 +126,15 @@ export function createOwnerSpacesCatalog(accountSpaces, ownerSubjectId) {
       state: "active",
       ownerId: subject,
       profilePack: null,
-    }],
+    }, ...(localSpaces?.list() ?? []).map((space) => ({
+      schema: SPACES_PORT_SCHEMA,
+      id: space.id,
+      name: space.name,
+      kind: "personal",
+      state: "active",
+      ownerId: subject,
+      profilePack: null,
+    }))],
   });
   const present = (snapshot) => (snapshot?.state === "ready" && snapshot.spaces.length > 0
     ? snapshot
@@ -141,7 +150,11 @@ export function createOwnerSpacesCatalog(accountSpaces, ownerSubjectId) {
     getSnapshot: () => present(accountSpaces.getSnapshot()),
     subscribe(listener) {
       listener(present(accountSpaces.getSnapshot()));
-      return accountSpaces.subscribe((snapshot) => listener(present(snapshot)));
+      const releases = [
+        accountSpaces.subscribe((snapshot) => listener(present(snapshot))),
+        localSpaces?.subscribe(() => listener(present(accountSpaces.getSnapshot()))),
+      ];
+      return () => { for (const release of releases) release?.(); };
     },
     async refresh() {
       try {

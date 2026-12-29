@@ -23,6 +23,8 @@ A Space is the actual environment where the user works. Orders, customers, files
 
 Multiple Spaces may use the same Profile Pack without sharing data.
 
+**Spaces without an account.** On the native composition the owner may also keep Spaces that belong only to this computer (`system/services/spaces/local-spaces.mjs`): a name plus its own folder in Files, kept in the `spaces.local` preference. They have no members, roles, Profile Pack or server identity, are shown only while no account catalog is ready, and removing one never deletes its folder.
+
 Example:
 
 ```text

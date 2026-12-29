@@ -85,7 +85,8 @@ test("Native shell uses real ports; canonical Web preserves the Spaces interface
   for (const composition of [native]) {
     assert.match(composition, /mountSpaceSwitcherControls\(/);
     assert.match(composition, /spaceSwitcherControls\?\.destroy\(\)/);
-    assert.match(composition, /identitySession,\s*spaces,/);
+    // The same view the selection runs on: without an account the computer's own Spaces are usable.
+    assert.match(composition, /root, ownerIdentitySession, spaces, spaceSelection,/);
     assert.match(composition, /appActivation,\s*surface,/);
   }
   assert.match(native, /spaces,\s*spaceSelection,\s*appActivation/);
@@ -98,7 +99,8 @@ test("Native shell uses real ports; canonical Web preserves the Spaces interface
   assert.match(component, /semanticTypeLabel/);
   assert.doesNotMatch(component, /activeProfile \? profileLabel\(activeProfile\)/);
   assert.match(component, /activationPort\.publish\(\{ appId: "account", target: "spaces" \}\)/);
-  assert.doesNotMatch(component, /\.createSpace\(|\.create\(|localStorage|sessionStorage/);
+  // Account Spaces are never made here; the computer's own go through their one owner.
+  assert.doesNotMatch(component.replaceAll("localSpaces.create(", ""), /\.createSpace\(|\.create\(|localStorage|sessionStorage/);
   assert.equal(account.split('"account.spaces.switcher.manage"').length - 1, 2);
   for (const composition of ["native"]) {
     assert.match(read(`system/composition/${composition}/index.html`), /space-switcher\.css/);
