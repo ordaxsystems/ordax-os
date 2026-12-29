@@ -108,6 +108,20 @@ test("an open Windows disk only gives: nothing of the owner's is ever copied int
   state.chosen = "/Disco do Windows/Users/ana/Fotos";
   state.bar.look();
   assert.match(state.view.textContent, /Copiar “Fotos” para Downloads/);
+
+  state.answer = () => ({ ok: false, json: async () => ({ reason: "windows" }) });
+  await state.press("Permitir gravar");
+  await state.look();
+  assert.match(state.view.textContent, /Windows ficou em pausa/);
+  state.answer = () => {
+    state.disks[0].readOnly = false;
+    return { ok: true, json: async () => ({ folder: "Disco do Windows" }) };
+  };
+  await state.press("Gravar assim mesmo");
+  await state.look();
+  assert.deepEqual(state.posts.map(({ anyway }) => anyway), [false, true]);
+  assert.match(state.view.textContent, /Agora você pode gravar/);
+  assert.doesNotMatch(state.view.textContent, /só para copiar/);
 });
 
 test("the chosen item is copied to the other side, with progress and an end", async () => {

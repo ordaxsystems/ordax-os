@@ -172,6 +172,46 @@ class ExternalDisksTests(unittest.TestCase):
             disks.mount("/dev/sda1", "/run/x", "ntfs", True)
         self.assertEqual(call.call_args.args[3], b"ntfs3")
 
+    def test_writing_to_windows_is_a_second_decision_and_any_doubt_stays_read_only(self):
+        self.machine.disk("sdb", [EXT4], home=True)
+        inside = self.machine.disk("sda", [NTFS], bus="ata1/host1")
+        (inside / "sda1/size").write_text(str(900 * 1024 ** 3 // 512))
+        target = Path(disks.MOUNT_ROOT, "Disco do Windows")
+        target.mkdir(parents=True)
+        self.machine.mounts = [("202:1", str(target).replace(" ", "\\040"))]
+        real = self.machine.ask
+
+        def ask(options="ro,nosuid"):
+            owner = real()
+            path = self.machine.root / "mountinfo"
+            path.write_text(path.read_text().replace(" rw - x x rw", f" {options} - x x rw"))
+            return owner
+        order, refuse = [], []
+
+        def mount(_node, _target, _kind, read_only, extra=""):
+            order.append(("ro" if read_only else "rw", extra))
+            if refuse and not read_only:
+                raise OSError(errno.EINVAL, "dirty")
+        with mock.patch.object(disks, "mount", mount), \
+                mock.patch.object(disks, "unmount", lambda _target, *_: order.append("off")), \
+                mock.patch.object(disks, "lock_writes", lambda _held, locked=True: order.append(locked)):
+            (target / "hiberfil.sys").write_bytes(b"HIBR" + b"\0" * 60)
+            with self.assertRaisesRegex(disks.ExternalDiskError, "windows"):
+                ask().write("sda1-2", False)
+            self.assertEqual(order, [])
+            self.assertEqual(ask().write("sda1-2", True), "Disco do Windows")
+            self.assertEqual(order, ["off", False, ("rw", ",windows_names,force")])
+            (target / "hiberfil.sys").write_bytes(b"\0" * 64)
+            order.clear(), refuse.append(True)
+            with self.assertRaisesRegex(disks.ExternalDiskError, "windows"):
+                ask().write("sda1-2", False)
+            self.assertEqual(order, ["off", False, ("rw", ",windows_names"), True, ("ro", "")])
+            order.clear()
+            owner = ask("rw,nosuid")
+            self.assertFalse(owner.read()["disks"][0]["readOnly"])
+            self.assertEqual(owner.write("sda1-2", False), "Disco do Windows")
+            self.assertEqual(order, [])
+
     def test_a_disk_in_use_stays_open(self):
         self.machine.disk("sda", [EXT4], home=True)
         self.machine.disk("sdb", [FAT32], bus="usb1/1-2/host2")

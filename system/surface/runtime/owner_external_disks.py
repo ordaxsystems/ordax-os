@@ -7,9 +7,11 @@ A disk is listed only when it is on USB, sits in a port that is not internal
 and holds nothing the running system uses. There is no formatting, repair or
 partitioning, and nothing on the disk can run.
 
-A Windows (NTFS) volume is the way out of Windows: it opens to be copied from.
-It is read-only for the kernel's disk layer too, so not even the repair of its
-journal writes to it, and it is the only kind listed from an internal disk.
+A Windows (NTFS) volume is the way out of Windows. It always opens read-only,
+for the kernel's disk layer too, so not even the repair of its journal writes
+to it. Writing is a second decision of the owner, and a volume Windows left
+paused or marked as in use takes a third. NTFS is the only kind listed from an
+internal disk.
 """
 from __future__ import annotations
 
@@ -42,7 +44,7 @@ _DISK = re.compile(r"sd[a-z]{1,2}")
 
 
 class ExternalDiskError(Exception):
-    """The reason is one of: gone, format, busy, failed, copying."""
+    """The reason is one of: gone, format, busy, failed, copying, windows."""
 
 
 def folder(name: str) -> str | None:
@@ -71,10 +73,10 @@ def _call(name: str, *arguments) -> None:
         raise OSError(number, os.strerror(number))
 
 
-def mount(device: str, target: str, kind: str, read_only: bool) -> None:
+def mount(device: str, target: str, kind: str, read_only: bool, extra: str = "") -> None:
     flags = MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_NOATIME | (MS_RDONLY if read_only else 0)
     _call("mount", os.fsencode(device), os.fsencode(target), DRIVERS.get(kind, kind).encode(), ctypes.c_ulong(flags),
-          OPTIONS[kind].encode())
+          (OPTIONS[kind] + extra).encode())
 
 
 def format_of(head: bytes) -> str:
@@ -84,9 +86,20 @@ def format_of(head: bytes) -> str:
     return {b"EXFAT   ": "exfat", b"NTFS    ": "ntfs"}.get(head[3:11], "vfat" if head[82:90] == b"FAT32   " else "")
 
 
-def lock_writes(held: int) -> None:
-    """The kernel refuses every write to this volume until the computer restarts."""
-    fcntl.ioctl(held, BLKROSET, struct.pack("i", 1))
+def lock_writes(held: int, locked: bool = True) -> None:
+    """While locked the kernel refuses every write to this volume."""
+    fcntl.ioctl(held, BLKROSET, struct.pack("i", int(locked)))
+
+
+def windows_is_paused(target: str) -> bool:
+    """Fast startup and hibernation leave Windows' memory of the disk in this file."""
+    try:
+        with open(os.path.join(target, "hiberfil.sys"), "rb") as handle:
+            return handle.read(4).upper() in (b"HIBR", b"WAKE")
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
 
 
 def unmount(target: str, flags: int = UMOUNT_NOFOLLOW) -> None:
@@ -113,6 +126,7 @@ class ExternalDisks:
         self.run = run
         self.lock = threading.Lock()
         self.known: dict[str, tuple[str, str]] = {}
+        self.writable: set[str] = set()
 
     def _disks_behind(self, place: Path) -> set[str]:
         """The whole disk under a partition, or every disk under a mapped one."""
@@ -123,15 +137,17 @@ class ExternalDisks:
 
     def _mounted(self) -> tuple[set[str], dict[str, str]]:
         """Disks the system uses, and the folder of each volume opened here."""
-        system, opened = set(), {}
+        system, opened, writable = set(), {}, set()
         number = os.stat(self.user_root).st_dev
         used = {f"{os.major(number)}:{os.minor(number)}"}
         if not (self.sys / "dev/block" / min(used)).exists():
             raise OSError(errno.ENODEV, "the system disk is unknown, so no disk is offered")
         for line in self.mounts.read_text(encoding="utf-8", errors="surrogateescape").splitlines():
-            device, _root, point = line.split()[2:5]
+            device, _root, point, options = line.split()[2:6]
             if f"{MOUNT_ROOT}/" in point:
                 name = point.rpartition(f"{MOUNT_ROOT}/")[2]
+                if "ro" not in options.split(","):
+                    writable.add(device)
                 opened[device] = re.sub(r"\\([0-7]{3})", lambda code: chr(int(code[1], 8)), name)
             else:
                 used.add(device)
@@ -139,6 +155,7 @@ class ExternalDisks:
             place = self.sys / "dev/block" / device
             if place.exists():
                 system |= self._disks_behind(place.resolve())
+        self.writable = writable
         return system, opened
 
     def _opens(self, kind: str) -> bool:
@@ -179,7 +196,7 @@ class ExternalDisks:
                 device = _read(part / "dev")
                 rows.append({"id": key, "outside": outside, "name": label or model or "sem nome", "size": size, "kind": kind,
                              "device": device, "node": part.name, "folder": opened.get(device),
-                             "readOnly": kind == "ntfs" or _read(part / "ro") == "1"})
+                             "readOnly": _read(part / "ro") == "1" if kind != "ntfs" else device not in self.writable})
             # A reserved strip beside the real volume would only confuse.
             found += [row for row in rows if row["kind"] in (*OPTIONS, "ntfs")] or rows[:1]
         self.known = {row["id"]: self.known[row["id"]] for row in found if row["id"] in self.known}
@@ -252,6 +269,35 @@ class ExternalDisks:
             finally:
                 os.close(held)
 
+    def write(self, identifier: object, anyway: bool) -> str:
+        """Lets the owner write to an open Windows volume. Any doubt keeps it read-only."""
+        with self.lock:
+            row = self._find(identifier)
+            if row["kind"] != "ntfs" or not row["folder"]:
+                raise ExternalDiskError("gone")
+            if not row["readOnly"]:
+                return row["folder"]
+            node, target = str(self.dev / row["node"]), os.path.join(MOUNT_ROOT, row["folder"])
+            if not anyway and windows_is_paused(target):
+                raise ExternalDiskError("windows")
+            held = os.open(node, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+            try:
+                try:
+                    unmount(target)
+                except OSError as error:
+                    raise ExternalDiskError("busy" if error.errno == errno.EBUSY else "failed") from error
+                try:
+                    lock_writes(held, False)
+                    mount(node, target, "ntfs", False, ",windows_names" + (",force" if anyway else ""))
+                except OSError as error:
+                    # Marked as in use, or worse: back to how it was.
+                    lock_writes(held)
+                    mount(node, target, "ntfs", True)
+                    raise ExternalDiskError("failed" if anyway else "windows") from error
+                return row["folder"]
+            finally:
+                os.close(held)
+
     def remove(self, identifier: object) -> None:
         """Everything reaches the disk first; a disk in use stays open."""
         with self.lock:
@@ -268,6 +314,8 @@ class ExternalDisks:
                     os.close(inside)
                 unmount(target)
                 os.fsync(held)
+                if row["kind"] == "ntfs":
+                    lock_writes(held)
             except OSError as error:
                 raise ExternalDiskError("busy" if error.errno == errno.EBUSY else "failed") from error
             finally:
