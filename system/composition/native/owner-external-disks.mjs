@@ -1,7 +1,7 @@
 const DISKS_URL = "/__ordax/native/external-disks";
 const LOOK_MS = 3000;
 const NOTES = Object.freeze({
-  ntfs: "Este disco usa o formato NTFS, do Windows, que o OrdaX ainda não abre. Nada nele foi alterado.",
+  ntfs: "Este disco usa o formato NTFS, do Windows, e este OrdaX só o abre depois de reiniciar com a atualização. Nada nele foi alterado.",
   unknown: "O OrdaX não reconhece o formato deste disco. Nada nele foi alterado.",
 });
 const FAILURES = Object.freeze({
@@ -24,7 +24,7 @@ const sizeOf = (bytes) => {
 };
 
 /**
- * The disks plugged into USB, above the owner's files. Nothing opens by itself:
+ * The disks plugged into USB and the Windows disk, above the owner's files. Nothing opens by itself:
  * the owner presses "Abrir", and "Remover com segurança" before unplugging.
  */
 export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem, goTo, refresh }) {
@@ -32,7 +32,7 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
   const make = (tag, text = "") => Object.assign(documentObject.createElement(tag), { textContent: text });
   const bar = make("section");
   bar.className = "ordax-external-disks";
-  bar.setAttribute("aria-label", "Discos USB");
+  bar.setAttribute("aria-label", "Discos");
   const list = make("div");
   const message = make("p");
   message.setAttribute("role", "status");
@@ -74,13 +74,13 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
   const draw = () => {
     list.replaceChildren(...disks.map((disk) => {
       const row = make("div");
-      row.append(make("strong", disk.name), make("span", sizeOf(disk.size) + (disk.readOnly ? " · somente leitura" : "")));
+      row.append(make("strong", disk.name), make("span", sizeOf(disk.size) + (disk.windows ? " · Windows, só para copiar" : disk.readOnly ? " · somente leitura" : "")));
       if (disk.state === "ready" || disk.state === "open") row.append(button("Abrir", disk, "open", "Abrindo o disco…"));
       else row.append(make("span", NOTES[disk.state]));
       if (disk.state === "open") {
         row.append(button("Remover com segurança", disk, "remove", "Terminando de gravar. Não tire o disco ainda…"));
         if (!disk.readOnly) row.append(button("Guardar cópia dos meus arquivos", disk, "save-mine", ""));
-        if (chosen && chosen !== `/${disk.folder}`) {
+        if (chosen && chosen !== `/${disk.folder}` && (!disk.readOnly || chosen.startsWith(`/${disk.folder}/`))) {
           const to = chosen.startsWith(`/${disk.folder}/`) ? "Downloads" : disk.name;
           row.append(button(`Copiar “${short(chosen.split("/").at(-1))}” para ${short(to)}`, disk, "copy", ""));
         }

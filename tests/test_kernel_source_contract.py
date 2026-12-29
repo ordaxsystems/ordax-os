@@ -65,6 +65,8 @@ class KernelSourceContractTest(unittest.TestCase):
             "CONFIG_VFAT_FS=y",
             "CONFIG_BLK_DEV_LOOP=y",
             "CONFIG_EXFAT_FS=y",
+            "CONFIG_NTFS3_FS=y",
+            "CONFIG_NTFS3_LZX_XPRESS=y",
             "CONFIG_EROFS_FS=y",
             "CONFIG_EROFS_FS_ZIP=y",
             "CONFIG_OVERLAY_FS=y",

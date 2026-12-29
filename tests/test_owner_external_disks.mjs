@@ -97,6 +97,19 @@ test("a Windows disk is explained, never offered", async () => {
   assert.doesNotMatch(state.view.textContent, /Abrir/);
 });
 
+test("an open Windows disk only gives: nothing of the owner's is ever copied into it", async () => {
+  const state = desk();
+  state.disks = [{ ...opened, folder: "Disco do Windows", readOnly: true, windows: true }];
+  await state.look();
+  state.chosen = "/Documentos/a.txt";
+  state.bar.look();
+  assert.match(state.view.textContent, /Windows, só para copiar/);
+  assert.doesNotMatch(state.view.textContent, /Copiar “|Guardar cópia/);
+  state.chosen = "/Disco do Windows/Users/ana/Fotos";
+  state.bar.look();
+  assert.match(state.view.textContent, /Copiar “Fotos” para Downloads/);
+});
+
 test("the chosen item is copied to the other side, with progress and an end", async () => {
   const state = desk();
   state.disks = [opened];

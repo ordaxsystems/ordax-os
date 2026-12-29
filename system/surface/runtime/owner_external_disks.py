@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
-"""USB disks the owner plugs in, for the Files app of the Owner USB.
+"""USB disks the owner plugs in, and the Windows disk of this computer.
 
 Plugging a disk in does nothing by itself. The page may only ask to open or to
 remove a volume from the list made here, by its identifier and never by a path.
 A disk is listed only when it is on USB, sits in a port that is not internal
 and holds nothing the running system uses. There is no formatting, repair or
 partitioning, and nothing on the disk can run.
+
+A Windows (NTFS) volume is the way out of Windows: it opens to be copied from.
+It is read-only for the kernel's disk layer too, so not even the repair of its
+journal writes to it, and it is the only kind listed from an internal disk.
 """
 from __future__ import annotations
 
 import ctypes
 import errno
+import fcntl
 import os
 import re
 import stat
+import struct
 import subprocess
 import threading
 from pathlib import Path
@@ -22,11 +28,16 @@ PATH = "/__ordax/native/external-disks"
 SCHEMA = "ordax.external-disks/1"
 MOUNT_ROOT = "/run/ordax-external"
 PREFIX = "Disco USB "
+WINDOWS_PREFIX = "Disco do Windows"
 OPTIONS = {"vfat": "utf8=1,umask=0077,errors=remount-ro", "exfat": "iocharset=utf8,umask=0077,errors=remount-ro",
-           "ext4": "errors=remount-ro"}
+           "ext4": "errors=remount-ro", "ntfs": "iocharset=utf8,umask=0077"}
+DRIVERS = {"ntfs": "ntfs3"}
+BLKROSET = 0x125D
 MS_RDONLY, MS_NOSUID, MS_NODEV, MS_NOEXEC, MS_NOATIME = 1, 2, 4, 8, 1024
 MNT_DETACH, UMOUNT_NOFOLLOW = 2, 8
 MIN_SIZE = 1024 * 1024
+# Below this an internal Windows volume is its own recovery area.
+MIN_WINDOWS = 2 * 1024 ** 3
 _DISK = re.compile(r"sd[a-z]{1,2}")
 
 
@@ -37,7 +48,7 @@ class ExternalDiskError(Exception):
 def folder(name: str) -> str | None:
     """Where an open disk lives, given its folder name in the owner's space."""
     target = os.path.join(MOUNT_ROOT, name)
-    return target if name.startswith(PREFIX) and os.path.ismount(target) else None
+    return target if name.startswith((PREFIX, WINDOWS_PREFIX)) and os.path.ismount(target) else None
 
 
 def clean_name(text: str) -> str:
@@ -62,7 +73,7 @@ def _call(name: str, *arguments) -> None:
 
 def mount(device: str, target: str, kind: str, read_only: bool) -> None:
     flags = MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_NOATIME | (MS_RDONLY if read_only else 0)
-    _call("mount", os.fsencode(device), os.fsencode(target), kind.encode(), ctypes.c_ulong(flags),
+    _call("mount", os.fsencode(device), os.fsencode(target), DRIVERS.get(kind, kind).encode(), ctypes.c_ulong(flags),
           OPTIONS[kind].encode())
 
 
@@ -71,6 +82,11 @@ def format_of(head: bytes) -> str:
     if head[1080:1082] == b"\x53\xef":
         return "ext4"
     return {b"EXFAT   ": "exfat", b"NTFS    ": "ntfs"}.get(head[3:11], "vfat" if head[82:90] == b"FAT32   " else "")
+
+
+def lock_writes(held: int) -> None:
+    """The kernel refuses every write to this volume until the computer restarts."""
+    fcntl.ioctl(held, BLKROSET, struct.pack("i", 1))
 
 
 def unmount(target: str, flags: int = UMOUNT_NOFOLLOW) -> None:
@@ -87,11 +103,13 @@ def on_outside_usb(disk: Path) -> bool:
 
 class ExternalDisks:
     def __init__(self, user_root: str, *, sys_root: str = "/sys", dev_root: str = "/dev",
-                 mounts: str = "/proc/1/mountinfo", run=subprocess.run) -> None:
+                 mounts: str = "/proc/1/mountinfo", formats: str = "/proc/filesystems",
+                 run=subprocess.run) -> None:
         self.user_root = user_root
         self.sys = Path(sys_root)
         self.dev = Path(dev_root)
         self.mounts = Path(mounts)
+        self.formats = Path(formats)
         self.run = run
         self.lock = threading.Lock()
         self.known: dict[str, tuple[str, str]] = {}
@@ -123,6 +141,10 @@ class ExternalDisks:
                 system |= self._disks_behind(place.resolve())
         return system, opened
 
+    def _opens(self, kind: str) -> bool:
+        """NTFS only exists in a kernel newer than the first sticks."""
+        return kind in OPTIONS and (kind not in DRIVERS or DRIVERS[kind] in _read(self.formats).split())
+
     def _format(self, name: str, key: str) -> tuple[str, str]:
         if key not in self.known:
             try:
@@ -140,21 +162,24 @@ class ExternalDisks:
         system, opened = self._mounted()
         found = []
         for disk in sorted((self.sys / "block").iterdir()):
-            if not _DISK.fullmatch(disk.name) or disk.name in system or not on_outside_usb(disk):
+            if not _DISK.fullmatch(disk.name) or disk.name in system:
                 continue
+            outside = on_outside_usb(disk)
             parts = sorted(item for item in disk.iterdir() if (item / "partition").is_file()) or [disk]
             model = clean_name(f"{_read(disk / 'device/vendor')} {_read(disk / 'device/model')}")
             rows = []
             for part in parts:
                 size = int(_read(part / "size") or 0) * 512
-                if size < MIN_SIZE:
+                if size < (MIN_SIZE if outside else MIN_WINDOWS):
                     continue
                 key = f"{part.name}-{_read(disk / 'diskseq')}"
                 kind, label = self._format(part.name, key)
+                if not outside and kind != "ntfs":
+                    continue
                 device = _read(part / "dev")
-                rows.append({"id": key, "name": label or model or "sem nome", "size": size, "kind": kind,
+                rows.append({"id": key, "outside": outside, "name": label or model or "sem nome", "size": size, "kind": kind,
                              "device": device, "node": part.name, "folder": opened.get(device),
-                             "readOnly": _read(part / "ro") == "1"})
+                             "readOnly": kind == "ntfs" or _read(part / "ro") == "1"})
             # A reserved strip beside the real volume would only confuse.
             found += [row for row in rows if row["kind"] in (*OPTIONS, "ntfs")] or rows[:1]
         self.known = {row["id"]: self.known[row["id"]] for row in found if row["id"] in self.known}
@@ -178,9 +203,9 @@ class ExternalDisks:
             self._forget_unplugged()
             return {"schema": SCHEMA, "disks": [{
                 "id": row["id"], "name": row["name"], "size": row["size"], "readOnly": row["readOnly"],
-                "state": "open" if row["folder"] else "ready" if row["kind"] in OPTIONS
+                "state": "open" if row["folder"] else "ready" if self._opens(row["kind"])
                 else "ntfs" if row["kind"] == "ntfs" else "unknown",
-                "folder": row["folder"],
+                "folder": row["folder"], "windows": row["kind"] == "ntfs",
             } for row in self._volumes()]}
 
     def opened(self, identifier: object) -> str:
@@ -195,7 +220,7 @@ class ExternalDisks:
             row = self._find(identifier)
             if row["folder"]:
                 return row["folder"]
-            if row["kind"] not in OPTIONS:
+            if not self._opens(row["kind"]):
                 raise ExternalDiskError("format")
             node = str(self.dev / row["node"])
             try:
@@ -208,14 +233,17 @@ class ExternalDisks:
                 if not stat.S_ISBLK(number.st_mode) or self._find(identifier)["device"] != \
                         f"{os.major(number.st_rdev)}:{os.minor(number.st_rdev)}":
                     raise ExternalDiskError("gone")
-                name, count = f"{PREFIX}{row['name']}", 1
+                title = f"{PREFIX}{row['name']}" if row["outside"] else WINDOWS_PREFIX
+                name, count = title, 1
                 while os.path.lexists(os.path.join(self.user_root, name)) or folder(name):
                     count += 1
-                    name = f"{PREFIX}{row['name']} {count}"
+                    name = f"{title} {count}"
                 target = os.path.join(MOUNT_ROOT, name)
                 os.makedirs(MOUNT_ROOT, mode=0o700, exist_ok=True)
                 os.makedirs(target, mode=0o700, exist_ok=True)
                 try:
+                    if row["kind"] == "ntfs":
+                        lock_writes(held)
                     mount(node, target, row["kind"], row["readOnly"])
                 except OSError as error:
                     os.rmdir(target)
