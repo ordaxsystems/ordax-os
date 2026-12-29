@@ -645,7 +645,7 @@ class NativeLocalSessionTests(unittest.TestCase):
         self.assertIn('recoveryHint.textContent = t("localSession.lock.recoveryHint")', lock)
         self.assertIn("card.append(ring, title, copy, form, status, recovery)", lock)
         self.assertIn(
-            '"localSession.lock.recoveryHint": "Esqueceu o PIN? Digite aqui o '
+            '"localSession.lock.recoveryHint": "Digite no mesmo campo o '
             'código de recuperação do dono',
             catalog,
         )
