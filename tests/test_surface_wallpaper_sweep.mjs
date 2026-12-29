@@ -105,11 +105,12 @@ test("theme miniature previews the material each choice applies", () => {
     scheme: "dark",
   });
   for (const relative of [
-    "system/surface/ui/settings-overview-controls.mjs",
     "system/surface/workspace/components/central/settings.tsx",
   ]) {
     assert.match(read(relative), /light['"]?\s*\?\s*['"]paper['"]\s*:\s*['"]ink['"]/);
   }
+  assert.match(read("system/surface/ui/settings-overview-controls.mjs"), /kit\.preview\(option\.value\)/);
+  assert.match(read("system/surface/ui/section-page.css"), /\.ordax-page-preview\[data-scheme="light"\]/);
   const meridian = read("system/surface/ui/meridian.tokens.css");
   assert.match(meridian, /\[data-meridian\]\[data-theme="dark"\], \[data-meridian\]\[data-theme="native"\]/);
   assert.match(meridian, /\[data-material-preview="ink"\]/);

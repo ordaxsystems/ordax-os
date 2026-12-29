@@ -58,17 +58,17 @@ class SystemDiagnosticOwnerMountTests(unittest.TestCase):
             ROOT / "system/services/i18n/catalog/system-diagnostics.mjs"
         ).read_text(encoding="utf-8")
         self.assertIn(
-            "Ao abrir Diagnóstico, a revisão é preparada localmente", policy
+            "nada sai deste computador", policy
         )
         self.assertIn(
-            "Opening Diagnostics prepares a local review", policy
+            "nothing leaves this computer", policy
         )
         self.assertIn(
-            "Nenhuma informação é enviada. Copiar e salvar exigem ações separadas.",
+            "Nada sai deste computador.",
             policy,
         )
         self.assertIn(
-            "Nothing is transmitted. Copying and saving require separate actions.",
+            "Nothing leaves this computer.",
             policy,
         )
         source = self.source()
@@ -94,11 +94,10 @@ class SystemDiagnosticOwnerMountTests(unittest.TestCase):
 
     def test_diagnostics_section_keeps_capabilities_when_review_controller_is_absent(self):
         source = self.source()
-        diagnostics_branch = source.index('activeSection === "diagnostics"')
-        about_branch = source.index('activeSection === "about"', diagnostics_branch)
-        block = source[diagnostics_branch:about_branch]
+        block = source[source.index('activeSection === "tools") renderTools(view)'):]
+        block = block[:block.index("slot.append(page)")]
         self.assertIn("renderDiagnosticReviewMount(view)", block)
-        self.assertIn("renderCapabilities(view)", block)
+        self.assertIn("view.append(renderCapabilities())", block)
         self.assertIn("if (diagnosticReviewController === null) return null", source)
 
 

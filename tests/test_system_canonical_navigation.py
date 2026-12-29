@@ -35,10 +35,10 @@ class SystemCanonicalNavigationTests(unittest.TestCase):
         self.assertIn("overviewUpdateSummaryMessageId", system)
         self.assertIn("overviewUpdateModeMessageId", system)
         self.assertIn("localization.getLocale()", system)
-        self.assertIn('"system.overview.card.productVersion": "Prototype version"', catalog)
+        self.assertIn('"system.page.ok": "Everything is working"', catalog)
         self.assertIn('"system.overview.update.status.rolledBack": "Update rolled back"', catalog)
         self.assertIn('"system.overview.update.summary.activationReady": "Base ready for activation"', catalog)
-        summary = system.split("const renderSummary = (view) => {", 1)[1].split("\n  const renderMemory = (view) => {", 1)[0]
+        summary = system.split("const renderOverview = (view) => {", 1)[1].split("\n  const renderStorage = (view) => {", 1)[0]
         header = system.split("createSectionPage(documentObject, {", 1)[1].split("});", 1)[0]
         for forbidden in (
             '"Resumo do sistema"', '"Versão do protótipo"', '"Entrega observada"',
@@ -85,11 +85,11 @@ class SystemCanonicalNavigationTests(unittest.TestCase):
         component_presentation = COMPONENT_PRESENTATION.read_text(encoding="utf-8")
         self.assertIn("services/components/update-presentation.mjs", system)
         self.assertIn("createComponentUpdateScopes(componentSnapshot)", system)
-        self.assertIn("renderComponentUpdateScopes(view)", system)
+        self.assertIn("createComponentUpdateScopes(componentSnapshot)", system.split("const renderAbout = ", 1)[1])
         self.assertIn('"system.components.scope.system"', system)
         self.assertIn('"system.components.scope.applications"', system)
-        self.assertIn('"system.components.stage.beta"', system)
-        self.assertIn("componentChannelLabel(component.updateChannel)", system)
+        self.assertIn("system.components.stage.${component.versionStage}", system)
+        self.assertIn("mapped(COMPONENT_CHANNEL_MESSAGE_IDS, component.updateChannel.id)", system)
         self.assertIn('t("system.components.scope.productionBoundary")', system)
         for marker in ('"development-git"', '"system-bundle"', '"independent-component"'):
             self.assertIn(marker, component_presentation)
@@ -98,20 +98,20 @@ class SystemCanonicalNavigationTests(unittest.TestCase):
         system = SYSTEM.read_text(encoding="utf-8")
         for marker in ("targetSha", "attemptId", "lastError", "lastAppliedAt", "rejectedSha", "runtimeSurfaceSha"):
             self.assertIn(marker, system)
-        for message_id in ("system.updates.fact.attempt", "system.updates.fact.diagnostic"):
-            self.assertIn(f't("{message_id}")', system)
+        for message_id in ('add("attempt", updateSnapshot.attemptId)', "updateDiagnosticText(updateSnapshot, t)", "updateSnapshot.lastError]"):
+            self.assertIn(message_id, system)
 
     def test_system_sections_expose_only_real_existing_data_owners(self):
         system = SYSTEM.read_text(encoding="utf-8")
         catalog = SYSTEM_I18N.read_text(encoding="utf-8")
-        for section in ("overview", "updates", "storage", "diagnostics", "about"):
-            self.assertIn(f'activeSection === "{section}"', system)
+        for section in ("overview", "updates", "storage", "tools", "diagnostics", "about"):
+            self.assertIn(f'id: "{section}", messageId', system)
         self.assertNotIn('id: "recovery"', system)
         self.assertNotIn('id: "energy"', system)
         self.assertIn('t("system.about.delivery.unavailable")', system)
         self.assertIn('t("system.resources.storage.scope")', system)
         self.assertIn('"system.resources.storage.scope":', catalog)
-        self.assertIn("Não representa o disco físico inteiro", catalog)
+        self.assertIn("não o disco inteiro", catalog)
 
     def test_navigation_is_shared_responsive_and_wired_in_native_composition(self):
         css = CSS.read_text(encoding="utf-8")

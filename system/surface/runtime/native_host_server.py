@@ -7,6 +7,7 @@ import argparse
 import ctypes
 import errno
 import fcntl
+import glob
 import hashlib
 import ipaddress
 import hmac
@@ -130,6 +131,7 @@ from owner_local_apps import (
 from owner_state_backup import (
     export_owner_state,
     inspect_owner_state_backup,
+    list_owner_backups,
     prune_owner_backups,
     restore_owner_state,
     suggested_backup_name,
@@ -904,7 +906,11 @@ def cancel_owner_terminal(command_id):
 def _routines_backup(state_root):
     destination = Path(state_root) / "ordax" / "backups" / suggested_backup_name()
     destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    return export_owner_state(Path(state_root), destination, overwrite=True)
+    result = export_owner_state(Path(state_root), destination, overwrite=True)
+    # A copy every day would otherwise fill the disk.
+    if result.get("ok"):
+        prune_owner_backups(destination.parent, keep=5)
+    return result
 
 
 def start_owner_routines_thread(server, *, interval_seconds=30):
@@ -3113,7 +3119,76 @@ def parse_meminfo(text: str) -> tuple[int, int]:
     return total, available
 
 
-def read_system_metrics(user_root: str, proc_root: str = "/proc") -> dict:
+FOLDER_SCAN_ENTRIES = 40_000
+FOLDER_SCAN_SECONDS = 60
+_folder_scan: tuple[float, str, list[dict]] | None = None
+
+
+def read_user_folders(user_root: str) -> list[dict]:
+    """How much each of the person's own folders holds; recounted at most once a minute."""
+    global _folder_scan
+    if _folder_scan and _folder_scan[1] == user_root and time.monotonic() - _folder_scan[0] < FOLDER_SCAN_SECONDS:
+        return _folder_scan[2]
+    folders, left = [], FOLDER_SCAN_ENTRIES
+    with os.scandir(user_root) as entries:
+        names = sorted(entry.name for entry in entries
+                       if entry.is_dir(follow_symlinks=False) and not entry.name.startswith("."))[:32]
+    for name in names:
+        size, pending = 0, [os.path.join(user_root, name)]
+        while pending and left > 0:
+            try:
+                with os.scandir(pending.pop()) as entries:
+                    for entry in entries:
+                        left -= 1
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            size += entry.stat(follow_symlinks=False).st_size
+            except OSError:
+                continue
+        folders.append({"name": name[:120], "bytes": size})
+    folders.sort(key=lambda folder: -folder["bytes"])
+    _folder_scan = (time.monotonic(), user_root, folders)
+    return folders
+
+
+def read_machine(proc_root: str, sys_root: str) -> dict:
+    """What this computer answers about itself; anything it does not know is left out."""
+    seen: dict = {}
+    try:
+        with open(os.path.join(proc_root, "loadavg"), encoding="utf-8") as handle:
+            load = float(handle.read().split()[0])
+        seen["processorLoadPercent"] = min(100, max(0, round(load / (os.cpu_count() or 1) * 100)))
+    except (OSError, ValueError, IndexError):
+        pass
+    degrees = []
+    for path in glob.glob(os.path.join(sys_root, "class/thermal/thermal_zone*/temp")):
+        try:
+            with open(path, encoding="ascii") as handle:
+                degrees.append(round(int(handle.read()) / 1000))
+        except (OSError, ValueError):
+            continue
+    if degrees and 0 < max(degrees) < 200:
+        seen["temperatureCelsius"] = max(degrees)
+    machine = {}
+    try:
+        with open(os.path.join(sys_root, "class/dmi/id/product_name"), encoding="utf-8") as handle:
+            machine["model"] = " ".join(handle.read().split())[:120]
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(os.path.join(proc_root, "cpuinfo"), encoding="utf-8") as handle:
+            name = next((line.split(":", 1)[1] for line in handle if line.startswith("model name")), "")
+        machine["processor"] = " ".join(re.sub(r"\((?:R|TM)\)|CPU", " ", name).split())[:120]
+    except (OSError, ValueError):
+        pass
+    machine = {key: value for key, value in machine.items() if value}
+    if machine:
+        seen["machine"] = machine
+    return seen
+
+
+def read_system_metrics(user_root: str, proc_root: str = "/proc", sys_root: str = "/sys") -> dict:
     with open(os.path.join(proc_root, "uptime"), "r", encoding="utf-8") as handle:
         uptime_parts = handle.read().strip().split()
     if not uptime_parts:
@@ -3138,6 +3213,8 @@ def read_system_metrics(user_root: str, proc_root: str = "/proc") -> dict:
         "memoryAvailableBytes": memory_available,
         "userStorageTotalBytes": storage_total,
         "userStorageFreeBytes": storage_free,
+        "userFolders": read_user_folders(user_root),
+        **read_machine(proc_root, sys_root),
     }
 
 
@@ -7777,7 +7854,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 else:
                     state_root = _owner_state_root(self.server)
                     action = payload.get("action", "export")
-                    if action == "export":
+                    if action == "list":
+                        self._write_json(200, {"ok": True, "backups": list_owner_backups(state_root / "ordax" / "backups")})
+                    elif action == "export":
                         destination = state_root / "ordax" / "backups" / suggested_backup_name()
                         destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                         try:

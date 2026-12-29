@@ -9,9 +9,6 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 const GROUPS = [
   ["system/surface/ui/first-run.mjs", "ordax-first-run-security-methods", '"Como desbloquear"'],
   ["system/surface/ui/first-run.mjs", "ordax-first-run-network-list", '"Redes Wi-Fi"'],
-  ["system/surface/ui/settings-overview-controls.mjs", "ordax-settings-options", "presentation?.title"],
-  ["system/surface/ui/settings-overview-controls.mjs", "ordax-settings-keyboard-options", '"settings.keyboard.title"'],
-  ["system/surface/ui/settings-overview-controls.mjs", "ordax-settings-wifi-list", '"Wi-Fi"'],
   ["system/surface/ui/network-quick-panel.mjs", "ordax-quick-network-list", '"Wi-Fi"'],
   ["system/surface/ui/memory-review-controls.mjs", "ordax-memory-review-owners", "copy.ownerGroup"],
   ["system/surface/ui/surface.mjs", "ordax-preference-choices", "aria-label\", title"],
@@ -28,6 +25,16 @@ test("native choice sets are named groups", () => {
     assert.match(window, /setAttribute\("role", "group"\)/, `${cls} is a group`);
     assert.ok(window.includes(label), `${cls} group is named by ${label}`);
   }
+});
+
+test("choice sets of a page are named groups, by construction", () => {
+  const kit = read("system/surface/ui/page-kit.mjs");
+  assert.match(kit, /const choices = \(label, items/);
+  assert.match(kit, /element\.setAttribute\("aria-label", label\)/);
+  const settings = read("system/surface/ui/settings-overview-controls.mjs");
+  assert.match(settings, /kit\.choices\(title, buttons/);
+  assert.match(settings, /kit\.choices\(t\("settings\.keyboard\.title"\), buttons\)/);
+  assert.match(settings, /kit\.group\("Wi-Fi", rows/);
 });
 
 test("preference-choice group label follows the panel title on repaint", () => {

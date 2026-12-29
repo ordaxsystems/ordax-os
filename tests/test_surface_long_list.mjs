@@ -25,15 +25,13 @@ test("wifi lists render every contract-bounded network", () => {
 test("system history renders every recorded delivery", () => {
   const source = read("system/surface/ui/system-overview-controls.mjs");
   assert.doesNotMatch(source, /historySnapshot\.(?:applications|releases)\.slice\(/);
-  assert.match(source, /ordax-system-history-items/);
+  assert.match(source, /className: "ordax-page-scroll"/);
 });
 
 test("long lists scroll inside their owner region", () => {
   const regions = [
     ["system/surface/ui/surface.css", ".ordax-quick-network-list"],
     ["system/surface/ui/first-run.css", ".ordax-first-run-network-list"],
-    ["system/surface/ui/settings.css", ".ordax-settings-wifi-list"],
-    ["system/surface/ui/system.css", ".ordax-system-history-items"],
   ];
   for (const [path, selector] of regions) {
     const css = read(path);
@@ -41,6 +39,10 @@ test("long lists scroll inside their owner region", () => {
     assert.match(block.slice(0, 400), /max-height:/, selector);
     assert.match(block.slice(0, 400), /overflow(?:-y)?:\s*auto/, selector);
   }
+  // Lists inside a page take the room that is left and scroll there.
+  const page = read("system/surface/ui/section-page.css");
+  assert.match(page, /\.ordax-page-scroll > \.ordax-page-rows \{[^}]*min-height:0/);
+  assert.match(page, /\.ordax-page-rows \{[^}]*overflow:hidden auto/);
   assert.match(read("system/surface/README.md"), /## Long list rule/);
 });
 

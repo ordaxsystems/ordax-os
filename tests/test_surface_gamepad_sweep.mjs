@@ -57,13 +57,15 @@ test("gamepad code stays in its owner; no other alternative-input port in Surfac
 
 test("settings sections name no alternative-input section", () => {
   // Sections live in their canonical owner module now; the Settings view
-  // and the navigation search both render/index from it. Exactly nine.
+  // and the navigation search both render/index from it. The whole list.
   assert.deepEqual(
     SETTINGS_SECTIONS.map((section) => section.id).sort(),
     [
       "accessibility",
       "appearance",
       "audio",
+      "backup",
+      "devices",
       "display",
       "intelligence",
       "network",

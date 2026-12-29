@@ -66,7 +66,8 @@ test("baseResolution texts live in the system catalog", () => {
     "system.updates.baseResolution.age.days",
   ]);
   const overview = read("system/surface/ui/system-overview-controls.mjs");
-  assert.match(overview, /t\("system\.updates\.fact\.baseResolution"\)/);
+  assert.match(overview, /t\(`system\.updates\.fact\.\$\{id\}`\)/);
+  assert.match(overview, /baseResolution/);
   assert.doesNotMatch(overview, /Base do sistema|Pedido aguardando|há menos de/);
 });
 

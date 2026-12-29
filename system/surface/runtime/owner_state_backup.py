@@ -82,6 +82,7 @@ __all__ = [
     "restore_owner_state",
     "recover_interrupted_restore",
     "inspect_owner_state_backup",
+    "list_owner_backups",
     "suggested_backup_name",
     "prune_owner_backups",
 ]
@@ -427,6 +428,27 @@ def _scan_state_root(
     dirs.sort()
     excluded.sort(key=lambda item: item["path"])
     return files, dirs, excluded, complete
+
+
+def list_owner_backups(directory) -> list[dict]:
+    """The owner backups kept in ``directory``, newest first."""
+    folder = _as_path(directory)
+    if folder is None or not folder.is_dir():
+        return []
+    found = []
+    for child in folder.iterdir():
+        if (
+            child.name.startswith("ordax-owner-state-")
+            and child.name.endswith(".tar.gz")
+            and child.is_file()
+            and not child.is_symlink()
+        ):
+            try:
+                info = child.stat()
+            except OSError:
+                continue
+            found.append({"archive": str(child), "at": int(info.st_mtime), "bytes": info.st_size})
+    return sorted(found, key=lambda entry: (entry["at"], entry["archive"]), reverse=True)
 
 
 def prune_owner_backups(directory, *, keep: int = 5) -> list[str]:

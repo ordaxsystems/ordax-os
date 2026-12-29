@@ -28,31 +28,20 @@ function buttonsIn(markup) {
     .map(([, attributes, body]) => ({ attributes, body }));
 }
 
-test("devices destination is disabled with its reason, never a launch target", () => {
-  const cases = [
-    ["pt-BR", "Dispositivos", "Indisponível neste host"],
-    ["en-US", "Devices", "Unavailable on this host"],
-  ];
-  for (const [locale, label, reason] of cases) {
+test("devices destination opens the devices page of Settings", () => {
+  for (const [locale, label] of [["pt-BR", "Dispositivos"], ["en-US", "Devices"]]) {
     const localization = localizationFor(locale);
     try {
-      const markup = createDesktopShellMarkup(localization);
-      const devices = buttonsIn(markup).filter(({ attributes }) =>
+      const devices = buttonsIn(createDesktopShellMarkup(localization)).filter(({ attributes }) =>
         attributes.includes('data-meridian-destination="devices"')
         || attributes.includes('data-meridian-menu-destination="devices"'));
       assert.equal(devices.length, 2, `${locale}: home card and navigation menu entry`);
-      for (const { attributes } of devices) {
-        assert.match(attributes, /\bdisabled\b/, `${locale}: disabled`);
-        assert.ok(attributes.includes("data-destination-unavailable"), `${locale}: marked unavailable`);
-        assert.ok(!attributes.includes("data-launch-app"), `${locale}: no launch app`);
-        assert.ok(!attributes.includes("data-app-target"), `${locale}: no app target`);
-        assert.ok(
-          attributes.includes(`aria-label="${label} — ${reason}"`),
-          `${locale}: accessible name carries the reason`,
-        );
-        assert.ok(attributes.includes(`title="${label} — ${reason}"`), `${locale}: title carries the reason`);
+      for (const { attributes, body } of devices) {
+        assert.doesNotMatch(attributes, /\bdisabled\b/);
+        assert.ok(attributes.includes('data-launch-app="settings"'));
+        assert.ok(attributes.includes('data-app-target="devices"'));
+        assert.ok(body.includes(label), `${locale}: named`);
       }
-      assert.ok(!markup.includes('data-app-target="devices"'), `${locale}: invalid target never emitted`);
     } finally {
       localization.dispose();
     }

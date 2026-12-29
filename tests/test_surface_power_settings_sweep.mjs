@@ -89,14 +89,16 @@ test("no power preference and no power settings section exist", () => {
   const sections = SETTINGS_SECTIONS.map((section) => section.id);
   assert.deepEqual(sections, [
     "appearance",
-    "audio",
     "display",
-    "accessibility",
-    "regional",
+    "audio",
     "network",
-    "intelligence",
-    "security",
+    "devices",
     "notifications",
+    "security",
+    "backup",
+    "regional",
+    "accessibility",
+    "intelligence",
   ]);
 });
 

@@ -9,13 +9,13 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 test("byte sizes promote at the rounding ceiling instead of showing 1024 of a unit", () => {
   assert.equal(formatByteSize(0), "0 B");
   assert.equal(formatByteSize(1023), "1023 B");
-  assert.equal(formatByteSize(1024), "1 KiB");
-  assert.equal(formatByteSize(1048064), "1 MiB");
-  assert.equal(formatByteSize(1048575), "1 MiB");
-  assert.equal(formatByteSize(1023.6 * 1024 ** 2), "1.0 GiB");
-  assert.equal(formatByteSize(1023.96 * 1024 ** 3), "1.0 TiB");
-  assert.equal(formatByteSize(5 * 1024 ** 3), "5.0 GiB");
-  assert.equal(formatByteSize(1536), "2 KiB");
+  assert.equal(formatByteSize(1024), "1 KB");
+  assert.equal(formatByteSize(1048064), "1 MB");
+  assert.equal(formatByteSize(1048575), "1 MB");
+  assert.equal(formatByteSize(1023.6 * 1024 ** 2), "1.0 GB");
+  assert.equal(formatByteSize(1023.96 * 1024 ** 3), "1.0 TB");
+  assert.equal(formatByteSize(5 * 1024 ** 3), "5.0 GB");
+  assert.equal(formatByteSize(1536), "2 KB");
 });
 
 test("invalid byte sizes are honest, never NaN or negative units", () => {

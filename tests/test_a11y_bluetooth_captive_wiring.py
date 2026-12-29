@@ -62,7 +62,7 @@ class WiringTests(unittest.TestCase):
         main = (ROOT/"system/composition/native/main.mjs").read_text()
         owner = (ROOT/"system/composition/native/owner-direct.mjs").read_text()
         index = (ROOT/"system/composition/native/index.html").read_text()
-        for needle in ("mountAccessibilityControls", "mountBluetoothControls", "captivePortalBanner", "dataset.displayLayout", "ownerPorts"):
+        for needle in ("mountAccessibilityControls", "mountBluetoothControls", "captivePortalBanner", "displayLayout: mode", "ownerPorts"):
             self.assertIn(needle, settings)
         for needle in ("attachTouchpadGestures", "createAnnouncer", "applyAccessibilitySettings", "ownerSystemPorts,"):
             self.assertIn(needle, main)

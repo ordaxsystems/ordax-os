@@ -13,37 +13,42 @@ SOURCE = (Path(__file__).resolve().parents[1] / "system/supervisor").read_text(e
 
 
 class ReleaseHistoryTests(unittest.TestCase):
-    def refresh(self, directory, shas):
+    def test_one_walk_lists_every_delivery_with_what_it_brings(self):
         body = SOURCE.split("\nrefresh_release_history() {\n", 1)[1].split("\n}\n", 1)[0]
-        script = '''
-bb() { command "$@"; }
-supervisor_heartbeat() { echo beat >>"$LOG"; }
-delivery_number_for_sha() { echo "walk $1" >>"$LOG"; echo 7; }
-release_title_for_sha() { echo title; }
-fake_git() { case "$3" in rev-list) echo "$SHAS" ;; show) echo date ;; esac; }
-GIT_BIN=fake_git
-refresh_release_history() {
-''' + body + "\n}\nrefresh_release_history\n"
-        log = Path(directory) / "log"
-        log.write_text("")
-        subprocess.run(["/bin/sh", "-eu", "-c", script], check=True, env={
-            **os.environ, "LOG": str(log), "SHAS": " ".join(shas), "WORKTREE": "/x",
-            "DISTRIBUTION_PROFILE": "owner-development", "RELEASE_HISTORY_MAX_ENTRIES": "80",
-            "RELEASE_HISTORY_FILE": str(Path(directory) / "history.tsv")})
-        return log.read_text().splitlines()
-
-    def test_rebuild_is_incremental_and_keeps_the_supervisor_alive(self):
-        a, b, c = ("a" * 40, "b" * 40, "c" * 40)
         with tempfile.TemporaryDirectory() as directory:
+            def git(*arguments):
+                return subprocess.run(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@t", *arguments],
+                                      check=True, capture_output=True, text=True).stdout.strip()
+            def commit(name, *message):
+                path = Path(directory) / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(name)
+                git("add", name)
+                git("commit", "-q", *[part for text in message for part in ("-m", text)])
+                return git("rev-parse", "HEAD")
+            git("init", "-q", ".")
+            first = commit("system/a", "Primeira")
+            commit("docs", "Fora da contagem")
+            second = commit("system/b", "Merge pull request #1 from x/y", "Título\tque a pessoa lê\nresto", "mais")
+            third = commit("system/c", "Merge pull request #2 from x/z")
+            history = Path(directory) / "history.tsv"
             stale = Path(directory) / "history.tsv.tmp.123"
             stale.write_text("partial")
-            self.assertEqual(self.refresh(directory, [b, a]),
-                             ["beat", f"walk {b}", "beat", f"walk {a}"])
+            script = '''
+bb() { command "$@"; }
+supervisor_heartbeat() { temporary=/nowhere; }
+current_sha() { echo x; }
+delivery_number_for_sha() { echo 9; }
+GIT_BIN=git
+refresh_release_history() {
+''' + body + "\n}\nrefresh_release_history\n"
+            subprocess.run(["/bin/sh", "-eu", "-c", script], check=True, env={
+                **os.environ, "WORKTREE": directory, "DISTRIBUTION_PROFILE": "owner-development",
+                "RELEASE_HISTORY_MAX_ENTRIES": "80", "RELEASE_HISTORY_FILE": str(history)})
             self.assertFalse(stale.exists())
-            self.assertEqual(self.refresh(directory, [c, b, a]),
-                             ["beat", f"walk {c}", "beat", "beat"])
-            lines = (Path(directory) / "history.tsv").read_text().splitlines()
-            self.assertEqual([line.split("\t")[2] for line in lines], [c, b, a])
+            lines = [line.split("\t") for line in history.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([(line[0], line[2], line[3]) for line in lines], [
+                ("9", third, "Atualização OrdaX"), ("8", second, "Título que a pessoa lê"), ("7", first, "Primeira")])
 
     def test_boot_starts_the_surface_before_the_history(self):
         startup = SOURCE.split("\ninitial_sha=$(current_sha)\n", 1)[1]

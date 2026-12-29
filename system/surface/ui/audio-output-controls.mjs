@@ -142,7 +142,8 @@ export function mountAudioOutputControls(root, {
   );
   examplesButton.type = "button";
   examplesButton.hidden = typeof onExamples !== "function";
-  section.append(status, refreshButton, controls, examplesButton);
+  section.append(status, refreshButton, controls);
+  if (onExamples) section.append(examplesButton);
   root.append(section);
 
   let snapshot = null;

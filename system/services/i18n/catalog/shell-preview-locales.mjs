@@ -31,7 +31,6 @@ export const SURFACE_SHELL_PREVIEW_SPANISH_MESSAGES = Object.freeze({
   "shell.home.preview.app.stlforge": "STLForge",
   "shell.home.preview.add": "Añadir",
   "shell.slogan": "IDEAS\nORGANIZAN\nREALIDADES",
-  "system.eyebrow": "Sistema",
   "system.navigation.aria": "Secciones de Sistema"
 });
 export const SURFACE_SHELL_PREVIEW_GERMAN_MESSAGES = Object.freeze({
@@ -66,7 +65,6 @@ export const SURFACE_SHELL_PREVIEW_GERMAN_MESSAGES = Object.freeze({
   "shell.home.preview.app.stlforge": "STLForge",
   "shell.home.preview.add": "Hinzufügen",
   "shell.slogan": "IDEEN\nGESTALTEN\nREALITÄT",
-  "system.eyebrow": "System",
   "system.navigation.aria": "Systembereiche"
 });
 export const SURFACE_SHELL_PREVIEW_FRENCH_MESSAGES = Object.freeze({
@@ -101,6 +99,5 @@ export const SURFACE_SHELL_PREVIEW_FRENCH_MESSAGES = Object.freeze({
   "shell.home.preview.app.stlforge": "STLForge",
   "shell.home.preview.add": "Ajouter",
   "shell.slogan": "LES IDÉES\nORGANISENT\nLE RÉEL",
-  "system.eyebrow": "Système",
   "system.navigation.aria": "Sections du système"
 });

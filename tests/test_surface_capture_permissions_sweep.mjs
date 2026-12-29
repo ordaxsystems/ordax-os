@@ -65,7 +65,7 @@ test("capture API only in the two named owners with proven ports", () => {
   assert.doesNotMatch(ownerMedia, /fetch\(|WebSocket|RTCPeerConnection|sendBeacon/);
   const nativeMain = readFileSync(
     join(root, "system/composition/native/main.mjs"), "utf8");
-  assert.match(nativeMain, /mountOwnerMediaControls\(slot,/);
+  assert.match(nativeMain, /mountOwnerMediaControls\(place,/);
   const ownerDirect = readFileSync(
     join(root, "system/composition/native/owner-direct.mjs"), "utf8");
   assert.match(ownerDirect, /"\/__ordax\/native\/owner-media"/);

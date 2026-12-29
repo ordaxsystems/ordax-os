@@ -16,8 +16,8 @@ BLUETOOTH = ROOT / "system/surface/ui/bluetooth-controls.mjs"
 
 
 def _render_block(source: str) -> str:
-    start = source.index("const renderBluetoothAndCaptive")
-    end = source.index("\n  };", start)
+    start = source.index("const renderCaptivePortal")
+    end = source.index("// Owner host ports", start)
     return source[start:end]
 
 
@@ -33,7 +33,7 @@ class CaptiveUiLocaleTests(unittest.TestCase):
         self.assertIn("translate: t", call.group(1))
 
     def test_bluetooth_mount_receives_panel_translate(self):
-        call = re.search(r"mountBluetoothControls\(mountPoint, \{(.*?)\}\);",
+        call = re.search(r"mountBluetoothControls\(place, \{(.*?)\}\)\);",
                          self.block, re.S)
         self.assertIsNotNone(call)
         self.assertIn("translate: t", call.group(1))

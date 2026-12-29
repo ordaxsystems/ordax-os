@@ -1158,10 +1158,10 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn("BASE_PHASE_MESSAGE_IDS", overview)
         self.assertIn("baseUpdatePhase", overview)
         self.assertIn("baseUpdateSha", overview)
-        self.assertIn('t("system.updates.fact.baseProgress")', overview)
+        self.assertIn('add("baseProgress", t(BASE_PHASE_MESSAGE_IDS[updateSnapshot.baseUpdatePhase]', overview)
         self.assertIn("targetSha", overview)
-        self.assertIn('t("system.updates.fact.attempt")', overview)
-        self.assertIn('t("system.updates.fact.diagnostic")', overview)
+        self.assertIn('add("attempt", updateSnapshot.attemptId)', overview)
+        self.assertIn('updateDiagnosticText(updateSnapshot, t)', overview)
         self.assertIn("lastError", overview)
 
     def test_guardian_owns_supervisor_lifetime_without_git_or_network(self):

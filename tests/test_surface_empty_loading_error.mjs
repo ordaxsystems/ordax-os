@@ -23,7 +23,7 @@ test("connector settings distinguish reading, read failure and unavailable", () 
   assert.doesNotMatch(source,
     /connectorReadFailed \? "settings\.connector\.unavailable" : "settings\.connector\.unavailable"/,
     "the identical-branch ternary that hid loading and failure must not return");
-  const failedBlock = source.slice(source.indexOf("if (connectorReadFailed) {"));
+  const failedBlock = source.slice(source.indexOf("if (connectorReadFailed || ("));
   assert.match(failedBlock.slice(0, 400), /settingsConnectorRefresh/,
     "read failure offers the existing refresh path as retry");
 });

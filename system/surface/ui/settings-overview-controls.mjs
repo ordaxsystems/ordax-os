@@ -1,3 +1,4 @@
+import { createPageKit } from "./page-kit.mjs";
 import { createSectionPage, captureSectionNavigationScroll, restoreSectionNavigationScroll, restoreSectionFocusFallback } from "./section-navigation.mjs";
 import { sameHostPresentationSnapshot } from "./host-presentation-snapshot.mjs";
 import { markSurfaceFeedback } from "./surface-feedback.mjs";
@@ -317,27 +318,14 @@ export function mountSettingsOverviewControls(
   let destroyed = false;
   let mountedSlot = null;
   let paintPending = false;
-  let displayControls = null;
-  let audioControls = null;
-  let accessibilityControls = null;
-  let bluetoothControls = null;
-  let ownerSystemControls = null;
+  const mountedControls = [];
   let captiveOrdinal = 0;
 
   // Host-backed display/audio controls own in-flight reads, DOM listeners,
   // and (for display previews) a confirmation countdown. Detaching their
   // DOM alone does not stop these effects.
   const releaseDeviceControls = () => {
-    displayControls?.destroy();
-    displayControls = null;
-    audioControls?.destroy();
-    audioControls = null;
-    accessibilityControls?.destroy();
-    accessibilityControls = null;
-    bluetoothControls?.destroy();
-    bluetoothControls = null;
-    ownerSystemControls?.destroy();
-    ownerSystemControls = null;
+    for (const control of mountedControls.splice(0)) control.destroy?.();
     captiveOrdinal += 1;
   };
 
@@ -510,1047 +498,450 @@ export function mountSettingsOverviewControls(
     }
   };
 
+  const kit = createPageKit(documentObject);
+  const note = (text, kind = "information") => markSurfaceFeedback(node(documentObject, "p", "ordax-page-note", text), kind);
+  const passwordInput = (placeholderId, name, autocomplete, invalid) => {
+    const input = node(documentObject, "input", "ordax-page-input");
+    Object.assign(input, { type: "password", autocomplete, minLength: 6, maxLength: 128, placeholder: t(placeholderId), disabled: localSessionPending });
+    input.setAttribute("aria-label", t(placeholderId));
+    input.dataset[name] = "";
+    if (localSessionMessageId) input.setAttribute("aria-describedby", "ordax-settings-local-session-feedback");
+    if (invalid) input.setAttribute("aria-invalid", "true");
+    return input;
+  };
+  /** Mounts a control that owns its own drawing and tells it when to stop. */
+  const mount = (view, run) => {
+    const place = node(documentObject, "div", "ordax-page-mount");
+    view.append(place);
+    const mounted = run(place);
+    if (mounted) mountedControls.push(mounted);
+    return place;
+  };
+
   const renderPreferences = (view, sectionId) => {
+    const rows = [];
     for (const definition of listPreferenceDefinitions()) {
       if (definition.sectionId !== sectionId) continue;
       const presentation = PREFERENCE_PRESENTATION_IDS[definition.id] ?? null;
-      const section = node(documentObject, "section", "ordax-settings-section");
-      section.dataset.settingsPreference = definition.id;
-      section.append(
-        node(
-          documentObject,
-          "h4",
-          "ordax-settings-section-title",
-          presentation?.title ? t(presentation.title) : (definition.title ?? definition.id),
-        ),
-        node(
-          documentObject,
-          "p",
-          "ordax-settings-section-copy",
-          presentation?.description
-            ? t(presentation.description)
-            : (definition.description ?? definition.id),
-        ),
-      );
-
-      const themePreference = definition.id === "appearance.theme";
-      const choices = themePreference ? COLOR_THEME_OPTIONS : definition.options;
-      if (definition.id === "regional.time-zone" && Array.isArray(choices) && choices.length > 0) {
+      const title = presentation?.title ? t(presentation.title) : (definition.title ?? definition.id);
+      const theme = definition.id === "appearance.theme";
+      const choices = theme ? COLOR_THEME_OPTIONS : definition.options;
+      if (!Array.isArray(choices) || choices.length === 0) continue;
+      const current = theme ? resolveColorAppearance(preferenceSnapshot).scheme : preferenceSnapshot[definition.id];
+      if (definition.id === "regional.time-zone") {
         // Hundreds of IANA zones belong in a select, not option buttons.
         // Same single source as the welcome selector; a saved alias the
         // primary list omits stays present and selected.
-        const selectedValue = preferenceSnapshot[definition.id];
-        const entries = choices.some((option) => option.value === selectedValue)
-          ? choices
-          : [...choices, { value: selectedValue, label: selectedValue }];
-        const select = node(documentObject, "select", "ordax-settings-time-zone-select");
+        const entries = choices.some((option) => option.value === current) ? choices : [...choices, { value: current, label: current }];
+        const select = node(documentObject, "select", "ordax-page-input");
         select.dataset.settingsTimeZoneSelect = "";
-        select.setAttribute("aria-label", t("settings.preference.timeZone.title"));
+        select.setAttribute("aria-label", title);
         for (const option of entries) {
           const element = node(documentObject, "option", "", option.label);
           element.value = option.value;
-          element.selected = option.value === selectedValue;
+          element.selected = option.value === current;
           select.append(element);
         }
-        section.append(select);
-      } else if (Array.isArray(choices) && choices.length > 0) {
-        const options = node(documentObject, "div", "ordax-settings-options");
-        if (themePreference) {
-          // One exclusive color choice: a radio group, not toggle buttons.
-          options.setAttribute("role", "radiogroup");
-          options.setAttribute("aria-label", presentation?.title ? t(presentation.title) : t("settings.preference.appearance.title"));
-        } else {
-          // Every other choice set is one named group.
-          options.setAttribute("role", "group");
-          options.setAttribute("aria-label", presentation?.title ? t(presentation.title) : (definition.title ?? definition.id));
-        }
-        for (const option of choices) {
-          const selectedValue = themePreference ? resolveColorAppearance(preferenceSnapshot).scheme : preferenceSnapshot[definition.id];
-          const selected = selectedValue === option.value;
-          const optionPresentation = presentation?.options?.[option.value] ?? null;
-          const button = node(documentObject, "button", "ordax-settings-option");
-          button.type = "button";
-          button.dataset.settingsPreferenceId = definition.id;
-          button.dataset.settingsPreferenceValue = option.value;
-          button.dataset.selected = String(selected);
-          if (themePreference) {
-            button.setAttribute("role", "radio");
-            button.setAttribute("aria-checked", String(selected));
-            button.tabIndex = selected ? 0 : -1;
-          } else {
-            button.setAttribute("aria-pressed", String(selected));
-          }
-
-          const preview = node(documentObject, "span", "ordax-settings-theme-preview");
-          preview.dataset.themePreview = option.value === "native" ? "dark" : option.value;
-          if (definition.id === "display.scale" || definition.id === "workspace.startup-presentation") preview.hidden = true;
-          if (themePreference) {
-            preview.dataset.materialPreview = option.value === "light" ? "paper" : "ink";
-            preview.dataset.ordaxPalette = option.value === "native" ? "native" : "standard";
-            preview.dataset.palettePreview = option.value === "native" ? "native" : "standard-" + option.value;
-          }
-          preview.setAttribute("aria-hidden", "true");
-          const previewRail = node(documentObject, "span", "ordax-settings-theme-rail");
-          const previewBody = node(documentObject, "span", "ordax-settings-theme-body");
-          preview.append(previewRail, previewBody);
-
-          const copy = node(documentObject, "span", "ordax-settings-option-copy");
-          const optionDescription = optionPresentation?.description
-            ? t(optionPresentation.description)
-            : definition.id === "regional.time-zone"
-              ? t("settings.preference.timeZone.option.description", { value: option.value })
-              : definition.id === "regional.locale" && option.value === "pt-BR"
-                ? t("settings.preference.locale.option.ptBr.description")
-                : String(option.value);
-          copy.append(
-            node(
-              documentObject,
-              "strong",
-              "",
-              optionPresentation?.label ? t(optionPresentation.label) : option.label,
-            ),
-            node(documentObject, "small", "", optionDescription),
-          );
-          const marker = node(
-            documentObject,
-            "span",
-            "ordax-settings-option-marker",
-            selected ? t("settings.preference.active") : "",
-          );
-          button.append(preview, copy, marker);
-          options.append(button);
-        }
-        section.append(options);
+        rows.push(kit.row({ label: title, control: select, data: { settingsPreference: definition.id } }));
+        continue;
       }
-      view.append(section);
+      const buttons = choices.map((option) => {
+        const words = presentation?.options?.[option.value] ?? null;
+        const selected = option.value === current;
+        const button = kit.choice(words?.label ? t(words.label) : option.label, {
+          selected,
+          radio: theme,
+          title: words?.description ? t(words.description) : "",
+          data: { settingsPreferenceId: definition.id, settingsPreferenceValue: option.value },
+        });
+        if (theme) button.prepend(kit.preview(option.value));
+        return button;
+      });
+      // The chosen option explains itself; the others keep theirs as a tip.
+      const chosen = presentation?.options?.[current]?.description;
+      const control = kit.choices(title, buttons, { radio: theme, tiles: theme });
+      if (theme) {
+        const group = kit.group(title, []);
+        group.dataset.settingsPreference = definition.id;
+        group.querySelector(".ordax-page-rows").replaceWith(control);
+        view.append(group);
+      } else {
+        rows.push(kit.row({ label: title, detail: chosen ? t(chosen) : "", control, data: { settingsPreference: definition.id } }));
+      }
     }
+    if (rows.length) view.append(kit.group("", rows));
     // Current device durability is observed, never inferred from a selected value.
     const persistence = typeof preferences.getPersistenceSnapshot === "function"
       ? preferences.getPersistenceSnapshot()
       : null;
-    if (["pending", "saved", "session-only"].includes(persistence)) {
-      const status = node(
-        documentObject,
-        "p",
-        "ordax-settings-preference-persistence",
-        t(`settings.preference.persistence.${persistence}`),
-      );
+    if (["pending", "session-only"].includes(persistence)) {
+      const status = note(t(`settings.preference.persistence.${persistence}`));
       status.dataset.settingsPreferencePersistence = persistence;
-      view.append(markSurfaceFeedback(status));
+      view.append(status);
     }
   };
 
   const renderKeyboardLayout = (view) => {
     if (!keyboardLayoutPort) return;
-
-    const section = node(documentObject, "section", "ordax-settings-section");
-    section.dataset.settingsKeyboardLayoutSection = "";
-    section.append(
-      node(documentObject, "h4", "ordax-settings-section-title", t("settings.keyboard.title")),
-      node(
-        documentObject,
-        "p",
-        "ordax-settings-section-copy",
-        t("settings.keyboard.description"),
-      ),
-    );
-
-    if (keyboardLayoutMessageId) {
-      const status = node(
-        documentObject,
-        "p",
-        "ordax-settings-keyboard-message",
-        t(keyboardLayoutMessageId),
-      );
-      section.append(markSurfaceFeedback(status));
-    }
-
-    if (keyboardLayoutReadFailed && keyboardLayoutSnapshot === null) {
-      section.append(
-        node(
-          documentObject,
-          "p",
-          "ordax-settings-empty",
-          t("settings.keyboard.unavailable"),
-        ),
-      );
-      view.append(section);
-      return;
-    }
-
+    const rows = [];
     if (keyboardLayoutSnapshot === null) {
-      section.append(
-        node(documentObject, "p", "ordax-settings-empty", t("settings.keyboard.reading")),
-      );
-      view.append(section);
-      return;
+      rows.push(kit.row({ label: t("settings.keyboard.title"), detail: t(keyboardLayoutReadFailed ? "settings.keyboard.unavailable" : "settings.keyboard.reading") }));
+    } else {
+      const { configuredLayoutId, appliedLayoutId, supportedLayoutIds, restartRequired } = keyboardLayoutSnapshot;
+      const buttons = KEYBOARD_LAYOUT_OPTIONS.filter((option) => supportedLayoutIds.includes(option.id)).map((option) => {
+        const words = KEYBOARD_LAYOUT_PRESENTATION_IDS[option.id];
+        const waiting = configuredLayoutId === option.id && appliedLayoutId !== option.id;
+        return kit.choice(words?.label ? t(words.label) : option.label, {
+          selected: configuredLayoutId === option.id,
+          title: `${words?.description ? t(words.description) : option.description}${waiting ? ` · ${t("settings.keyboard.marker.nextStart")}` : ""}`,
+          data: { settingsKeyboardLayout: option.id },
+          disabled: keyboardLayoutPending,
+        });
+      });
+      const state = kit.row({
+        label: t("settings.keyboard.title"),
+        detail: t(restartRequired ? "settings.keyboard.state.restartRequired" : "settings.keyboard.state.applied"),
+        control: kit.choices(t("settings.keyboard.title"), buttons),
+      });
+      state.dataset.restartRequired = String(restartRequired);
+      rows.push(state);
+      // Applying now restarts the graphical session (Cage reads XKB only at
+      // startup); the host endpoint + broker exist for exactly this, so the
+      // owner never has to reboot the stick by hand to change layout.
+      if (restartRequired && typeof keyboardLayoutPort?.apply === "function") {
+        rows.push(kit.row({
+          label: t("settings.keyboard.description"),
+          control: kit.button(t("settings.keyboard.action.applyNow"), {
+            primary: true, data: { settingsKeyboardApply: configuredLayoutId }, disabled: keyboardLayoutPending,
+          }),
+        }));
+      }
     }
-
-    const stateCopy = keyboardLayoutSnapshot.restartRequired
-      ? t("settings.keyboard.state.restartRequired")
-      : t("settings.keyboard.state.applied");
-    const state = node(documentObject, "p", "ordax-settings-keyboard-state", stateCopy);
-    state.dataset.restartRequired = String(keyboardLayoutSnapshot.restartRequired);
-    section.append(state);
-
-    const options = node(documentObject, "div", "ordax-settings-keyboard-options");
-    options.setAttribute("role", "group");
-    options.setAttribute("aria-label", t("settings.keyboard.title"));
-    for (const option of KEYBOARD_LAYOUT_OPTIONS) {
-      if (!keyboardLayoutSnapshot.supportedLayoutIds.includes(option.id)) continue;
-      const selected = keyboardLayoutSnapshot.configuredLayoutId === option.id;
-      const applied = keyboardLayoutSnapshot.appliedLayoutId === option.id;
-      const presentation = KEYBOARD_LAYOUT_PRESENTATION_IDS[option.id];
-      const button = node(documentObject, "button", "ordax-settings-keyboard-option");
-      button.type = "button";
-      button.dataset.settingsKeyboardLayout = option.id;
-      button.dataset.selected = String(selected);
-      button.setAttribute("aria-pressed", String(selected));
-      button.disabled = keyboardLayoutPending;
-
-      const copy = node(documentObject, "span", "ordax-settings-keyboard-copy");
-      copy.append(
-        node(
-          documentObject,
-          "strong",
-          "",
-          presentation?.label ? t(presentation.label) : option.label,
-        ),
-        node(
-          documentObject,
-          "small",
-          "",
-          presentation?.description ? t(presentation.description) : option.description,
-        ),
-      );
-      const markerLabel = selected
-        ? applied
-          ? t("settings.keyboard.marker.inUse")
-          : t("settings.keyboard.marker.nextStart")
-        : applied
-          ? t("settings.keyboard.marker.current")
-          : "";
-      button.append(
-        copy,
-        node(documentObject, "span", "ordax-settings-keyboard-marker", markerLabel),
-      );
-      options.append(button);
-    }
-    section.append(options);
-    // Applying now restarts the graphical session (Cage reads XKB only at
-    // startup); the host endpoint + broker exist for exactly this, so the
-    // owner never has to reboot the stick by hand to change layout.
-    if (keyboardLayoutSnapshot.restartRequired
-      && typeof keyboardLayoutPort?.apply === "function") {
-      const applyButton = node(
-        documentObject,
-        "button",
-        "ordax-settings-action ordax-settings-keyboard-apply",
-        t("settings.keyboard.action.applyNow"),
-      );
-      applyButton.type = "button";
-      applyButton.dataset.settingsKeyboardApply = keyboardLayoutSnapshot.configuredLayoutId;
-      applyButton.disabled = keyboardLayoutPending;
-      section.append(applyButton);
-    }
-    view.append(section);
+    const group = kit.group("", rows);
+    group.dataset.settingsKeyboardLayoutSection = "";
+    view.append(group);
+    if (keyboardLayoutMessageId) view.append(note(t(keyboardLayoutMessageId)));
   };
 
   const renderDisplayCapability = (view) => {
-    const mountPoint = node(documentObject, "div", "ordax-settings-display-host-mount");
-    view.append(mountPoint);
-    displayControls = mountDisplayOutputControls(mountPoint, {
+    mount(view, (place) => mountDisplayOutputControls(place, {
       documentObject,
       translate: t,
       locale: localization.getLocale(),
       port: displayOutputsPort,
       mode: "native",
-      onExamples: () => settingsExamples?.open("display"),
       actionTimeoutMs: settingsActionTimeoutMs,
+    }));
+    if (typeof displayOutputsPort?.layout !== "function") return;
+    const layoutStatus = node(documentObject, "p", "ordax-page-note");
+    layoutStatus.setAttribute("role", "status");
+    layoutStatus.setAttribute("aria-live", "polite");
+    const buttons = ["extend", "mirror"].map((mode) => {
+      const button = kit.button(t(`settings.display.layout.${mode}`), { data: { displayLayout: mode } });
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          await runSettingsActionWithDeadline(() => displayOutputsPort.layout(mode), settingsActionTimeoutMs);
+          layoutStatus.textContent = t(mode === "extend" ? "settings.display.layout.extended" : "settings.display.layout.mirrored");
+        } catch {
+          layoutStatus.textContent = t("settings.display.layout.failed");
+        } finally { button.disabled = false; }
+      });
+      return button;
     });
-    if (typeof displayOutputsPort?.layout === "function") {
-      const layoutRow = node(documentObject, "div", "ordax-display-layout");
-      const layoutStatus = node(documentObject, "p", "");
-      layoutStatus.setAttribute("role", "status");
-      layoutStatus.setAttribute("aria-live", "polite");
-      for (const [mode, label] of [["extend", t("settings.display.layout.extend")], ["mirror", t("settings.display.layout.mirror")]]) {
-        const button = node(documentObject, "button", "ordax-settings-action", label);
-        button.type = "button";
-        button.dataset.displayLayout = mode;
-        button.addEventListener("click", async () => {
-          button.disabled = true;
-          try {
-            await runSettingsActionWithDeadline(
-              () => displayOutputsPort.layout(mode),
-              settingsActionTimeoutMs,
-            );
-            layoutStatus.textContent = t(mode === "extend" ? "settings.display.layout.extended" : "settings.display.layout.mirrored");
-          } catch {
-            layoutStatus.textContent = t("settings.display.layout.failed");
-          } finally { button.disabled = false; }
-        });
-        layoutRow.append(button);
-      }
-      layoutRow.append(layoutStatus);
-      view.append(layoutRow);
-    }
+    const actions = node(documentObject, "div", "ordax-page-actions");
+    actions.append(...buttons);
+    view.append(kit.group("", [kit.row({ label: t("settings.page.secondScreen"), control: actions })]), layoutStatus);
   };
 
-  const renderAccessibilityCapability = (view) => {
-    const mountPoint = node(documentObject, "div", "ordax-settings-accessibility-host-mount");
-    view.append(mountPoint);
-    accessibilityControls = mountAccessibilityControls(mountPoint, { documentObject });
+  // Contrast and motion are preferences above; here only what they do not have.
+  const renderAccessibilityCapability = (view) => mount(view, (place) => mountAccessibilityControls(place, { documentObject, translate: t, parts: ["zoom"] }));
+
+  const renderCaptivePortal = (view) => {
+    if (typeof ownerPorts?.captivePortal !== "function") return;
+    const place = node(documentObject, "div", "ordax-page-mount");
+    view.append(place);
+    const ordinal = ++captiveOrdinal;
+    ownerPorts.captivePortal().then((probe) => {
+      if (destroyed || ordinal !== captiveOrdinal) return;
+      const banner = captivePortalBanner(documentObject, probe, {
+        translate: t,
+        onOpenPortal: (url) => { try { documentObject.defaultView?.open?.(url, "_blank", "noopener"); } catch { /* fail-soft */ } },
+      });
+      if (banner) place.replaceChildren(banner);
+    }).catch(() => { /* offline/unknown: no banner */ });
   };
 
-  const renderBluetoothAndCaptive = (view) => {
-    const captiveMount = node(documentObject, "div", "ordax-settings-captive-host-mount");
-    view.append(captiveMount);
-    if (typeof ownerPorts?.captivePortal === "function") {
-      const ordinal = ++captiveOrdinal;
-      ownerPorts.captivePortal().then((probe) => {
-        if (destroyed || ordinal !== captiveOrdinal) return;
-        const banner = captivePortalBanner(documentObject, probe, {
-          translate: t,
-          onOpenPortal: (url) => { try { documentObject.defaultView?.open?.(url, "_blank", "noopener"); } catch { /* fail-soft */ } },
-        });
-        if (banner) captiveMount.replaceChildren(banner);
-      }).catch(() => { /* offline/unknown: no banner */ });
-    }
-    const mountPoint = node(documentObject, "div", "ordax-settings-bluetooth-host-mount");
-    view.append(mountPoint);
-    bluetoothControls = mountBluetoothControls(mountPoint, {
-      documentObject,
-      translate: t,
-      port: ownerPorts?.bluetooth ?? null,
-    });
-  };
+  const renderBluetooth = (view) => mount(view, (place) => mountBluetoothControls(place, {
+    documentObject, translate: t, port: ownerPorts?.bluetooth ?? null,
+  }));
 
-  // Owner host ports (devices/disk/DNS/WireGuard/accounts/routines/
-  // backup/Secure Boot/local apps/saved notifications): one panel per
-  // Settings section, ports injected by native composition.
-  const renderOwnerSystem = (view, group) => {
-    const mountPoint = node(documentObject, "div", "ordax-settings-owner-system-host-mount");
-    view.append(mountPoint);
-    ownerSystemControls = mountOwnerSystemControls(mountPoint, {
-      documentObject,
-      translate: t,
-      ports: ownerPorts ?? null,
-      group,
-      activation: activationPort,
-    });
-  };
+  // Owner host ports, each on the page where the person looks for it.
+  const renderOwnerSystem = (view, group, cards) => mount(view, (place) => mountOwnerSystemControls(place, {
+    documentObject, translate: t, ports: ownerPorts ?? null, group, cards, heading: "", activation: activationPort,
+  }));
 
-  const renderAudioCapability = (view) => {
-    const mountPoint = node(documentObject, "div", "ordax-settings-audio-host-mount");
-    view.append(mountPoint);
-    audioControls = mountAudioOutputControls(mountPoint, {
-      documentObject,
-      translate: t,
-      formatPercent: (value) => formatting.formatPercent(value / 100, { maximumFractionDigits: 0 }),
-      port: audioOutputsPort,
-      mode: "native",
-      onExamples: () => settingsExamples?.open("audio"),
-      actionTimeoutMs: settingsActionTimeoutMs,
-    });
-  };
+  const renderAudioCapability = (view) => mount(view, (place) => mountAudioOutputControls(place, {
+    documentObject,
+    translate: t,
+    formatPercent: (value) => formatting.formatPercent(value / 100, { maximumFractionDigits: 0 }),
+    port: audioOutputsPort,
+    mode: "native",
+    actionTimeoutMs: settingsActionTimeoutMs,
+  }));
 
   const renderConnector = (view) => {
-    const section = node(documentObject, "section", "ordax-settings-section");
-    section.dataset.settingsConnector = "";
-    section.append(
-      node(documentObject, "h4", "ordax-settings-section-title", t("settings.connector.title")),
-      node(documentObject, "p", "ordax-settings-section-copy", t("settings.connector.description")),
-    );
     // Loading, read failure and a resolved unavailable snapshot are three
     // different states; never present the first two as "unavailable here".
     // A failed re-read keeps the last snapshot for the toggle below, so an
     // enabled discovery is never stranded, but the status names the failure.
+    const available = connectorSnapshot?.available === true;
     const status = connectorReadFailed ? "settings.connector.readFailed"
-      : connectorSnapshot?.available === true
-        ? connectorSnapshot.enabled
-          ? "settings.connector.enabled" : "settings.connector.disabled"
+      : available ? connectorSnapshot.enabled ? "settings.connector.enabled" : "settings.connector.disabled"
         : connectorSnapshot === null && connectorPort ? "settings.connector.reading"
           : "settings.connector.unavailable";
-    const statusNode = node(documentObject, "p", "ordax-settings-section-copy", t(status));
-    statusNode.dataset.settingsConnectorState = status;
-    section.append(statusNode);
-    if (connectorReadFailed) {
-      const retry = node(
-        documentObject, "button", "ordax-settings-action",
-        t("settings.connector.refresh"),
-      );
-      retry.type = "button";
-      retry.dataset.settingsConnectorRefresh = "";
-      retry.disabled = connectorPending;
-      section.append(retry);
+    const needsLogin = available && !connectorSnapshot.accountAuthenticated && !connectorSnapshot.canEnableWithoutLogin && !connectorSnapshot.enabled;
+    const row = kit.row({
+      label: t("settings.connector.title"),
+      detail: needsLogin ? t("settings.connector.loginRequired") : t(status),
+      control: kit.button(connectorPending ? t("settings.connector.pending")
+        : t(connectorSnapshot?.enabled ? "settings.connector.disable" : "settings.connector.enable"), {
+        data: { settingsConnectorToggle: "" }, disabled: connectorPending || !available || needsLogin, title: t("settings.connector.note"),
+      }),
+      data: { settingsConnectorState: status },
+    });
+    const rows = [row];
+    if (connectorReadFailed || (available && connectorSnapshot.enabled)) {
+      rows.push(kit.row({
+        label: connectorReadFailed ? t("settings.connector.readFailed") : t("settings.connector.presence." + connectorSnapshot.presenceState),
+        control: kit.button(t("settings.connector.refresh"), { data: { settingsConnectorRefresh: "" }, disabled: connectorPending }),
+      }));
     }
-    if (!connectorReadFailed && connectorSnapshot?.available === true && connectorSnapshot.enabled) {
-      section.append(node(
-        documentObject, "p", "ordax-settings-section-copy",
-        t("settings.connector.presence." + connectorSnapshot.presenceState),
-      ));
-      const refresh = node(
-        documentObject, "button", "ordax-settings-action",
-        t("settings.connector.refresh"),
-      );
-      refresh.type = "button";
-      refresh.dataset.settingsConnectorRefresh = "";
-      refresh.disabled = connectorPending;
-      section.append(refresh);
-    }
-    if (connectorSnapshot?.available === true && !connectorSnapshot.accountAuthenticated && !connectorSnapshot.canEnableWithoutLogin && !connectorSnapshot.enabled) {
-      section.append(node(documentObject, "p", "ordax-settings-section-copy", t("settings.connector.loginRequired")));
-    }
-    const control = node(
-      documentObject, "button", "ordax-settings-action",
-      connectorPending ? t("settings.connector.pending")
-        : t(connectorSnapshot?.enabled ? "settings.connector.disable" : "settings.connector.enable"),
-    );
-    control.type = "button";
-    control.dataset.settingsConnectorToggle = "";
-    control.disabled = connectorPending || connectorSnapshot?.available !== true
-      || (!connectorSnapshot.accountAuthenticated && !connectorSnapshot.canEnableWithoutLogin && !connectorSnapshot.enabled);
-    section.append(control);
-    if (connectorError) section.append(markSurfaceFeedback(node(
-      documentObject, "p", "ordax-settings-section-copy", t("settings.connector.error"),
-    ), "attention"));
-    section.append(node(documentObject, "p", "ordax-settings-section-copy", t("settings.connector.note")));
-    view.append(section);
+    const group = kit.group(t("settings.page.assistants"), rows);
+    group.dataset.settingsConnector = "";
+    view.append(group);
+    if (connectorError) view.append(note(t("settings.connector.error"), "attention"));
   };
 
   const renderSecurity = (view) => {
-    const section = node(documentObject, "section", "ordax-settings-section");
-    section.dataset.settingsSecurity = "";
-    section.append(
-      node(
-        documentObject,
-        "h4",
-        "ordax-settings-section-title",
-        t("settings.security.title"),
-      ),
-      node(
-        documentObject,
-        "p",
-        "ordax-settings-section-copy",
-        t("settings.security.description"),
-      ),
-    );
-
     if (!localSessionPort || !localSessionSnapshot) {
-      section.append(
-        node(
-          documentObject,
-          "p",
-          "ordax-settings-empty",
-          t("settings.security.unavailable"),
-        ),
-      );
-      view.append(section);
+      view.append(kit.status({ state: "attention", title: t("settings.security.title"), detail: t("settings.security.unavailable") }));
       return;
     }
-
-    section.append(
-      node(
-        documentObject,
-        "p",
-        "ordax-settings-section-copy",
-        localSessionSnapshot.credentialConfigured
-          ? t("settings.security.configured")
-          : t("settings.security.notConfigured"),
-      ),
-    );
-
-    const form = node(documentObject, "div", "ordax-settings-security-form");
-    if (!localSessionSnapshot.credentialConfigured) {
-      const secret = documentObject.createElement("input");
-      secret.type = "password";
-      secret.autocomplete = "new-password";
-      secret.minLength = 6;
-      secret.maxLength = 128;
-      secret.placeholder = t("settings.security.placeholder.new");
-      secret.setAttribute("aria-label", t("settings.security.placeholder.new"));
-      secret.dataset.settingsLocalSessionSecret = "";
-      if (localSessionMessageId) secret.setAttribute("aria-describedby", "ordax-settings-local-session-feedback");
-      if (localSessionMessageId === "settings.security.message.validation") secret.setAttribute("aria-invalid", "true");
-      secret.disabled = localSessionPending;
-      const confirm = documentObject.createElement("input");
-      confirm.type = "password";
-      confirm.autocomplete = "new-password";
-      confirm.minLength = 6;
-      confirm.maxLength = 128;
-      confirm.placeholder = t("settings.security.placeholder.confirm");
-      confirm.setAttribute("aria-label", t("settings.security.placeholder.confirm"));
-      confirm.dataset.settingsLocalSessionConfirm = "";
-      if (localSessionMessageId) confirm.setAttribute("aria-describedby", "ordax-settings-local-session-feedback");
-      if (localSessionMessageId === "settings.security.message.validation") confirm.setAttribute("aria-invalid", "true");
-      confirm.disabled = localSessionPending;
-      const configure = node(
-        documentObject,
-        "button",
-        "ordax-settings-notification-action",
-        localSessionPending
-          ? t("settings.security.action.saving")
-          : t("settings.security.action.configure"),
-      );
-      configure.type = "button";
-      configure.dataset.settingsLocalSessionAction = "configure";
-      configure.disabled = localSessionPending;
-      form.append(secret, confirm, configure);
-    } else {
-      const lock = node(
-        documentObject,
-        "button",
-        "ordax-settings-notification-action",
-        t("settings.security.action.lock"),
-      );
-      lock.type = "button";
-      lock.dataset.settingsLocalSessionAction = "lock";
-      lock.disabled = localSessionPending;
-      const current = documentObject.createElement("input");
-      current.type = "password";
-      current.autocomplete = "current-password";
-      current.minLength = 6;
-      current.maxLength = 128;
-      current.placeholder = t("settings.security.placeholder.current");
-      current.setAttribute("aria-label", t("settings.security.placeholder.current"));
-      current.dataset.settingsLocalSessionCurrent = "";
-      if (localSessionMessageId) current.setAttribute("aria-describedby", "ordax-settings-local-session-feedback");
-      if (["settings.security.message.currentRequired", "settings.security.message.incorrect"].includes(localSessionMessageId)) {
-        current.setAttribute("aria-invalid", "true");
-      }
-      current.disabled = localSessionPending;
-      const remove = node(
-        documentObject,
-        "button",
-        "ordax-settings-notification-action",
-        t("settings.security.action.remove"),
-      );
-      remove.type = "button";
-      remove.dataset.settingsLocalSessionAction = "remove";
-      remove.disabled = localSessionPending;
-      form.append(lock, current, remove);
-    }
-    section.append(form);
-
+    const configured = localSessionSnapshot.credentialConfigured;
+    const action = (name, id, primary = false) => kit.button(t(id), {
+      primary, data: { settingsLocalSessionAction: name }, disabled: localSessionPending,
+    });
+    const feedback = [];
     if (localSessionMessageId) {
-      const message = node(
-        documentObject,
-        "p",
-        "ordax-settings-section-copy",
-        t(localSessionMessageId),
-      );
+      const message = note(t(localSessionMessageId));
       message.id = "ordax-settings-local-session-feedback";
-      section.append(markSurfaceFeedback(message));
+      feedback.push(message);
     }
-    view.append(section);
+    view.append(kit.status({
+      state: configured ? "ok" : "attention",
+      title: t(configured ? "settings.page.lock.on" : "settings.page.lock.off"),
+      detail: t("settings.security.description"),
+      notes: feedback,
+      action: configured ? action("lock", "settings.security.action.lock", true) : null,
+    }));
+    const form = node(documentObject, "div", "ordax-page-form");
+    if (configured) {
+      const wrong = ["settings.security.message.currentRequired", "settings.security.message.incorrect"].includes(localSessionMessageId);
+      form.append(passwordInput("settings.security.placeholder.current", "settingsLocalSessionCurrent", "current-password", wrong),
+        action("remove", "settings.security.action.remove"));
+    } else {
+      const wrong = localSessionMessageId === "settings.security.message.validation";
+      form.append(
+        passwordInput("settings.security.placeholder.new", "settingsLocalSessionSecret", "new-password", wrong),
+        passwordInput("settings.security.placeholder.confirm", "settingsLocalSessionConfirm", "new-password", wrong),
+        action("configure", localSessionPending ? "settings.security.action.saving" : "settings.security.action.configure", true),
+      );
+    }
+    const group = kit.group(t(configured ? "settings.page.lock.remove" : "settings.page.lock.create"), [form]);
+    group.dataset.settingsSecurity = "";
+    view.append(group);
   };
 
   const renderNotifications = (view) => {
-    const policySection = node(documentObject, "section", "ordax-settings-section");
-    policySection.dataset.settingsNotifications = "";
-    policySection.append(
-      node(
-        documentObject,
-        "h4",
-        "ordax-settings-section-title",
-        t("settings.notifications.dnd.title"),
-      ),
-      node(
-        documentObject,
-        "p",
-        "ordax-settings-section-copy",
-        t("settings.notifications.dnd.description"),
-      ),
-    );
-
     if (!notificationPort || !notificationSnapshot) {
-      policySection.append(
-        node(
-          documentObject,
-          "p",
-          "ordax-settings-empty",
-          t("settings.notifications.unavailable"),
-        ),
-      );
-      view.append(policySection);
+      view.append(note(t("settings.notifications.unavailable"), "attention"));
       return;
     }
-
-    const dndRow = node(documentObject, "div", "ordax-settings-notification-row");
-    const dndCopy = node(documentObject, "span", "ordax-settings-notification-copy");
-    dndCopy.append(
-      node(
-        documentObject,
-        "strong",
-        "",
-        notificationSnapshot.doNotDisturb
-          ? t("settings.notifications.dnd.active")
-          : t("settings.notifications.dnd.inactive"),
-      ),
-      node(
-        documentObject,
-        "small",
-        "",
-        notificationSnapshot.doNotDisturb
-          ? t("settings.notifications.dnd.activeDetail")
-          : t("settings.notifications.dnd.inactiveDetail"),
-      ),
-    );
-    const dndButton = node(
-      documentObject,
-      "button",
-      "ordax-settings-notification-action",
-      notificationSnapshot.doNotDisturb
-        ? t("settings.notifications.action.disable")
-        : t("settings.notifications.action.enable"),
-    );
-    dndButton.type = "button";
-    dndButton.dataset.settingsNotificationDnd = "";
-    // The visible label is a bare Enable/Disable shared with every source
-    // row; the accessible name names the toggle it actually flips.
-    dndButton.setAttribute(
-      "aria-label",
-      t(notificationSnapshot.doNotDisturb
-        ? "notifications.dnd.disable"
-        : "notifications.dnd.enable"),
-    );
-    dndButton.setAttribute("aria-pressed", String(notificationSnapshot.doNotDisturb));
-    dndCopy.classList.add("ordax-settings-notification-copy-toggle");
-    dndCopy.addEventListener("click", () => dndButton.click());
-    dndRow.append(dndCopy, dndButton);
-    policySection.append(dndRow);
-
-    const sourceSection = node(documentObject, "section", "ordax-settings-section");
-    sourceSection.append(
-      node(
-        documentObject,
-        "h4",
-        "ordax-settings-section-title",
-        t("settings.notifications.sources.title"),
-      ),
-      node(
-        documentObject,
-        "p",
-        "ordax-settings-section-copy",
-        t("settings.notifications.sources.description"),
-      ),
-    );
-
-    for (const source of listNotificationSources()) {
+    const quiet = notificationSnapshot.doNotDisturb;
+    const dnd = kit.group("", [kit.row({
+      label: t("settings.notifications.dnd.title"),
+      detail: t(quiet ? "settings.notifications.dnd.activeDetail" : "settings.notifications.dnd.inactiveDetail"),
+      control: kit.toggle({ on: quiet, name: t("settings.notifications.dnd.title"), label: t(quiet ? "notifications.dnd.disable" : "notifications.dnd.enable"), data: { settingsNotificationDnd: "" } }),
+    })]);
+    dnd.dataset.settingsNotifications = "";
+    const sources = kit.group(t("settings.notifications.sources.title"), listNotificationSources().map((source) => {
       const enabled = !notificationSnapshot.disabledSources.includes(source.id);
-      const row = node(documentObject, "div", "ordax-settings-notification-row");
-      row.dataset.enabled = String(enabled);
-      const copy = node(documentObject, "span", "ordax-settings-notification-copy");
-      copy.append(
-        node(documentObject, "strong", "", notificationSourceLabel(source.id, t)),
-        node(documentObject, "small", "", notificationSourceDescription(source.id, t)),
-      );
-      const action = node(
-        documentObject,
-        "button",
-        "ordax-settings-notification-action",
-        enabled
-          ? t("settings.notifications.action.disable")
-          : t("settings.notifications.action.enable"),
-      );
-      action.type = "button";
-      action.dataset.settingsNotificationSource = source.id;
-      action.setAttribute(
-        "aria-label",
-        t(enabled
-          ? "settings.notifications.source.disable"
-          : "settings.notifications.source.enable",
-        { source: notificationSourceLabel(source.id, t) }),
-      );
-      action.setAttribute("aria-pressed", String(enabled));
-      copy.classList.add("ordax-settings-notification-copy-toggle");
-      copy.addEventListener("click", () => action.click());
-      row.append(copy, action);
-      sourceSection.append(row);
-    }
-
-    sourceSection.append(
-      node(
-        documentObject,
-        "p",
-        "ordax-settings-notification-persistence",
-        notificationSnapshot.policyPersistence === "device"
-          ? t("settings.notifications.persistence.device")
-          : t("settings.notifications.persistence.session"),
-      ),
-    );
-    view.append(policySection, sourceSection);
+      const name = notificationSourceLabel(source.id, t);
+      return kit.row({
+        label: name,
+        detail: notificationSourceDescription(source.id, t),
+        data: { enabled: String(enabled) },
+        control: kit.toggle({
+          on: enabled, name, data: { settingsNotificationSource: source.id },
+          label: t(enabled ? "settings.notifications.source.disable" : "settings.notifications.source.enable", { source: name }),
+        }),
+      });
+    }), { className: "ordax-page-scroll" });
+    const saved = node(documentObject, "div", "");
+    view.append(dnd);
+    const main = kit.columns(sources, saved);
+    main.classList.add("ordax-page-fill");
+    view.append(main);
+    renderOwnerSystem(saved, "notifications", null);
+    if (notificationSnapshot.policyPersistence !== "device") view.append(note(t("settings.notifications.persistence.session")));
   };
 
-  const renderNetworkManagement = (section) => {
-    if (!networkManagementPort) return;
+  const networkButton = (action, messageId, primary = false, data = {}) => kit.button(t(messageId), {
+    primary, data: { settingsNetworkAction: action, ...data },
+    disabled: networkManagementPending || (networkManagementReadFailed && action !== "scan"),
+  });
 
-    const panel = node(documentObject, "div", "ordax-settings-wifi");
-    panel.dataset.settingsWifi = "";
-
-    const heading = node(documentObject, "div", "ordax-settings-wifi-heading");
-    const headingCopy = node(documentObject, "div", "ordax-settings-wifi-heading-copy");
-    const summary = networkManagementSnapshot?.currentSsid
-      ? t("settings.network.wifi.connectedTo", {
-          ssid: networkManagementSnapshot.currentSsid,
-        })
-      : networkManagementSnapshot?.savedSsid
-        ? t("settings.network.wifi.saved", {
-            ssid: networkManagementSnapshot.savedSsid,
-          })
-        : t("settings.network.wifi.none");
-    const headingSummary = node(documentObject, "span", "", summary);
-    headingSummary.title = summary;
-    headingCopy.append(
-      node(documentObject, "strong", "", "Wi-Fi"),
-      headingSummary,
-    );
-
-    const actions = node(documentObject, "div", "ordax-settings-wifi-actions");
-    const addAction = (action, messageId) => {
-      const button = node(
-        documentObject,
-        "button",
-        "ordax-settings-network-action",
-        t(messageId),
-      );
-      button.type = "button";
-      button.dataset.settingsNetworkAction = action;
-      button.disabled =
-        networkManagementPending
-        || (networkManagementReadFailed && action !== "scan");
-      actions.append(button);
-    };
-    addAction(
-      "scan",
-      networkManagementPending
-        ? "network.quick.action.wait"
-        : "network.quick.action.scan",
-    );
-    if (networkManagementSnapshot?.currentSsid) {
-      addAction("disconnect", "network.quick.action.disconnect");
-    }
-    if (networkManagementSnapshot?.savedSsid) {
-      if (!networkManagementSnapshot.currentSsid) {
-        addAction("reconnect", "network.quick.action.reconnect");
-      }
-      if (networkForgetConfirmationSsid === networkManagementSnapshot.savedSsid) {
-        // Forgetting erases the saved credential: name the target and let
-        // cancel own initial focus so Enter never confirms by accident.
-        actions.append(node(
-          documentObject,
-          "span",
-          "ordax-settings-network-forget-prompt",
-          t("settings.network.forget.prompt", {
-            ssid: networkManagementSnapshot.savedSsid,
-          }),
-        ));
-        addAction("forget-confirm", "settings.network.forget.confirm");
-        addAction("forget-cancel", "settings.network.forget.cancel");
-      } else {
-        addAction("forget", "settings.network.action.forget");
-      }
-    }
-    heading.append(headingCopy, actions);
-    panel.append(heading);
-
-    if (networkManagementMessageId) {
-      const message = node(
-        documentObject,
-        "p",
-        "ordax-settings-network-message",
-        t(networkManagementMessageId),
-      );
-      message.id = "ordax-settings-network-feedback";
-      panel.append(markSurfaceFeedback(message));
-    }
-
-    if (networkManagementReadFailed && networkManagementSnapshot === null) {
-      panel.append(
-        node(
-          documentObject,
-          "p",
-          "ordax-settings-empty",
-          t("settings.network.management.unavailable"),
-        ),
-      );
-      section.append(panel);
-      return;
-    }
-
-    if (networkManagementReadFailed && networkManagementSnapshot !== null) {
-      const receivedAt =
-        formatReceivedAt(networkManagementLastSuccessAt, localization.getLocale(),
-          resolveRegionalTimeZone(preferenceSnapshot))
-        ?? t("network.time.unknown");
-      panel.append(
-        node(
-          documentObject,
-          "p",
-          "ordax-settings-network-message",
-          t("settings.network.management.stale", { time: receivedAt }),
-        ),
-      );
-    }
-
-    if (networkManagementSnapshot === null) {
-      panel.append(
-        node(documentObject, "p", "ordax-settings-empty", t("settings.network.management.reading")),
-      );
-      section.append(panel);
-      return;
-    }
-
-    const networks = node(documentObject, "div", "ordax-settings-wifi-list");
-    networks.setAttribute("role", "group");
-    networks.setAttribute("aria-label", "Wi-Fi");
-    if (networkManagementSnapshot.networks.length === 0) {
-      networks.append(
-        node(
-          documentObject,
-          "p",
-          "ordax-settings-empty",
-          // No adapter is a live, re-probable state (hotplug), not an
-          // empty scan: say so, and Scan above re-checks on demand.
-          networkManagementSnapshot.wifiInterface === null
-            ? t("network.management.error.noInterface")
-            : t("network.quick.empty"),
-        ),
-      );
+  /** The networks around; the chosen one asks for its password right there. */
+  const renderWifi = () => {
+    const snapshot = networkManagementSnapshot;
+    const rows = [];
+    if (snapshot === null) {
+      rows.push(kit.row({ label: t(networkManagementReadFailed ? "settings.network.management.unavailable" : "settings.network.management.reading") }));
+    } else if (snapshot.networks.length === 0) {
+      // No adapter is a live, re-probable state (hotplug), not an
+      // empty scan: say so, and Scan above re-checks on demand.
+      rows.push(kit.row({ label: t(snapshot.wifiInterface === null ? "network.management.error.noInterface" : "network.quick.empty") }));
     } else {
-      for (const entry of networkManagementSnapshot.networks) {
-        const button = node(documentObject, "button", "ordax-settings-wifi-network");
+      for (const entry of snapshot.networks) {
+        const chosen = selectedNetworkSsid === entry.ssid;
+        const state = t(entry.connected ? "network.quick.state.connected" : entry.saved ? "network.quick.state.saved" : "network.quick.state.available");
+        const button = node(documentObject, "button", "ordax-page-row ordax-page-network");
         button.type = "button";
         button.dataset.settingsWifiSsid = entry.ssid;
-        button.dataset.selected = String(selectedNetworkSsid === entry.ssid);
+        button.dataset.selected = String(chosen);
         button.dataset.connected = String(entry.connected);
         button.disabled = networkManagementPending || networkManagementReadFailed;
-        button.setAttribute("aria-pressed", String(selectedNetworkSsid === entry.ssid));
-
-        const stateMessageId = entry.connected
-          ? "network.quick.state.connected"
-          : entry.saved
-            ? "network.quick.state.saved"
-            : "network.quick.state.available";
-        const copy = node(documentObject, "span", "ordax-settings-wifi-network-copy");
-        const ssidNode = node(documentObject, "strong", "", entry.ssid);
-        ssidNode.title = entry.ssid;
-        const detailNode = node(
-          documentObject,
-          "small",
-          "",
-          t("settings.network.wifi.detail", {
-            state: t(stateMessageId),
-            signal: entry.signalDbm,
-          }),
-        );
-        detailNode.title = detailNode.textContent;
-        copy.append(ssidNode, detailNode);
-        button.append(
-          node(documentObject, "span", "ordax-settings-network-dot"),
-          copy,
-        );
-        networks.append(button);
+        button.setAttribute("aria-pressed", String(chosen));
+        button.setAttribute("aria-label", `${entry.ssid} · ${t("settings.network.wifi.detail", { state, signal: entry.signalDbm })}`);
+        button.append(kit.bars(entry.signalDbm), node(documentObject, "strong", "", entry.ssid), node(documentObject, "span", "ordax-page-row-value", state));
+        button.title = entry.ssid;
+        rows.push(button);
+        if (!chosen || entry.connected || entry.saved) continue;
+        const form = node(documentObject, "div", "ordax-page-form ordax-settings-wifi-connect");
+        const input = node(documentObject, "input", "ordax-page-input");
+        const label = t("network.quick.passwordLabel", { ssid: entry.ssid });
+        Object.assign(input, { type: "password", autocomplete: "off", spellcheck: false, placeholder: label, disabled: button.disabled });
+        input.dataset.settingsWifiPassword = "";
+        input.dataset.settingsWifiPasswordFor = entry.ssid;
+        input.setAttribute("aria-label", label);
+        if (networkManagementMessageId) {
+          input.setAttribute("aria-describedby", "ordax-settings-network-feedback");
+          if (networkManagementMessageId === "network.quick.passwordRequired") input.setAttribute("aria-invalid", "true");
+        }
+        form.append(input, networkButton("connect", networkManagementPending ? "network.management.connect.pending" : "network.quick.action.connect",
+          true, { settingsWifiSsid: entry.ssid }));
+        rows.push(form);
       }
     }
-    panel.append(networks);
+    const group = kit.group("Wi-Fi", rows, {
+      className: "ordax-page-scroll",
+      action: networkButton("scan", networkManagementPending ? "network.quick.action.wait" : "network.quick.action.scan"),
+    });
+    group.dataset.settingsWifi = "";
+    return group;
+  };
 
-    const selected = networkManagementSnapshot.networks.find(
-      (entry) => entry.ssid === selectedNetworkSsid,
-    );
-    if (selected && !selected.connected && !selected.saved) {
-      const form = node(documentObject, "div", "ordax-settings-wifi-connect");
-      const label = node(
-        documentObject,
-        "label",
-        "ordax-settings-wifi-password-label",
-        t("network.quick.passwordLabel", { ssid: selected.ssid }),
-      );
-      const input = node(documentObject, "input", "ordax-settings-wifi-password");
-      input.type = "password";
-      input.autocomplete = "off";
-      input.spellcheck = false;
-      input.disabled = networkManagementPending || networkManagementReadFailed;
-      input.dataset.settingsWifiPassword = "";
-      input.dataset.settingsWifiPasswordFor = selected.ssid;
-      if (networkManagementMessageId) {
-        input.setAttribute("aria-describedby", "ordax-settings-network-feedback");
-        if (networkManagementMessageId === "network.quick.passwordRequired") input.setAttribute("aria-invalid", "true");
+  /** The network in use: what to do with it, and the wires and radios behind it. */
+  const renderConnection = () => {
+    const rows = [];
+    const snapshot = networkManagementSnapshot;
+    const saved = snapshot?.savedSsid;
+    if (snapshot?.currentSsid || saved) {
+      const actions = node(documentObject, "div", "ordax-page-actions");
+      let detail = "";
+      if (saved && networkForgetConfirmationSsid === saved) {
+        // Forgetting erases the saved credential: name the target and let
+        // cancel own initial focus so Enter never confirms by accident.
+        detail = t("settings.network.forget.prompt", { ssid: saved });
+        actions.append(networkButton("forget-confirm", "settings.network.forget.confirm"), networkButton("forget-cancel", "settings.network.forget.cancel"));
+      } else {
+        actions.append(snapshot.currentSsid ? networkButton("disconnect", "network.quick.action.disconnect") : networkButton("reconnect", "network.quick.action.reconnect"));
+        if (saved) actions.append(networkButton("forget", "settings.network.action.forget"));
       }
-      input.setAttribute(
-        "aria-label",
-        t("network.quick.passwordLabel", { ssid: selected.ssid }),
-      );
-      label.append(input);
-
-      const connect = node(
-        documentObject,
-        "button",
-        "ordax-settings-network-action ordax-settings-network-primary",
-        t(
-          networkManagementPending
-            ? "network.management.connect.pending"
-            : "network.quick.action.connect",
-        ),
-      );
-      connect.type = "button";
-      connect.dataset.settingsNetworkAction = "connect";
-      connect.dataset.settingsWifiSsid = selected.ssid;
-      connect.disabled = networkManagementPending || networkManagementReadFailed;
-      form.append(label, connect);
-      panel.append(form);
+      rows.push(kit.row({ label: snapshot.currentSsid ?? saved, detail, control: actions }));
     }
-
-    section.append(panel);
+    if (networkPort && networkSnapshot === null) {
+      rows.push(kit.row({ label: t(networkReadFailed ? "settings.network.interfaces.unavailable" : "settings.network.interfaces.reading") }));
+    } else if (networkSnapshot) {
+      for (const entry of networkSnapshot.interfaces) {
+        const kind = ["wifi", "ethernet"].includes(entry.kind) ? entry.kind : "other";
+        rows.push(kit.row({
+          label: t(`network.kind.${kind}`),
+          detail: entry.name,
+          value: t(NETWORK_INTERFACE_STATE_MESSAGE_IDS[entry.state] ?? NETWORK_INTERFACE_STATE_MESSAGE_IDS.unknown),
+          data: { state: entry.state === "connected" ? "here" : entry.state },
+        }));
+      }
+      if (networkSnapshot.interfaces.length === 0) rows.push(kit.row({ label: t("settings.network.interfaces.empty") }));
+    }
+    return kit.group(t("settings.page.connection"), rows);
   };
 
   const renderNetwork = (view) => {
-    const section = node(documentObject, "section", "ordax-settings-section");
-    section.dataset.settingsNetwork = "";
-    section.append(
-      node(documentObject, "h4", "ordax-settings-section-title", t("settings.network.title")),
-      node(
-        documentObject,
-        "p",
-        "ordax-settings-section-copy",
-        t(
-          networkManagementPort
-            ? "settings.network.description.management"
-            : "settings.network.description.observation",
-        ),
-      ),
-    );
-
-    const service = node(documentObject, "div", "ordax-settings-network-service");
-    service.dataset.state = hostSnapshot.connectivity;
-    const connectivityMessageId =
-      NETWORK_CONNECTIVITY_MESSAGE_IDS[hostSnapshot.connectivity]
-      ?? NETWORK_CONNECTIVITY_MESSAGE_IDS.unknown;
-    service.append(
-      node(documentObject, "span", "ordax-settings-network-dot"),
-      node(documentObject, "strong", "", t(connectivityMessageId)),
-    );
-    section.append(service);
-
-    if (networkPort) {
-      if (networkReadFailed && networkSnapshot === null) {
-        section.append(
-          node(
-            documentObject,
-            "p",
-            "ordax-settings-empty",
-            t("settings.network.interfaces.unavailable"),
-          ),
-        );
-      } else {
-        if (networkReadFailed && networkSnapshot !== null) {
-          const receivedAt =
-            formatReceivedAt(networkLastSuccessAt, localization.getLocale(),
-              resolveRegionalTimeZone(preferenceSnapshot))
-            ?? t("network.time.unknown");
-          section.append(
-            node(
-              documentObject,
-              "p",
-              "ordax-settings-network-message",
-              t("settings.network.interfaces.stale", { time: receivedAt }),
-            ),
-          );
-        }
-        if (networkSnapshot === null) {
-          section.append(
-            node(documentObject, "p", "ordax-settings-empty", t("settings.network.interfaces.reading")),
-          );
-        } else {
-          const interfaces = node(documentObject, "div", "ordax-settings-network-list");
-          if (networkSnapshot.interfaces.length === 0) {
-            interfaces.append(
-              node(
-                documentObject,
-                "p",
-                "ordax-settings-empty",
-                t("settings.network.interfaces.empty"),
-              ),
-            );
-          } else {
-            for (const entry of networkSnapshot.interfaces) {
-              const item = node(documentObject, "div", "ordax-settings-network-item");
-              item.dataset.state = entry.state;
-              const copy = node(documentObject, "span", "ordax-settings-network-copy");
-              const kindMessageId = {
-                wifi: "network.kind.wifi",
-                ethernet: "network.kind.ethernet",
-                other: "network.kind.other",
-              }[entry.kind] ?? "network.kind.other";
-              const stateMessageId =
-                NETWORK_INTERFACE_STATE_MESSAGE_IDS[entry.state]
-                ?? NETWORK_INTERFACE_STATE_MESSAGE_IDS.unknown;
-              const detail = entry.signalDbm === null
-                ? t("settings.network.interface.detail", {
-                    name: entry.name,
-                    state: t(stateMessageId),
-                  })
-                : t("settings.network.interface.detailSignal", {
-                    name: entry.name,
-                    state: t(stateMessageId),
-                    signal: entry.signalDbm,
-                  });
-              const interfaceDetail = node(documentObject, "small", "", detail);
-              interfaceDetail.title = detail;
-              copy.append(
-                node(documentObject, "strong", "", t(kindMessageId)),
-                interfaceDetail,
-              );
-              item.append(node(documentObject, "span", "ordax-settings-network-dot"), copy);
-              interfaces.append(item);
-            }
-          }
-          section.append(interfaces);
-        }
-      }
+    const zone = () => resolveRegionalTimeZone(preferenceSnapshot);
+    const late = (at) => formatReceivedAt(at, localization.getLocale(), zone()) ?? t("network.time.unknown");
+    const notes = [];
+    if (networkManagementMessageId) {
+      const message = note(t(networkManagementMessageId));
+      message.id = "ordax-settings-network-feedback";
+      notes.push(message);
     }
-    renderNetworkManagement(section);
-    view.append(section);
+    if (networkManagementReadFailed && networkManagementSnapshot) notes.push(note(t("settings.network.management.stale", { time: late(networkManagementLastSuccessAt) })));
+    if (networkReadFailed && networkSnapshot) notes.push(note(t("settings.network.interfaces.stale", { time: late(networkLastSuccessAt) })));
+    const online = hostSnapshot.connectivity === "online";
+    const ssid = networkManagementSnapshot?.currentSsid;
+    view.append(kit.status({
+      state: networkManagementPending ? "working" : online ? "ok" : "attention",
+      title: online && ssid ? t("settings.network.wifi.connectedTo", { ssid })
+        : t(NETWORK_CONNECTIVITY_MESSAGE_IDS[hostSnapshot.connectivity] ?? NETWORK_CONNECTIVITY_MESSAGE_IDS.unknown),
+      detail: t(networkManagementPort ? "settings.network.description.management" : "settings.network.description.observation"),
+      notes,
+    }));
+    renderCaptivePortal(view);
+    const main = networkManagementPort ? kit.columns(renderWifi(), renderConnection()) : renderConnection();
+    main.classList.add("ordax-page-fill");
+    main.dataset.settingsNetwork = "";
+    view.append(main);
+    const advanced = node(documentObject, "div", "");
+    renderOwnerSystem(advanced, "network", null);
+    view.append(kit.details(t("settings.page.advanced"), [advanced]));
   };
 
   const renderIntelligence = (view) => {
-    const section = node(documentObject, "section", "ordax-settings-section");
-    section.dataset.settingsIntelligence = "";
-    section.append(
-      node(documentObject, "h4", "ordax-settings-section-title", t("settings.intelligence.title")),
-      node(documentObject, "p", "ordax-settings-section-description", t("settings.intelligence.description")),
-    );
-
-    // Candidate metadata is a signed-release *source pin*, not active proof.
-    const pinned = BUNDLED_LOCAL_AI_MODEL_CANDIDATE;
-    const pinnedInfo = node(documentObject, "p", "", t("settings.intelligence.pinned", {
-      modelId: pinned.id,
-      engineId: pinned.engine,
-    }));
-    section.append(pinnedInfo);
-
     const state = localAiSnapshot?.state ?? "unavailable";
-    const status = node(documentObject, "p", "", t("settings.intelligence.state." + state));
+    const active = ["ready", "busy"].includes(state) && localAiSnapshot?.modelId && localAiSnapshot?.engineId;
+    const pinned = BUNDLED_LOCAL_AI_MODEL_CANDIDATE;
+    const status = kit.status({
+      state: active ? "ok" : "attention",
+      title: t("settings.intelligence.state." + state),
+      detail: t("settings.intelligence.description"),
+      action: kit.button(t("settings.intelligence.openStoreModels"), {
+        data: { settingsOpenModelStore: "true" }, disabled: activationPort === null,
+      }),
+    });
     status.dataset.settingsLocalAiState = state;
-    section.append(markSurfaceFeedback(status, state === "unavailable" || state === "error"
-      ? "attention" : "information"));
-
-    if (["ready", "busy"].includes(state) && localAiSnapshot?.modelId && localAiSnapshot?.engineId) {
-      section.append(node(documentObject, "p", "", t("settings.intelligence.active", {
-        modelId: localAiSnapshot.modelId,
-        engineId: localAiSnapshot.engineId,
-      })));
-    } else {
-      section.append(node(documentObject, "p", "", t("settings.intelligence.notActive")));
-    }
-    section.append(node(documentObject, "p", "", t("settings.intelligence.selectionPolicy")));
-    const open = node(documentObject, "button", "ordax-settings-intelligence-action",
-      t("settings.intelligence.openStoreModels"));
-    open.type = "button";
-    open.dataset.settingsOpenModelStore = "true";
-    open.disabled = activationPort === null;
-    section.append(open);
-    view.append(section);
+    const group = kit.group(t("settings.intelligence.title"), [
+      // Candidate metadata is a signed-release *source pin*, not active proof.
+      kit.row({ label: t("settings.page.model.included"), detail: pinned.engine, value: pinned.id }),
+      kit.row({
+        label: t("settings.page.model.running"),
+        detail: active ? localAiSnapshot.engineId : t("settings.intelligence.notActive"),
+        value: active ? localAiSnapshot.modelId : "—",
+      }),
+    ]);
+    group.dataset.settingsIntelligence = "";
+    view.append(status, group);
   };
 
   const paint = (slot) => {
@@ -1565,17 +956,23 @@ export function mountSettingsOverviewControls(
       dataKey: "settingsSection",
       items: SETTINGS_SECTIONS.map(({ id, messageId }) => ({ id, label: t(messageId), active: activeSection === id })),
       title: t(`settings.section.${activeSection}`),
-      subtitle: t(`settings.section.${activeSection}.subtitle`),
     });
     if (["appearance", "display", "accessibility", "regional"].includes(activeSection)) {
       renderPreferences(view, activeSection);
-      if (activeSection === "display") renderDisplayCapability(view);
+      if (activeSection === "display") {
+        renderDisplayCapability(view);
+        renderOwnerSystem(view, "system", ["brightness"]);
+      }
       if (activeSection === "accessibility") renderAccessibilityCapability(view);
       if (activeSection === "regional") renderKeyboardLayout(view);
     } else if (activeSection === "network") {
       renderNetwork(view);
-      renderBluetoothAndCaptive(view);
-      renderOwnerSystem(view, "network");
+    } else if (activeSection === "devices") {
+      renderBluetooth(view);
+      renderOwnerSystem(view, "system", ["devices"]);
+      const advanced = node(documentObject, "div", "");
+      renderOwnerSystem(advanced, "system", ["installer"]);
+      view.append(kit.details(t("settings.page.advanced"), [advanced]));
     } else if (activeSection === "audio") {
       renderAudioCapability(view);
     } else if (activeSection === "intelligence") {
@@ -1583,10 +980,14 @@ export function mountSettingsOverviewControls(
     } else if (activeSection === "security") {
       renderSecurity(view);
       renderConnector(view);
-      renderOwnerSystem(view, "system");
+      renderOwnerSystem(view, "system", ["local-accounts"]);
+      const advanced = node(documentObject, "div", "");
+      renderOwnerSystem(advanced, "system", ["secure-boot", "power-capabilities"]);
+      view.append(kit.details(t("settings.page.advanced"), [advanced]));
+    } else if (activeSection === "backup") {
+      renderOwnerSystem(view, "system", ["backup", "routines", "disk", "local-apps"]);
     } else if (activeSection === "notifications") {
       renderNotifications(view);
-      renderOwnerSystem(view, "notifications");
     }
     slot.append(page);
     restoreInteractionState(slot, interaction);

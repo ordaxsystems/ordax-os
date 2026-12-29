@@ -52,8 +52,10 @@ class NativeSystemMetricsTests(unittest.TestCase):
             self.assertLessEqual(metrics["userStorageFreeBytes"], metrics["userStorageTotalBytes"])
             self.assertEqual(
                 set(metrics),
-                {"uptimeSeconds", "memoryTotalBytes", "memoryAvailableBytes", "userStorageTotalBytes", "userStorageFreeBytes"},
+                {"uptimeSeconds", "memoryTotalBytes", "memoryAvailableBytes", "userStorageTotalBytes", "userStorageFreeBytes", "userFolders"},
             )
+            # Folder names and sizes only, never what is inside them.
+            self.assertTrue(all(set(folder) == {"name", "bytes"} for folder in metrics["userFolders"]))
 
     def test_metrics_contract_adapter_and_shared_ui_stay_separated(self):
         contract = CONTRACT.read_text(encoding="utf-8")
@@ -70,16 +72,18 @@ class NativeSystemMetricsTests(unittest.TestCase):
         self.assertIn("assertSurfaceRenderLifecycle", controls)
         self.assertNotIn("MutationObserver", controls)
         for message_id in (
-            "system.overview.card.uptime",
-            "system.resources.memory.title",
-            "system.resources.storage.title",
+            "system.page.uptime",
+            "system.page.memory",
+            "system.resources.memory.availableOf",
+            "system.page.storage",
+            "system.resources.storage.freeOf",
             "system.resources.storage.scope",
             "system.resources.stale",
         ):
             self.assertIn(f't("{message_id}"', controls)
-        self.assertIn('"system.resources.memory.title": "Memória"', catalog)
-        self.assertIn('"system.resources.storage.title": "Espaço do usuário"', catalog)
-        self.assertIn("Não representa o disco físico inteiro", catalog)
+        self.assertIn('"system.page.memory": "Memória"', catalog)
+        self.assertIn('"system.page.storage": "Espaço"', catalog)
+        self.assertIn("não o disco inteiro", catalog)
         self.assertIn("Leitura antiga", catalog)
         self.assertIn("metricsReadFailed", controls)
         self.assertIn("metricsLastSuccessAt", controls)

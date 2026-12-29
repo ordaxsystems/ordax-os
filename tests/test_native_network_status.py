@@ -114,19 +114,16 @@ class NativeNetworkStatusTests(unittest.TestCase):
         self.assertIn('/__ordax/native/network-status', adapter)
         self.assertIn("await port.read()", adapter)
         self.assertIn("contracts/network-status.mjs", controls)
-        self.assertIn('t("settings.network.title")', controls)
+        self.assertIn('t("settings.page.connection")', controls)
         self.assertIn('"settings.network.description.management"', controls)
         self.assertIn('"settings.network.description.observation"', controls)
         self.assertIn("networkLastSuccessAt", controls)
         self.assertIn("networkManagementLastSuccessAt", controls)
         self.assertIn('"settings.network.interfaces.stale"', controls)
         self.assertIn('"settings.network.management.stale"', controls)
-        self.assertRegex(
-            controls,
-            r"formatReceivedAt\(\s*networkLastSuccessAt,\s*localization\.getLocale\(\),\s*resolveRegionalTimeZone\(preferenceSnapshot\)\s*\)",
-        )
-        self.assertIn("networkSnapshot !== null", controls)
-        self.assertIn("networkManagementSnapshot !== null", controls)
+        self.assertIn("late(networkLastSuccessAt)", controls)
+        self.assertIn("networkReadFailed && networkSnapshot)", controls)
+        self.assertIn("networkManagementReadFailed && networkManagementSnapshot)", controls)
         self.assertNotIn("adapters/native", controls)
         self.assertNotIn("/__ordax/native/", controls)
         self.assertIn("createNativeNetworkStatus", composition)

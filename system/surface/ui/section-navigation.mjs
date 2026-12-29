@@ -49,7 +49,7 @@ export function restoreSectionFocusFallback(slot, priorFocus, target) {
  * items: { id, label, active }; dataKey names the attribute its clicks read.
  * Returns { page, content }: the app appends its sections to content.
  */
-export function createSectionPage(documentObject, { name, navigationLabel, items, dataKey, title, subtitle, status = null }) {
+export function createSectionPage(documentObject, { name, navigationLabel, items, dataKey, title, subtitle = "", status = null }) {
   const make = (tag, className, text) => {
     const element = documentObject.createElement(tag);
     element.className = className;
@@ -70,7 +70,8 @@ export function createSectionPage(documentObject, { name, navigationLabel, items
   const content = make("div", "ordax-section-page-content");
   const header = make("header", "ordax-section-page-header");
   const copy = make("div", "");
-  copy.append(make("h3", "ordax-section-page-title", title), make("p", "ordax-section-page-subtitle", subtitle));
+  copy.append(make("h3", "ordax-section-page-title", title));
+  if (subtitle) copy.append(make("p", "ordax-section-page-subtitle", subtitle));
   header.append(copy);
   if (status) header.append(status);
   content.append(header);

@@ -173,7 +173,7 @@ test("ready presentation preserves partial review, stale observation and degrade
   assert.equal(presentation.phase, "ready");
   assert.equal(presentation.copy.visible, true);
   assert.equal(presentation.copy.disabled, false);
-  assert.equal(presentation.copy.label, "Copiar resumo sanitizado");
+  assert.equal(presentation.copy.label, "Copiar");
   assert.equal(presentation.review.hasFailures, true);
   assert.equal(presentation.review.freshness.state, "stale");
   assert.equal(presentation.review.freshness.label, "Observação antiga");
@@ -277,8 +277,7 @@ test("export action distinguishes saved, cancelled and stable failures", async (
 
   await controller.prepare();
   let presentation = createDiagnosticReviewPresentation(controller.getSnapshot(), localization());
-  assert.equal(presentation.action.kind, "success");
-  assert.match(presentation.action.text, /Revisão preparada localmente/);
+  assert.equal(presentation.action, null, "the page itself is the result of a review");
 
   await controller.exportPrepared();
   presentation = createDiagnosticReviewPresentation(controller.getSnapshot(), localization());
@@ -317,14 +316,14 @@ test("English diagnostic presentation uses the shared semantic catalog", async (
     localization("en-US"),
   );
 
-  assert.equal(presentation.copy.label, "Copy sanitized summary");
+  assert.equal(presentation.copy.label, "Copy");
   assert.equal(presentation.review.freshness.label, "Stale observation");
   assert.equal(presentation.review.update.delivery, "Delivery 51");
   assert.equal(presentation.review.update.status, "Running");
   assert.equal(presentation.review.update.phase, "Idle");
   const source = presentation.review.sources.find((entry) => entry.id === "update");
   assert.equal(source.label, "Update");
-  assert.equal(source.statusLabel, "Included");
+  assert.equal(source.statusLabel, "Checked");
   assert.doesNotMatch(JSON.stringify(presentation), /Copiar resumo|Observação antiga|Em execução/);
 });
 
