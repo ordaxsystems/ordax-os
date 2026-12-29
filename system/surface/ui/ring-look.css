@@ -98,6 +98,7 @@
 .ordax-shell.ordax-shell.meridian-native-workspace.meridian-workspace[data-look="ring"] .ordax-dock-shortcuts [data-shelf]:not([hidden]) { display:grid; }
 .ordax-shell.ordax-shell.meridian-native-workspace.meridian-workspace[data-look="ring"][data-scene="app"] .ordax-dock-shortcuts [data-shelf]:not([hidden]) { display:flex; }
 .ordax-shell.ordax-shell.meridian-native-workspace.meridian-workspace[data-look="ring"] .ordax-dock-shortcuts [data-shelf][hidden] { display:none; }
+[data-forge-browser="true"] .ordax-shell.ordax-shell.meridian-native-workspace.meridian-workspace[data-look="ring"][data-look] .ordax-dock-shortcuts [data-shelf="forge"]:not([hidden]) { display:none; }
 .ordax-shell.ordax-shell.meridian-native-workspace.meridian-workspace[data-look="ring"] .ordax-dock-shortcuts:has([data-shelf="internet"][hidden]) [data-owner-tool="browser"],
 .ordax-shell.ordax-shell.meridian-native-workspace.meridian-workspace[data-look="ring"] .ordax-dock-shortcuts:has([data-shelf="files"][hidden]) [data-owner-tool="files"] { display:grid; }
 .ordax-shell.ordax-shell.meridian-native-workspace.meridian-workspace[data-look="ring"][data-scene="app"] .ordax-dock-shortcuts:has([data-shelf="internet"][hidden]) [data-owner-tool="browser"],
@@ -152,7 +153,8 @@
 .ordax-ring-more { display:flex; gap:.5rem; margin-top:.75rem; }
 .ordax-ring-more > button { min-height:2.5rem; padding:0 .875rem; border:1px solid var(--ordax-border); border-radius:.75rem; background:none; color:inherit; font:inherit; font-size:.875rem; cursor:pointer; }
 /* Over a window the shelf is icons; only the app in front keeps its name. */
-.ordax-shell[data-look="ring"][data-scene="app"].meridian-native-workspace.meridian-workspace .ordax-dock-shortcuts > .ordax-dock-shortcut:not([data-active="true"]) { gap:0; padding-inline:.375rem; font-size:0; }
+.ordax-shell[data-look="ring"][data-scene="app"].meridian-native-workspace.meridian-workspace .ordax-dock-shortcuts > .ordax-dock-shortcut[data-front="true"] { border-color:var(--md-accent); background:rgb(255 255 255 / 12%); }
+.ordax-shell[data-look="ring"][data-scene="app"].meridian-native-workspace.meridian-workspace .ordax-dock-shortcuts > .ordax-dock-shortcut:not([data-active="true"], [data-front="true"]) { gap:0; padding-inline:.375rem; font-size:0; }
 .ordax-shell[data-look="ring"] .ordax-quick-panel-notifications { inset-inline:auto 12px; }
 .ordax-shell[data-look="ring"][data-scene="home"] .ordax-quick-panel-notifications { top:4.25rem; bottom:auto; }
 .ordax-shell[data-look="ring"].meridian-native-workspace.meridian-workspace .meridian-taskbar-end .ordax-rail-power:not([hidden]) { display:grid; place-items:center; width:2.5rem; min-width:2.5rem; height:2.5rem; min-height:0; padding:0; border:0; border-radius:.625rem; background:none; color:var(--ordax-concept-lead); cursor:pointer; }

@@ -1,0 +1,370 @@
+From: OrdaX <ordax@local>
+Subject: [PATCH] view: one application inside the desktop, in an area it reports
+
+A kiosk gives every window the whole screen, so a browser in its own
+process hid the taskbar. The desktop now writes the free area to a file
+and the window with the chosen app-id sits exactly there; without an area
+it is hidden, keeps running, draws nothing and receives no input. Without
+ORDAX_AREA_APP_ID and ORDAX_AREA_FILE nothing changes.
+
+--- a/area.c
++++ b/area.c
+@@ -0,0 +1,180 @@
++#define _POSIX_C_SOURCE 200809L
++
++#include <limits.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/inotify.h>
++#include <unistd.h>
++#include <wayland-server-core.h>
++#include <wlr/types/wlr_output_layout.h>
++#include <wlr/types/wlr_scene.h>
++#include <wlr/util/log.h>
++
++#include "area.h"
++#include "seat.h"
++
++#define AREA_MIN_WIDTH 200
++#define AREA_MIN_HEIGHT 150
++
++static struct {
++	const char *app_id;
++	const char *path;
++	const char *name; /* last part of path */
++	int watch;
++	struct wl_event_source *source;
++	struct wlr_box box;
++	bool shown;
++} area = {.watch = -1};
++
++static bool
++area_read(struct wlr_box *box)
++{
++	char line[80] = "";
++	char extra;
++	FILE *file = fopen(area.path, "re");
++	if (!file) {
++		return false;
++	}
++	size_t size = fread(line, 1, sizeof(line) - 1, file);
++	fclose(file);
++	line[size] = '\0';
++	return sscanf(line, "%d %d %d %d %c", &box->x, &box->y, &box->width, &box->height, &extra) == 4 &&
++	       box->x >= 0 && box->y >= 0 && box->x <= SHRT_MAX && box->y <= SHRT_MAX &&
++	       box->width >= AREA_MIN_WIDTH && box->width <= SHRT_MAX && box->height >= AREA_MIN_HEIGHT &&
++	       box->height <= SHRT_MAX;
++}
++
++bool
++area_owns(struct cg_view *view)
++{
++	if (!area.app_id || !view->impl->get_app_id) {
++		return false;
++	}
++	const char *app_id = view->impl->get_app_id(view);
++	return app_id && strcmp(app_id, area.app_id) == 0 && view_is_primary(view);
++}
++
++bool
++area_shown(void)
++{
++	return area.shown;
++}
++
++void
++area_position(struct cg_view *view)
++{
++	if (view->scene_tree) {
++		wlr_scene_node_set_enabled(&view->scene_tree->node, area.shown);
++	}
++	/* Hidden windows are told a size too: a new one waits for it to start. */
++	struct wlr_box box = area.box;
++	if (view->fullscreen || box.width == 0) {
++		wlr_output_layout_get_box(view->server->output_layout, NULL, &box);
++	}
++	view->lx = box.x;
++	view->ly = box.y;
++	if (view->scene_tree) {
++		wlr_scene_node_set_position(&view->scene_tree->node, view->lx, view->ly);
++		if (area.shown) {
++			wlr_scene_node_raise_to_top(&view->scene_tree->node);
++		}
++	}
++	view->impl->maximize(view, box.width, box.height);
++}
++
++static void
++area_update(struct cg_server *server)
++{
++	struct wlr_box box = {0};
++	bool was_shown = area.shown;
++	area.shown = area_read(&box);
++	if (area.shown) {
++		area.box = box;
++	}
++
++	struct cg_view *view, *owner = NULL, *desktop = NULL;
++	wl_list_for_each (view, &server->views, link) {
++		if (area_owns(view)) {
++			area_position(view);
++			owner = owner ? owner : view;
++		} else {
++			desktop = desktop ? desktop : view;
++		}
++	}
++	/* Moving it keeps the focus where it was; showing and hiding hand it over. */
++	if (owner && area.shown && !was_shown) {
++		seat_set_focus(server->seat, owner);
++	} else if (!area.shown && was_shown) {
++		struct cg_view *focused = seat_get_focus(server->seat);
++		if (desktop && (!focused || area_owns(focused))) {
++			seat_set_focus(server->seat, desktop);
++		}
++	}
++}
++
++static int
++handle_area_event(int fd, uint32_t mask, void *data)
++{
++	char buffer[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
++	bool changed = false;
++	ssize_t size;
++	while ((size = read(fd, buffer, sizeof(buffer))) > 0) {
++		for (char *at = buffer; at < buffer + size;) {
++			struct inotify_event *event = (struct inotify_event *) at;
++			changed |= event->len > 0 && strcmp(event->name, area.name) == 0;
++			at += sizeof(*event) + event->len;
++		}
++	}
++	if (changed) {
++		area_update(data);
++	}
++	return 0;
++}
++
++bool
++area_init(struct cg_server *server)
++{
++	const char *app_id = getenv("ORDAX_AREA_APP_ID");
++	const char *path = getenv("ORDAX_AREA_FILE");
++	const char *slash = path ? strrchr(path, '/') : NULL;
++	if (!app_id || !*app_id || !slash || slash == path || !slash[1]) {
++		return true;
++	}
++
++	char *directory = strndup(path, slash - path);
++	if (!directory) {
++		return false;
++	}
++	area.watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
++	/* The desktop replaces the file as a whole, so only finished ones are read. */
++	if (area.watch < 0 ||
++	    inotify_add_watch(area.watch, directory, IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE) < 0) {
++		wlr_log_errno(WLR_ERROR, "Unable to watch %s", path);
++		free(directory);
++		area_finish();
++		return true; /* The desktop itself is worth more than its guest. */
++	}
++	free(directory);
++	area.source = wl_event_loop_add_fd(wl_display_get_event_loop(server->wl_display), area.watch,
++					   WL_EVENT_READABLE, handle_area_event, server);
++	area.app_id = app_id;
++	area.path = path;
++	area.name = slash + 1;
++	area.shown = area_read(&area.box);
++	return true;
++}
++
++void
++area_finish(void)
++{
++	if (area.source) {
++		wl_event_source_remove(area.source);
++		area.source = NULL;
++	}
++	if (area.watch >= 0) {
++		close(area.watch);
++		area.watch = -1;
++	}
++	area.app_id = NULL;
++}
+--- a/area.h
++++ b/area.h
+@@ -0,0 +1,23 @@
++#ifndef CG_AREA_H
++#define CG_AREA_H
++
++#include <stdbool.h>
++#include <wlr/util/box.h>
++
++#include "server.h"
++#include "view.h"
++
++/* OrdaX: one application may live inside the desktop instead of over it.
++ *
++ * ORDAX_AREA_APP_ID names its app-id and ORDAX_AREA_FILE a file, written by
++ * the desktop, holding "x y width height" in layout pixels. While the file has
++ * a valid area the window sits exactly there, above the desktop. Without one it
++ * is hidden: still running, but it draws nothing and receives no input.
++ * Neither variable set: cage behaves as upstream. */
++bool area_init(struct cg_server *server);
++void area_finish(void);
++bool area_owns(struct cg_view *view);
++bool area_shown(void);
++void area_position(struct cg_view *view);
++
++#endif
+--- a/cage.c
++++ b/cage.c
+@@ -53,6 +53,7 @@
+ #include <wlr/xwayland.h>
+ #endif
+ 
++#include "area.h"
+ #include "idle_inhibit_v1.h"
+ #include "output.h"
+ #include "seat.h"
+@@ -415,6 +416,12 @@
+ 		goto end;
+ 	}
+ 
++	if (!area_init(&server)) {
++		wlr_log(WLR_ERROR, "Unable to prepare the application area");
++		ret = 1;
++		goto end;
++	}
++
+ 	server.idle = wlr_idle_notifier_v1_create(server.wl_display);
+ 	if (!server.idle) {
+ 		wlr_log(WLR_ERROR, "Unable to create the idle tracker");
+@@ -659,6 +666,7 @@
+ 	if (!ret && server.return_app_code)
+ 		ret = app_ret;
+ 
++	area_finish();
+ 	wl_event_source_remove(sigint_source);
+ 	wl_event_source_remove(sigterm_source);
+ 	if (sigchld_source) {
+--- a/meson.build
++++ b/meson.build
+@@ -88,6 +88,7 @@
+ endif
+ 
+ cage_sources = [
++  'area.c',
+   'cage.c',
+   'idle_inhibit_v1.c',
+   'output.c',
+--- a/view.c
++++ b/view.c
+@@ -17,6 +17,7 @@
+ #include <wlr/types/wlr_output.h>
+ #include <wlr/types/wlr_scene.h>
+ 
++#include "area.h"
+ #include "output.h"
+ #include "seat.h"
+ #include "server.h"
+@@ -93,6 +94,11 @@
+ void
+ view_position(struct cg_view *view)
+ {
++	if (area_owns(view)) {
++		area_position(view);
++		return;
++	}
++
+ 	struct wlr_box layout_box;
+ 	wlr_output_layout_get_box(view->server->output_layout, NULL, &layout_box);
+ 
+@@ -175,7 +181,9 @@
+ 	view->request_close.notify = handle_surface_request_close;
+ 	wl_signal_add(&view->foreign_toplevel_handle->events.request_close, &view->request_close);
+ 
+-	seat_set_focus(view->server->seat, view);
++	if (!area_owns(view) || area_shown()) {
++		seat_set_focus(view->server->seat, view);
++	}
+ 	return;
+ 
+ fail:
+@@ -196,8 +204,13 @@
+ 	/* If there is a previous view in the list, focus that. */
+ 	bool empty = wl_list_empty(&server->views);
+ 	if (!empty) {
+-		struct cg_view *prev = wl_container_of(server->views.next, prev, link);
+-		seat_set_focus(server->seat, prev);
++		struct cg_view *prev;
++		wl_list_for_each (prev, &server->views, link) {
++			if (!area_owns(prev) || area_shown()) {
++				seat_set_focus(server->seat, prev);
++				break;
++			}
++		}
+ 	}
+ }
+ 
+--- a/view.h
++++ b/view.h
+@@ -29,6 +29,7 @@
+ 
+ 	/* The view has a position in layout coordinates. */
+ 	int lx, ly;
++	bool fullscreen;
+ 
+ 	enum cg_view_type type;
+ 	const struct cg_view_impl *impl;
+@@ -40,6 +41,7 @@
+ 
+ struct cg_view_impl {
+ 	char *(*get_title)(struct cg_view *view);
++	const char *(*get_app_id)(struct cg_view *view);
+ 	void (*get_geometry)(struct cg_view *view, int *width_out, int *height_out);
+ 	bool (*is_primary)(struct cg_view *view);
+ 	bool (*is_transient_for)(struct cg_view *child, struct cg_view *parent);
+--- a/xdg_shell.c
++++ b/xdg_shell.c
+@@ -15,6 +15,7 @@
+ #include <wlr/types/wlr_xdg_shell.h>
+ #include <wlr/util/log.h>
+ 
++#include "area.h"
+ #include "server.h"
+ #include "view.h"
+ #include "xdg_shell.h"
+@@ -125,6 +126,13 @@
+ 	return xdg_shell_view->xdg_toplevel->title;
+ }
+ 
++static const char *
++get_app_id(struct cg_view *view)
++{
++	struct cg_xdg_shell_view *xdg_shell_view = xdg_shell_view_from_view(view);
++	return xdg_shell_view->xdg_toplevel->app_id;
++}
++
+ static void
+ get_geometry(struct cg_view *view, int *width_out, int *height_out)
+ {
+@@ -210,6 +218,11 @@
+ 	wlr_xdg_toplevel_set_size(xdg_shell_view->xdg_toplevel, layout_box.width, layout_box.height);
+ 	wlr_xdg_toplevel_set_fullscreen(xdg_shell_view->xdg_toplevel, fullscreen);
+ 	wlr_foreign_toplevel_handle_v1_set_fullscreen(xdg_shell_view->view.foreign_toplevel_handle, fullscreen);
++
++	xdg_shell_view->view.fullscreen = fullscreen;
++	if (area_owns(&xdg_shell_view->view)) {
++		view_position(&xdg_shell_view->view);
++	}
+ }
+ 
+ static void
+@@ -272,6 +285,7 @@
+ 
+ static const struct cg_view_impl xdg_shell_view_impl = {
+ 	.get_title = get_title,
++	.get_app_id = get_app_id,
+ 	.get_geometry = get_geometry,
+ 	.is_primary = is_primary,
+ 	.is_transient_for = is_transient_for,

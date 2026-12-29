@@ -1,0 +1,64 @@
+name: Browser engine
+
+on:
+  pull_request:
+    paths: ['bootstrap/browser-engine/**', 'system/surface/runtime/forge-engine.json', '.github/workflows/browser-engine.yml']
+  workflow_dispatch: # from main: builds again and publishes what the system pins
+
+permissions:
+  contents: read
+
+jobs:
+  cage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: debian:sid
+    steps:
+      - run: |
+          apt-get update -q
+          apt-get install -yq --no-install-recommends git ca-certificates curl patch python3 python3-pil gcc g++ musl-tools meson \
+            ninja-build pkg-config glslang-tools hwdata libwayland-dev wayland-protocols libxkbcommon-dev libpixman-1-dev libdrm-dev \
+            libegl-dev libgles-dev libgbm-dev libinput-dev libseat-dev libudev-dev libdisplay-info-dev foot grim fonts-dejavu-core >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: bash bootstrap/browser-engine/build-cage.sh out
+      - run: bash bootstrap/browser-engine/smoke/area.sh out/test out/pictures
+      - run: python3 bootstrap/browser-engine/smoke/area.py out/pictures
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: {name: cage, path: out/cage, retention-days: 7}
+  image:
+    needs: cage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: {name: cage, path: out}
+      - run: bash bootstrap/browser-engine/build-image.sh out/cage out/browser-engine.erofs
+      - run: sha256sum out/cage out/browser-engine.erofs
+      - name: The build and the pin are the same file
+        run: grep -q "$(sha256sum out/browser-engine.erofs | cut -c1-64)" system/surface/runtime/forge-engine.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: {name: browser-engine, path: out/browser-engine.erofs, retention-days: 14, compression-level: 0}
+  # The image is reproducible, so the pin is written before anything is
+  # published: only the exact file the system already expects leaves here.
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: {name: browser-engine, path: out}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash bootstrap/browser-engine/publish.sh out/browser-engine.erofs

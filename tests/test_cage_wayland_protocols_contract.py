@@ -49,7 +49,8 @@ class CageWaylandProtocolsContract(unittest.TestCase):
 
     def test_launcher_starts_cage_without_protocol_flags(self):
         launcher = (ROOT / "system/surface/bin/ordax-surface").read_text()
-        self.assertIn("/usr/bin/cage -s --", launcher)  # -s = VT switching only
+        self.assertIn("\nCAGE=/usr/bin/cage\n", launcher)
+        self.assertIn('"$CAGE" -s --', launcher)  # -s = VT switching only
         for disabling in ("WLR_NO_", "screencopy=0", "virtual-keyboard=0",
                           "virtual-pointer=0"):
             self.assertNotIn(disabling, launcher)

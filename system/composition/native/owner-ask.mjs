@@ -108,6 +108,8 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
       return true;
     },
     openSite: (url) => {
+      const asked = new windowRef.CustomEvent("ordax:open-site", { detail: { url }, cancelable: true });
+      if (!windowRef.dispatchEvent(asked)) return undefined;
       if (!hasInternetApp()) throw new Error("Internet is not ready");
       appActivation.publish({ appId: "internet", target: null });
       return openPage(windowRef, browserSession, url);
