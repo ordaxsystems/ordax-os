@@ -1,10 +1,12 @@
 import sys
-from PIL import Image
+from PIL import Image, ImageChops
 
 def box(name):
     """The rectangle of the green guest over the blue desktop, or None."""
     image = Image.open(f"{sys.argv[1]}/{name}.png").convert("RGB")
-    green = image.split()[1].point(lambda value: 255 if value > 200 else 0)
+    red, green, blue = (band.point(lambda value, high=high: 255 if (value > 200) is high else 0)
+                        for band, high in zip(image.split(), (False, True, False)))
+    green = ImageChops.darker(green, ImageChops.darker(red, blue))
     print(name, image.size, green.getbbox())
     return image, green.getbbox()
 
