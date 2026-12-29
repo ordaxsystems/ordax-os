@@ -1,12 +1,13 @@
 const DISKS_URL = "/__ordax/native/external-disks";
 const LOOK_MS = 3000;
 const NOTES = Object.freeze({
-  ntfs: "Este disco usa o formato NTFS, do Windows, que o OrdaX ainda não abre. Nada nele foi alterado.",
+  ntfs: "Este disco usa o formato NTFS, do Windows, e este OrdaX só o abre depois de reiniciar com a atualização. Nada nele foi alterado.",
   unknown: "O OrdaX não reconhece o formato deste disco. Nada nele foi alterado.",
 });
 const FAILURES = Object.freeze({
   gone: "Este disco não está mais ligado.",
   busy: "O disco ainda está em uso. Feche os arquivos abertos dele e tente de novo.",
+  windows: "O Windows ficou em pausa neste disco. Se você gravar assim mesmo, ele pode perder o que estava aberto e vai conferir o disco quando ligar. Seus arquivos salvos ficam como estão.",
   copying: "Já existe uma cópia em andamento. Espere ela terminar.",
 });
 const COPY_ENDS = Object.freeze({
@@ -24,7 +25,7 @@ const sizeOf = (bytes) => {
 };
 
 /**
- * The disks plugged into USB, above the owner's files. Nothing opens by itself:
+ * The disks plugged into USB and the Windows disk, above the owner's files. Nothing opens by itself:
  * the owner presses "Abrir", and "Remover com segurança" before unplugging.
  */
 export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem, goTo, refresh }) {
@@ -32,7 +33,7 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
   const make = (tag, text = "") => Object.assign(documentObject.createElement(tag), { textContent: text });
   const bar = make("section");
   bar.className = "ordax-external-disks";
-  bar.setAttribute("aria-label", "Discos USB");
+  bar.setAttribute("aria-label", "Discos");
   const list = make("div");
   const message = make("p");
   message.setAttribute("role", "status");
@@ -53,6 +54,7 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
   let copying = false;
   let turn = 0;
   let busy = false;
+  let paused = "";
   let destroyed = false;
 
   const say = (text) => {
@@ -74,13 +76,16 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
   const draw = () => {
     list.replaceChildren(...disks.map((disk) => {
       const row = make("div");
-      row.append(make("strong", disk.name), make("span", sizeOf(disk.size) + (disk.readOnly ? " · somente leitura" : "")));
+      row.append(make("strong", disk.name), make("span", sizeOf(disk.size) + (disk.windows ? ` · Windows${disk.readOnly ? ", só para copiar" : ""}` : disk.readOnly ? " · somente leitura" : "")));
       if (disk.state === "ready" || disk.state === "open") row.append(button("Abrir", disk, "open", "Abrindo o disco…"));
       else row.append(make("span", NOTES[disk.state]));
       if (disk.state === "open") {
         row.append(button("Remover com segurança", disk, "remove", "Terminando de gravar. Não tire o disco ainda…"));
+        if (disk.windows && disk.readOnly) {
+          row.append(button(paused === disk.id ? "Gravar assim mesmo" : "Permitir gravar", disk, "write", "Preparando o disco para gravar…"));
+        }
         if (!disk.readOnly) row.append(button("Guardar cópia dos meus arquivos", disk, "save-mine", ""));
-        if (chosen && chosen !== `/${disk.folder}`) {
+        if (chosen && chosen !== `/${disk.folder}` && (!disk.readOnly || chosen.startsWith(`/${disk.folder}/`))) {
           const to = chosen.startsWith(`/${disk.folder}/`) ? "Downloads" : disk.name;
           row.append(button(`Copiar “${short(chosen.split("/").at(-1))}” para ${short(to)}`, disk, "copy", ""));
         }
@@ -133,14 +138,18 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
     let outcome = "";
     let folder = null;
     try {
-      const response = await send({ action, id: disk.id, ...(action === "copy" ? { path: chosen } : {}) });
+      const response = await send({ action, id: disk.id, ...(action === "copy" ? { path: chosen } : {}), ...(action === "write" ? { anyway: paused === disk.id } : {}) });
       const answer = await response.json().catch(() => ({}));
       if (response.ok) {
         folder = answer.folder;
         copying ||= action === "copy" || action === "save-mine";
+        if (action === "write") outcome = `Agora você pode gravar em “${disk.name}”.`;
+        if (action === "write" || action === "remove") paused = "";
         if (action === "remove") outcome = `Pronto. Já pode tirar “${disk.name}”.`;
       } else {
+        if (action === "write") paused = answer.reason === "windows" ? disk.id : "";
         outcome = FAILURES[answer.reason] ?? {
+          write: "Não consegui liberar a gravação. O disco continua só para copiar.",
           open: "Não consegui abrir este disco. Ele pode estar com defeito.",
           remove: "Não consegui terminar de gravar. Não tire o disco ainda.",
           copy: "Não consegui começar a cópia.",
@@ -156,7 +165,7 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
     draw();
     say(outcome);
     await quietly();
-    if (folder) goTo(`/${folder}`);
+    if (folder && action === "open") goTo(`/${folder}`);
   }
 
   const timer = windowRef.setInterval(() => {

@@ -75,6 +75,23 @@ class DiskCopyTests(unittest.TestCase):
             self.assertEqual(self.run_copy("/Imagens/férias/b.txt")["state"], "full")
         self.assertEqual(os.listdir(self.disk), [])
 
+    def test_a_worn_spot_costs_one_file_and_a_dead_disk_ends_the_copy(self):
+        source = self.home / "Imagens/férias"
+        for index in range(40):
+            (source / f"f{index:02}").write_bytes(b"x")
+        real, bad = os.read, {"names": {"b.txt", "f03"}}
+
+        def read(descriptor, size):
+            if Path(os.readlink(f"/proc/self/fd/{descriptor}")).name in bad["names"]:
+                raise OSError(errno.EIO, "worn")
+            return real(descriptor, size)
+        with mock.patch.object(owner_disk_copy.os, "read", read):
+            state = self.run_copy("/Imagens/férias")
+            self.assertEqual((state["state"], state["skipped"]), ("done", 2))
+            self.assertTrue((self.disk / "férias/f39").exists())
+            bad["names"] = {f"f{index:02}" for index in range(40)}
+            self.assertEqual(self.run_copy("/Imagens/férias")["state"], "failed")
+
     def test_the_system_keeps_room_to_breathe(self):
         (self.disk / "filme.mkv").write_bytes(b"x")
         with mock.patch.object(owner_disk_copy, "KEEP_FREE", 1 << 60):

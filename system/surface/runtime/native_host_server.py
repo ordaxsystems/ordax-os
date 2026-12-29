@@ -7437,6 +7437,8 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             elif set(payload) == {"action", "id"} and payload["action"] == "save-mine":
                 self.server.disk_copy.save_mine(disks.opened(payload["id"]))
                 self._write_json(202, {})
+            elif set(payload) == {"action", "id", "anyway"} and payload["action"] == "write":
+                self._write_json(200, {"folder": disks.write(payload["id"], payload["anyway"] is True)})
             elif set(payload) != {"action", "id"} or payload["action"] not in ("open", "remove"):
                 self._empty(400)
             elif payload["action"] == "open":

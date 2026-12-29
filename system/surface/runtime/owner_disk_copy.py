@@ -26,6 +26,9 @@ FLUSH_EVERY = 32
 # The system runs from the owner's side: it never gets filled to the last byte.
 KEEP_FREE = 512 * STEP
 ENDS_THE_COPY = (errno.ENOSPC, errno.EIO, errno.EROFS, errno.ENODEV, errno.ENXIO)
+# A worn disk has spots that no longer read. Each costs one file, not the copy;
+# this many in a row mean the disk itself is gone.
+UNREADABLE = 25
 _FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
@@ -39,6 +42,7 @@ class DiskCopy:
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.state: dict | None = None
+        self.unreadable = 0
         self.notes_root = owner_dev_apps.DATA_ROOT
 
     def start(self, path: object, folder: str) -> None:
@@ -65,6 +69,7 @@ class DiskCopy:
                 os.close(source)
                 raise
             self.stop.clear()
+            self.unreadable = 0
             self.state = {"name": name, "to": target, "bytes": 0, "skipped": 0, "state": "running"}
             threading.Thread(target=self._run, args=(work, source, name, place), name="ordax-disk-copy", daemon=True).start()
 
@@ -163,6 +168,17 @@ class DiskCopy:
         else:
             self.state["skipped"] += 1
 
+    def _read(self, reading: int) -> bytes:
+        try:
+            chunk = os.read(reading, STEP)
+        except OSError as error:
+            self.unreadable += 1
+            if error.errno == errno.EIO and self.unreadable < UNREADABLE:
+                raise OSError(errno.EBADMSG, "unreadable spot") from error
+            raise
+        self.unreadable = 0
+        return chunk
+
     def _file(self, source: int, name: str, place: int, new_name: str) -> None:
         from native_host_server import _renameat2_noreplace
         reading = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=source)
@@ -172,7 +188,7 @@ class DiskCopy:
             try:
                 try:
                     steps = 0
-                    while chunk := os.read(reading, STEP):
+                    while chunk := self._read(reading):
                         if self.stop.is_set():
                             raise Stopped
                         room = os.fstatvfs(writing)
