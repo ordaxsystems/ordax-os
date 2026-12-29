@@ -155,6 +155,36 @@ class ForgeLinkTests(unittest.TestCase):
             thread.join()
             relay.listener.close()
 
+    def test_a_dropped_copy_gets_its_own_identity_and_the_old_key_survives_a_failure(self):
+        device = {"relayUrl": "https://relay.example", "name": "OrdaX USB", "key": KEY}
+        pairing.store(device, self.state)
+
+        def full(_request, timeout):
+            raise urllib.error.HTTPError("u", 403, "", {}, io.BytesIO(b"{}"))
+        with self.assertRaises(OSError):
+            link.split_identity(device, full)
+        self.assertEqual(link.load_device(), device)
+
+        def split(request, timeout):
+            self.assertEqual(request.full_url, "https://relay.example/v1/devices/separar")
+            self.assertEqual(request.get_header("Authorization"), f"Bearer {KEY}")
+            self.assertEqual(json.loads(request.data), {"name": pairing.device_name()})
+            return io.BytesIO(json.dumps({"device": {"id": "dev_2", "name": "OrdaX PC B75"},
+                                          "key": {"secret": "nova"}}).encode())
+        self.assertEqual(link.split_identity(device, split), "OrdaX PC B75")
+        self.assertEqual(link.load_device()["key"], "nova")
+        self.assertEqual((self.state / "device.json").stat().st_mode & 0o777, 0o600)
+
+    def test_only_a_copy_on_another_computer_counts(self):
+        proc = self.root / "proc"
+        for pid, words in ((str(os.getpid()), b"python3\0/x/forge_link.py\0"), ("99998", b"cat\0notes\0")):
+            (proc / pid).mkdir(parents=True)
+            (proc / pid / "cmdline").write_bytes(words)
+        self.assertFalse(link.another_copy_here(proc))
+        (proc / "99999").mkdir()
+        (proc / "99999/cmdline").write_bytes(b"/usr/bin/python3\0/srv/x/forge_link.py\0")
+        self.assertTrue(link.another_copy_here(proc))
+
     def test_an_unpaired_stick_runs_nothing(self):
         self.assertEqual(link.main(), 0)
         self.assertEqual(json.loads((self.root / "status.json").read_text())["status"], "not-paired")
