@@ -2029,6 +2029,30 @@ fi
 [ ! -d "$PERSISTENT_USER_HOME/.cache/surface" ] || rm -rf "$PERSISTENT_USER_HOME/.cache/surface" || true
 START_URI="http://127.0.0.1:8765/composition/native/index.html?source=$SOURCE_SHA"
 
+# A system started from a USB stick answers at the speed of the stick. When the
+# computer has memory to spare, read the system once, right after the desktop
+# starts: from then on it comes from memory. Nothing is copied or written, and
+# the kernel takes that memory back whenever a program needs it.
+keep_system_in_memory() {
+    memory_sys=${1:-/sys}
+    memory_info=${2:-/proc/meminfo}
+    memory_number=$(/bin/busybox stat -c %d "$STATE_ROOT" 2>/dev/null) || return 0
+    case "$memory_number" in ''|*[!0-9]*) return 0 ;; esac
+    memory_number=$((memory_number / 256 % 4096)):$((memory_number % 256))
+    case "$(/bin/busybox readlink -f "$memory_sys/dev/block/$memory_number" 2>/dev/null)" in
+        */usb[0-9]*) ;;
+        *) return 0 ;;
+    esac
+    memory_free=$(/bin/busybox awk '/^MemAvailable:/ {print $2}' "$memory_info" 2>/dev/null)
+    [ "${memory_free:-0}" -ge 3145728 ] || return 0
+    /bin/busybox sleep "${3:-15}"
+    /bin/busybox cat "$STATE_ROOT/runtime/native-surface/offline/native-surface-runtime.erofs" >/dev/null 2>&1 || true
+    /bin/busybox find "$SYSTEM_ROOT" "$PERSISTENT_USER_HOME" -xdev -type f -size -20480k \
+        -exec /bin/busybox cat {} + >/dev/null 2>&1 || true
+    printf 'ordax-surface: the system now runs from memory\n' >>"$HOST_LOG"
+}
+
+
 # Owner Development: the browser engine brings the same compositor plus one
 # patch, an area for the Forge window inside the desktop. It is used only with
 # the checksum pinned in this repository, and only while it proves itself: a
@@ -2064,6 +2088,7 @@ select_area_compositor
     >"$HOST_LOG" 2>&1 &
 GRAPHICS_PID=$!
 boot_timing_mark surface_browser_launched
+keep_system_in_memory &
 host_rc=0
 while kill -0 "$GRAPHICS_PID" >/dev/null 2>&1; do
     if ! kill -0 "$HTTP_PID" >/dev/null 2>&1; then
