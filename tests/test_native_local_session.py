@@ -643,7 +643,7 @@ class NativeLocalSessionTests(unittest.TestCase):
         # form (same field accepts the owner recovery code), and the catalog
         # documents both recovery paths in every locale.
         self.assertIn('recoveryHint.textContent = t("localSession.lock.recoveryHint")', lock)
-        self.assertIn("card.append(brand, title, copy, form, status, recovery)", lock)
+        self.assertIn("card.append(ring, title, copy, form, status, recovery)", lock)
         self.assertIn(
             '"localSession.lock.recoveryHint": "Esqueceu o PIN? Digite aqui o '
             'código de recuperação do dono',
