@@ -61,6 +61,7 @@ STATE = """
 const e = field();
 return JSON.stringify({ login: seen(C.login).length > 0, field: !!e, empty: !!e && !written(e), busy: seen(C.busy).length > 0,
   human: /just a moment|um momento|verify|verifica/i.test(document.title), path: location.host + location.pathname,
+  loading: /loading chatgpt conversation|carregando (a )?conversa/i.test(document.body ? document.body.innerText.slice(-400) : ''),
   size: document.body ? document.body.innerText.length : 0 });
 """
 WRITE = """
@@ -87,14 +88,21 @@ return JSON.stringify({ ok: false, reason: 'button' });
 IMAGES = """
 const mine = (i) => i.closest('[data-message-author-role="user"]');
 const found = [...document.images].filter((i) => i.complete && i.naturalWidth >= 400 && i.naturalHeight >= 250 && !mine(i))
-  .map((i) => i.currentSrc || i.src).filter((s) => { try { const u = new URL(s); return u.protocol === 'https:'
+  // The present page shows a made picture as a blob inside its own tile.
+  .filter((i) => !(i.currentSrc || i.src).startsWith('blob:') || i.closest('[data-testid^="generated-image"]'))
+  .map((i) => i.currentSrc || i.src).filter((s) => { try { if (s.startsWith('blob:https://chatgpt.com/')) return true;
+    const u = new URL(s); return u.protocol === 'https:'
     && ['chatgpt.com', 'oaiusercontent.com'].some((h) => u.hostname === h || u.hostname.endsWith('.' + h)); } catch { return false; } });
 return JSON.stringify([...new Set(found)]);
 """
 # Only for a request made here, and only into this computer's own answer.
 ANSWERED = """
-const turn = [...document.querySelectorAll('[data-testid^="conversation-turn"], [data-message-author-role="assistant"]')].pop();
-return JSON.stringify({ text: String(turn ? turn.innerText : '').slice(0, 100000) });
+const page = String((document.querySelector('main') || document.body).innerText);
+const parts = page.split(/(?:^|\n)(?:O )?ChatGPT (?:said|disse):?[ \t]*\n/i);
+let text = parts.length > 1 ? parts.pop() : '';
+if (/(?:^|\n)(?:You said|Você disse):?[ \t]*\n/i.test(text)) text = '';
+text = text.split(/\n(?:Latest response|Resposta mais recente|Última resposta)[ \t]*\n/i)[0].trim();
+return JSON.stringify({ text: text.slice(0, 100000) });
 """
 PAINTING = re.compile(r"(criando|gerando|creating|generating|getting started)[^\n]{0,40}(imagem|image)|quase pronto|almost", re.I)
 FETCH = """
@@ -113,6 +121,8 @@ class CourierError(Exception):
 def image_key(address: str) -> str:
     """The file behind the address: its signature changes, the file does not."""
     found = re.search(r"file[_-][A-Za-z0-9]{8,}", address)
+    if address.startswith("blob:"):
+        return address.rsplit("/", 1)[-1]
     parts = urlsplit(address)
     return found.group(0) if found else f"{parts.hostname}{parts.path}"
 
@@ -223,7 +233,7 @@ class AiCourier:
             if state.get("field"):
                 steady = steady + 1 if state.get("size") == size else 0
                 size = state.get("size")
-                if steady >= 3 and not state.get("busy"):
+                if steady >= 3 and not state.get("busy") and not state.get("loading"):
                     return state
             self.sleep(1)
         if state.get("human"):
@@ -287,7 +297,7 @@ class AiCourier:
         """Until the AI stops writing: keep the address and the pictures it made."""
         step = message.get("kind") in {"etapa", "retomar", "conversa"}
         limit = self.clock() + TURN_SECONDS
-        address, quiet, saw = None, 0, False
+        address, quiet, saw, painted = None, 0, False, False
         waiting: dict[str, int] = {}
         alive = self.clock()
         while self.clock() < limit and not self.stopping.is_set():
@@ -318,12 +328,13 @@ class AiCourier:
                     continue
                 if self.keep_image(device, base, key, source) or waiting[key] > 8:
                     known.add(key)
+                    painted = True
             quiet = 0 if busy or pending or not state else quiet + 1
             if device is None:
                 # A picture is painted after the "stop" button is gone.
                 text = self.answered()
                 self.write_answer(address, text, False)
-                if PAINTING.search(text[-400:]) and quiet < 90:
+                if (not (text or painted) or PAINTING.search(text[-400:])) and quiet < 90:
                     continue
             if quiet >= (4 if saw and device is not None else 20):
                 break
