@@ -52,7 +52,7 @@
       "pkg-config": "1.8.1-2build1",
       "python3": "3.12.3-0ubuntu2.1",
       "xz-utils": "5.6.1+really5.4.5-1ubuntu0.3",
-      "zstd": "1.5.5+dfsg2-2ubuntu0.1"
+      "zstd": "1.5.5+dfsg2-2build1.1"
     }
   },
   "reference_observation": {
