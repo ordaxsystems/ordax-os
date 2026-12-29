@@ -87,7 +87,7 @@ export async function openOnce(windowRef, session, url, { show, open, attempts =
  * "Peça ao OrdaX" on the Owner Development USB. The host answers the health
  * address only in that profile, so other images keep the launcher bar as it is.
  */
-export async function mountOwnerAsk(windowRef, root, { ports, appActivation, browserSession, hasInternetApp, getTimeZone, notifications, preferences, onError }) {
+export async function mountOwnerAsk(windowRef, root, { ports, appActivation, browserSession, hasInternetApp, getTimeZone, notifications, preferences, currentSpace = null, onError }) {
   const readHealth = async () => {
     const response = await windowRef.fetch(HEALTH_URL, { cache: "no-store", credentials: "same-origin" });
     return response.ok ? response.json() : null;
@@ -123,7 +123,11 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
       link.remove();
     },
   };
-  const now = () => new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short", timeZone: getTimeZone() });
+  const now = () => {
+    const time = new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short", timeZone: getTimeZone() });
+    const space = currentSpace?.read() ?? null;
+    return space ? `${time}. Espaço em uso: ${space.name} (pasta ${space.folder})` : time;
+  };
   const brain = createTextBrain((question) => askBrain(windowRef, question));
   const setup = createSetup({ send: (message) => post(windowRef, SETUP_URL, message, BRAIN_WAIT_MS), openPage: actions.openSite });
   const send = (message) => post(windowRef, FILES_URL, message, BRAIN_WAIT_MS);
@@ -156,6 +160,7 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
     },
     notifications,
     lastPage: title,
+    space: currentSpace,
   }) : null;
   // While the screen is locked the host answers nothing and the reminder waits.
   const reminders = createVisibilityPoll({ documentObject: root.ownerDocument, intervalMs: REMINDERS_MS, task: () => {

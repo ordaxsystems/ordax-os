@@ -131,6 +131,7 @@ import { createMemoryReviewSession } from "../../services/memory/review-session.
 import { createMemoryReviewViewModel } from "../../services/memory/review-view-model.mjs";
 import { createProfileProvisioningRuntime } from "../../services/profile-packs/provisioning.mjs";
 import { createSpaceSelectionRuntime } from "../../services/spaces/selection.mjs";
+import { LOCAL_SPACES_PREFERENCE_ID, createLocalSpaces } from "../../services/spaces/local-spaces.mjs";
 import { createSpaceExperienceSource } from "../../services/spaces/composition.mjs";
 import { createIdentityBoundSpaceExperienceSource } from "../../services/spaces/identity-bound-experience.mjs";
 import { createSelectedSpaceAuraCapabilityProvider } from "../../services/spaces/aura-provider.mjs";
@@ -192,6 +193,7 @@ import {
 import {
   createOwnerIdentitySession,
   createOwnerLocalInstallPort,
+  OWNER_LOCAL_SPACE_ID,
   createOwnerSpacesCatalog,
   createOwnerSystemPorts,
   resolveOwnerDirectIdentity,
@@ -740,15 +742,32 @@ async function start() {
   const identityActions = createWebIdentityActions(window, identitySession, {
     registrationPolicy: () => identityCredentials.registrationPolicy(),
   });
+  // Read before the Surface exists; only written by the person, after it does.
+  const localSpaces = fileSpace === null ? null : createLocalSpaces({
+    read: () => preferenceStore.load()[LOCAL_SPACES_PREFERENCE_ID] ?? "[]",
+    write: (text) => surface.preferences.set(LOCAL_SPACES_PREFERENCE_ID, text),
+    reservedName: "Pessoal",
+    ensureFolder: async (name) => {
+      const { entries } = await fileSpace.list("/");
+      const known = entries.find((entry) => entry.name === name);
+      if (known && known.kind !== "directory") throw new Error("space-name-taken");
+      if (!known) await fileSpace.createDirectory("/", name);
+    },
+  });
   const spaces = createOwnerSpacesCatalog(
     createWebSpacesCatalog(window),
     ownerDirectIdentity.ownerSubjectId,
+    localSpaces,
   );
   const spaceSelection = createSpaceSelectionRuntime({
     identitySession: ownerIdentitySession,
     spaces,
     store: await createNativeSpaceSelectionStore(window),
   });
+  // Without an account there is always a Space in use: the computer's own.
+  if (spaces.ownerLocalFallback === true && spaceSelection.getSnapshot().state === "unselected") {
+    try { spaceSelection.select(OWNER_LOCAL_SPACE_ID); } catch (error) { console.warn("OrdaX local Space not selected", error); }
+  }
   const verifiedAppSemantics = await verifiedAppSemanticsPromise ?? [];
   // One verified generation supplies the SAME stable Awareness, Actions and
   // semantic router ports. Store events can replace it atomically after
@@ -1482,8 +1501,8 @@ async function start() {
     }
     try {
       spaceSwitcherControls = spaceModule.mountSpaceSwitcherControls(
-        root, identitySession, spaces, spaceSelection, appActivation, surface,
-        profileActivationState,
+        root, ownerIdentitySession, spaces, spaceSelection, appActivation, surface,
+        profileActivationState, localSpaces,
       );
     } catch (error) {
       reportClientDiagnostic("space-switcher", error);
@@ -1840,6 +1859,13 @@ async function start() {
         getTimeZone: () => preferenceStore.load()["regional.time-zone"] ?? "America/Sao_Paulo",
         notifications,
         preferences: surface.preferences,
+        currentSpace: {
+          read() {
+            const space = spaceSelection.getSnapshot().selectedSpace;
+            return space ? { name: space.name, folder: localSpaces?.folderOf(space.id) ?? "/" } : null;
+          },
+          subscribe: (listener) => spaceSelection.subscribe(listener),
+        },
         onError: (error) => reportClientDiagnostic("owner-ask", error),
       });
     }).catch((error) => reportClientDiagnostic("owner-ask", error));
@@ -1955,6 +1981,7 @@ async function start() {
         stateStore: firstRunStateStore,
         firstRunAppSelection,
         preferences: surface.preferences,
+        localSpaces: spaces.ownerLocalFallback === true ? localSpaces : null,
         networkManagement,
         identitySession,
         identityActions,

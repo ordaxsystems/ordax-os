@@ -126,6 +126,7 @@ export function mountFirstRunExperience(
     productMode = "usb",
     resumeCursor = null,
     hostedSignupBridge = null,
+    localSpaces = null,
   },
 ) {
   if (!(root instanceof Element)) {
@@ -216,6 +217,8 @@ export function mountFirstRunExperience(
     accountMode: null,
   };
   const selectedSpaces = new Set(["work", "personal", "creation"]);
+  // Only a choice the person confirmed becomes real; "Usar agora" skips it.
+  let spacesChosen = false;
   const auraDraft = {
     processOnDevice: true,
     readOpenedFiles: true,
@@ -1035,7 +1038,9 @@ export function mountFirstRunExperience(
     body.append(heading(
       stepEyebrow("spaces", "Espaços"),
       "Como você vai usar o OrdaX?",
-      "Cada escolha vira um Espaço, com seus apps, arquivos e memória da Aura separados.",
+      localSpaces
+        ? "Cada escolha vira um Espaço, com a sua própria pasta de arquivos."
+        : "Cada escolha vira um Espaço, com seus apps, arquivos e memória da Aura separados.",
     ));
     const gallery = el(documentObject, "section", "ordax-first-run-spaces");
     gallery.setAttribute("aria-label", translateFirstRunText(draft.locale, "Escolha seus Espaços"));
@@ -1141,6 +1146,17 @@ export function mountFirstRunExperience(
     body.append(panel);
   };
 
+  // "Pessoal" is the computer's own Space and is always there.
+  const SPACE_NAMES = Object.freeze({ work: "Trabalho", creation: "Criação", study: "Estudo", family: "Família" });
+  const chosenSpaceNames = () => ["Pessoal", ...Object.keys(SPACE_NAMES).filter((id) => spacesChosen && selectedSpaces.has(id)).map((id) => SPACE_NAMES[id])]
+    .map((name) => translateFirstRunText(draft.locale, name));
+  const createChosenSpaces = async () => {
+    for (const name of localSpaces ? chosenSpaceNames().slice(1) : []) {
+      // One that cannot be made now never holds back the way in.
+      try { await localSpaces.create(name); } catch { /* it can be made later, on the top line */ }
+    }
+  };
+
   const renderReady = (body) => {
     const hero = heading(
       "Tudo pronto",
@@ -1162,7 +1178,7 @@ export function mountFirstRunExperience(
       ["Fuso", draft.timeZone],
       ["Bloqueio", localSessionSnapshot?.credentialConfigured ? "PIN/senha local" : "Não configurado"],
       ["Conta", draft.accountMode === "identity" ? sessionSnapshot.displayName : "Somente local"],
-      ["Espaços", selectedSpaces.size === 1 ? "1 sugestão escolhida; ainda não criada" : `${selectedSpaces.size} sugestões escolhidas; ainda não criadas`],
+      ["Espaços", localSpaces ? chosenSpaceNames().join(", ") : selectedSpaces.size === 1 ? "1 sugestão escolhida; ainda não criada" : `${selectedSpaces.size} sugestões escolhidas; ainda não criadas`],
       ["Aura", "Prévia de preferências; permissões inalteradas"],
       ...(STEPS.includes("name") ? [["Dispositivo", deviceProfileSnapshot?.displayName ?? "Nome gerenciado pelo sistema"]] : []),
       ["Execução", productMode === "desktop" ? "OrdaX Desktop" : productMode === "native-disk" ? "OrdaX instalado" : "Pendrive USB"],
@@ -1402,6 +1418,7 @@ export function mountFirstRunExperience(
       identityValidationInvalid = false;
     }
     if (STEPS[stepIndex] === "spaces") spacesMessage = "";
+    if (STEPS[stepIndex] === "spaces" && nextIndex > stepIndex) spacesChosen = true;
     if (STEPS[stepIndex] === "name") deviceNameMessage = "";
     if (STEPS[stepIndex] === "security") {
       localSessionSecretDraft = "";
@@ -1874,6 +1891,7 @@ export function mountFirstRunExperience(
           || confirmed.systemTerms?.accepted !== draft.systemTerms?.accepted) {
         throw new Error("First Run completion receipt was not confirmed");
       }
+      await createChosenSpaces();
       close();
     } catch (error) {
       if (destroyed) return;

@@ -243,6 +243,12 @@
   cursor: pointer;
 }
 
+/* Spaces of this computer: one field and its button on the same line. */
+.ordax-space-switcher-local { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.ordax-space-switcher-local .ordax-space-switcher-search { margin: 0; }
+.ordax-space-switcher-manage > small { display: block; color: var(--md-muted); }
+.ordax-space-switcher-local .ordax-space-switcher-manage { width: auto; border-color: var(--md-border-strong); }
+
 /* Sidebar placement keeps the menu inside the rail's visible bounds. */
 .ordax-product-sidebar .ordax-space-switcher-slot { width:100%; margin:0; }
 .ordax-product-sidebar .ordax-space-switcher { width:100%; }
