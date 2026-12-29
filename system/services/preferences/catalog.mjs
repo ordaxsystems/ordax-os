@@ -8,6 +8,7 @@ import { colorPalettePreference } from "./color-palette.mjs";
 import { displayScalePreference } from "./display.mjs";
 import { homeShortcutsPreference } from "./home-shortcuts.mjs";
 import { pinnedAppsPreference } from "./pinned-apps.mjs";
+import { lookPreference } from "./look.mjs";
 import { memoryAutoCapturePreference } from "./memory.mjs";
 import {
   regionalLocalePreference,
@@ -31,6 +32,7 @@ const DEFINITIONS = Object.freeze([
   homeShortcutsPreference,
   pinnedAppsPreference,
   colorPalettePreference,
+  lookPreference,
   lastPresentationPreference,
 ]);
 const BY_ID = new Map(DEFINITIONS.map((definition) => [definition.id, definition]));

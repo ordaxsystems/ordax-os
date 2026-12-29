@@ -1916,6 +1916,7 @@ async function start() {
         hasInternetApp: () => ownerDevApps?.has("internet") === true,
         getTimeZone: () => preferenceStore.load()["regional.time-zone"] ?? "America/Sao_Paulo",
         notifications,
+        preferences: surface.preferences,
         onError: (error) => reportClientDiagnostic("owner-ask", error),
       });
     }).catch((error) => reportClientDiagnostic("owner-ask", error));

@@ -15,7 +15,7 @@ def _number(path: Path) -> int | None:
         return None
 
 
-def read(sys_root: str = "/sys", load_path: str = "/proc/loadavg") -> dict:
+def read(sys_root: str = "/sys", load_path: str = "/proc/loadavg", forge: str | None = None) -> dict:
     hottest = None
     for kind in Path(sys_root, "class/thermal").glob("thermal_zone*/trip_point_*_type"):
         try:
@@ -36,5 +36,7 @@ def read(sys_root: str = "/sys", load_path: str = "/proc/loadavg") -> dict:
         "temperatureC": None if hottest is None else round(hottest / 1000),
         # The thermal guard is the only one that lowers this ceiling.
         "slowedForHeat": any(limit is not None and top is not None and limit < top for limit, top in limits),
+        # The paired Forge, as an address to open; never its key.
+        "forge": forge,
         "busy": load > (os.cpu_count() or 1) * 1.5,
     }
