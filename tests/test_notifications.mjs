@@ -208,7 +208,7 @@ test("notification draft and policy validate bounded sources and app destination
   );
 });
 
-test("notification source catalog exposes only the real integrated producer", () => {
+test("notification source catalog exposes only the real integrated producers", () => {
   assert.deepEqual(listNotificationSources(), [
     {
       id: SYSTEM_UPDATES_NOTIFICATION_SOURCE_ID,
@@ -216,6 +216,13 @@ test("notification source catalog exposes only the real integrated producer", ()
       label: "Sistema",
       topic: "Atualizações",
       description: "Avisos de atualização aplicada, falha, rollback e atualização de base pendente.",
+    },
+    {
+      id: "system-resources",
+      appId: "system",
+      label: "Sistema",
+      topic: "Memória, disco e bateria",
+      description: "Avisos quando memória, disco ou bateria estão acabando, ou o computador esquenta ou trabalha no limite.",
     },
   ]);
 });

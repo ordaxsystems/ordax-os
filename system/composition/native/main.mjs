@@ -101,6 +101,10 @@ import { createPersonalActionCatalog } from "../../services/personal-ordax/actio
 import { createNotificationsRuntime } from "../../services/notifications/runtime.mjs";
 import { applyScalePreferences } from "../../services/preferences/scale.mjs";
 import { createUpdateNotificationBridge } from "../../services/notifications/update-bridge.mjs";
+import { createResourceAlerts } from "../../services/notifications/resource-alerts.mjs";
+import { createNativeResourceStatus } from "../../adapters/native/resource-status.mjs";
+import { createSystemPerformance } from "../../surface/ui/system-performance.mjs";
+import { mountResourceAlert } from "../../surface/ui/resource-alert.mjs";
 import { createDiagnosticJournalRuntime } from "../../services/diagnostics/runtime.mjs";
 import { createLocalAiRuntime } from "../../services/local-ai/runtime.mjs";
 import { createLocalAiProbeSupervisor } from "../../services/local-ai/probe-supervisor.mjs";
@@ -1369,6 +1373,22 @@ async function start() {
   // the person first opens one, never before first paint.
   const translateTool = (id, params) => surface.localization.translate(id, params);
   const toolOptions = (port) => ({ documentObject: root.ownerDocument, translate: translateTool, port: port ?? null });
+  // Memory, disk, battery and heat: the first look takes a moment, so the
+  // desktop never waits for it. A host that cannot answer has no alerts.
+  let resourceAlerts = null;
+  let resourceAlertTray = null;
+  let systemPerformance = null;
+  let resourcesReleased = false;
+  void optionalNativeProbe("OrdaX resource status unavailable", async () => {
+    const resources = await createNativeResourceStatus(window);
+    if (resourcesReleased) return;
+    const onError = (error) => reportClientDiagnostic("resource-status", error);
+    systemPerformance = createSystemPerformance({ resources, localization: surface.localization, documentObject: document, onError });
+    resourceAlerts = createResourceAlerts({
+      resources, notifications, localization: surface.localization, power: powerStatus, onError,
+    });
+    resourceAlertTray = mountResourceAlert(root, { alerts: resourceAlerts, localization: surface.localization });
+  });
   const systemTools = createSystemTools([
     { id: "calendar", load: async (place) => (await import("../../surface/ui/calendar-contacts-controls.mjs"))
       .mountCalendarContactsControls(place, {
@@ -1551,6 +1571,7 @@ async function start() {
       recoveryStatus,
       desktopProductRuntimeStatus,
       systemTools,
+      { place: () => systemPerformance?.place() ?? null },
       );
     } catch (error) {
       reportClientDiagnostic("system-overview", error);
@@ -1997,6 +2018,10 @@ async function start() {
       verifiedSemanticsRefresh?.dispose();
       nativeCapabilityDiscovery = null;
       systemTools.destroy();
+      resourcesReleased = true;
+      resourceAlertTray?.destroy();
+      resourceAlerts?.destroy();
+      systemPerformance?.destroy();
       localSessionLock?.destroy();
       firstRun?.destroy();
       disposeFileDropGuard();

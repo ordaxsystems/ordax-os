@@ -1,6 +1,7 @@
 import { validateNotificationSourceId } from "../../contracts/notifications.mjs";
 
 export const SYSTEM_UPDATES_NOTIFICATION_SOURCE_ID = "system-updates";
+export const SYSTEM_RESOURCES_NOTIFICATION_SOURCE_ID = "system-resources";
 
 const SOURCES = Object.freeze([
   Object.freeze({
@@ -10,6 +11,13 @@ const SOURCES = Object.freeze([
     topic: "Atualizações",
     description: "Avisos de atualização aplicada, falha, rollback e atualização de base pendente.",
   }),
+  Object.freeze({
+    id: SYSTEM_RESOURCES_NOTIFICATION_SOURCE_ID,
+    appId: "system",
+    label: "Sistema",
+    topic: "Memória, disco e bateria",
+    description: "Avisos quando memória, disco ou bateria estão acabando, ou o computador esquenta ou trabalha no limite.",
+  }),
 ]);
 
 const SOURCE_MESSAGE_IDS = Object.freeze({
@@ -17,6 +25,11 @@ const SOURCE_MESSAGE_IDS = Object.freeze({
     label: "notifications.source.systemUpdates.label",
     topic: "notifications.source.systemUpdates.topic",
     description: "notifications.source.systemUpdates.description",
+  }),
+  [SYSTEM_RESOURCES_NOTIFICATION_SOURCE_ID]: Object.freeze({
+    label: "notifications.source.systemUpdates.label",
+    topic: "notifications.source.systemResources.topic",
+    description: "notifications.source.systemResources.description",
   }),
 });
 

@@ -125,6 +125,10 @@
 .ordax-shell[data-look="ring"].meridian-native-workspace.meridian-workspace[data-scene="home"] .meridian-native-dock .ordax-rail-icon svg { width:1.75rem; height:1.75rem; }
 
 /* The tray: the same line in both scenes, readable on its own. */
+.ordax-shell[data-look="ring"].meridian-native-workspace.meridian-workspace .meridian-taskbar-end .ordax-resource-alert:not([hidden]) {
+  height:2rem; min-height:2rem; align-self:center; padding:0 .875rem; border-radius:1rem; background:var(--ordax-concept-peach); color:var(--ordax-concept-bg); font-size:.8125rem; font-weight:600;
+}
+.ordax-shell[data-look="ring"].meridian-native-workspace.meridian-workspace .meridian-taskbar-end .ordax-resource-alert[data-level="critical"]:not([hidden]) { background:#ff8a73; }
 .ordax-shell[data-look="ring"] .meridian-taskbar-end { gap:.25rem; }
 .ordax-shell[data-look="ring"] .meridian-taskbar-end :is([data-sidebar-notification-slot], [data-update-slot], [data-power-slot]) { display:contents; }
 .ordax-shell[data-look="ring"].meridian-native-workspace .meridian-taskbar-end :is(.ordax-ring-look-button, [data-sidebar-notification-slot] > button, [data-update-slot] > button) {

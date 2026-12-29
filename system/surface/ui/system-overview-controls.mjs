@@ -51,6 +51,7 @@ const SYSTEM_EXTENSION_SELECTOR = '[data-app-extension="system-overview"]';
 
 const SYSTEM_SECTIONS = Object.freeze([
   Object.freeze({ id: "overview", messageId: "system.section.overview" }),
+  Object.freeze({ id: "performance", messageId: "system.section.performance" }),
   Object.freeze({ id: "updates", messageId: "system.section.updates" }),
   Object.freeze({ id: "storage", messageId: "system.section.storage" }),
   Object.freeze({ id: "tools", messageId: "system.section.tools" }),
@@ -419,6 +420,7 @@ export function mountSystemOverviewControls(
   recoveryStatus = null,
   productRuntimeStatus = null,
   tools = null,
+  performance = null,
 ) {
   if (!(root instanceof Element)) {
     throw new TypeError("System overview controls require a Surface root Element");
@@ -1007,7 +1009,9 @@ export function mountSystemOverviewControls(
     let diagnosticMount = null;
 
     if (activeSection === "overview") renderOverview(view);
-    else if (activeSection === "updates") renderUpdates(view);
+    else if (activeSection === "performance") {
+      view.append(performance?.place() ?? note("information", t("system.overview.card.metricsUnavailable")));
+    } else if (activeSection === "updates") renderUpdates(view);
     else if (activeSection === "storage") renderStorage(view);
     else if (activeSection === "about") renderAbout(view);
     else if (activeSection === "tools") renderTools(view);
@@ -1054,8 +1058,9 @@ export function mountSystemOverviewControls(
     }
     // A tool redraws itself: news from elsewhere must not take the focus
     // away from someone typing in it.
-    const settled = activeSection === "tools" && slot === mountedSlot && slot.dataset.systemActiveSection === "tools"
-      && slot.querySelector(`[data-system-tool-place="${activeTool}"]`) !== null
+    const settled = ["tools", "performance"].includes(activeSection) && slot === mountedSlot
+      && slot.dataset.systemActiveSection === activeSection
+      && slot.querySelector(activeSection === "tools" ? `[data-system-tool-place="${activeTool}"]` : "[data-system-performance]") !== null
       && slot.lang === localization.getLocale();
     const repaint = (force && !settled) || paintPending;
     if (!repaint && mountedSlot === slot) return;
