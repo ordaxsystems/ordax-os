@@ -547,7 +547,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.start_profile_consent_listener()
             self.owner_activity = OwnerActivity(self.owner_is_playing)
             self.owner_activity.start()
-            self.ai_courier = AiCourier("/ordax/state", CourierPage(lambda: self.external_context))
+            self.ai_courier = AiCourier("/ordax/state", CourierPage(
+                lambda: self.external_context, lambda: self.placement, self.external_content.guard))
             self.ai_courier.start()
 
     def owner_is_playing(self) -> bool:
