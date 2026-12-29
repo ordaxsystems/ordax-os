@@ -67,9 +67,11 @@ test("lista, cria evento/contato e exporta ICS pelo port", async () => {
     reminders: async () => ({ delivered: true }),
   };
   const controls = mountCalendarContactsControls(root, {
-    documentObject, port, setInterval: () => 1,
+    documentObject, port, setInterval: () => 1, getTimeZone: () => "America/Sao_Paulo",
   });
   await settle();
+  // The Surface runs in UTC: the hour on screen is the person's.
+  assert.match(root.textContent, /10:00/);
   assert.match(root.textContent, /Consulta/);
   assert.match(root.textContent, /Ana — 9999/);
   const inputs = findAll(root, (el) => el.tagName === "INPUT");
