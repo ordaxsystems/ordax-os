@@ -145,6 +145,7 @@ import { createMemoryConflictReviewRuntime } from "../../services/sync/memory-co
 import { seedMissingRegionalPreferencesFromFirstRun } from "../../services/state/first-run.mjs";
 import { applyColorAppearance } from "../../services/preferences/color-palette.mjs";
 import { recoverPreferenceSnapshot } from "../../services/preferences/catalog.mjs";
+import { resolveRegionalTimeZone } from "../../services/preferences/regional.mjs";
 import { PINNED_APPS_PREFERENCE_ID, readPinnedAppIds, togglePinnedAppValue } from "../../services/preferences/pinned-apps.mjs";
 import { translateSurfaceMessage } from "../../services/i18n/surface.mjs";
 import { createNativeDiagnosticReviewComposition } from "./diagnostics.mjs";
@@ -1370,7 +1371,10 @@ async function start() {
   const toolOptions = (port) => ({ documentObject: root.ownerDocument, translate: translateTool, port: port ?? null });
   const systemTools = createSystemTools([
     { id: "calendar", load: async (place) => (await import("../../surface/ui/calendar-contacts-controls.mjs"))
-      .mountCalendarContactsControls(place, toolOptions(ownerSystemPorts?.calendarContacts)) },
+      .mountCalendarContactsControls(place, {
+        ...toolOptions(ownerSystemPorts?.calendarContacts),
+        getTimeZone: () => resolveRegionalTimeZone(surface.preferences.getSnapshot()),
+      }) },
     { id: "tasks", load: async (place) => (await import("../../surface/ui/owner-notes-controls.mjs"))
       .mountOwnerNotesControls(place, toolOptions(ownerSystemPorts?.notesTasks)) },
     { id: "apps", load: async (place) => (await import("../../surface/ui/owner-apps-controls.mjs"))

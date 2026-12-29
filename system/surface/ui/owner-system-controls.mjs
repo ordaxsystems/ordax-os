@@ -31,6 +31,8 @@ export function mountOwnerSystemControls(container, {
   cards = null,
   heading = null,
   activation = null,
+  // The person's time zone; the browser of the Surface runs in UTC.
+  getTimeZone = null,
 } = {}) {
   // Destination opening is the app-activation port's job; without it the
   // notifications card simply has no open action (never a dead button).
@@ -419,7 +421,7 @@ export function mountOwnerSystemControls(container, {
       if (!ports?.backup) unavailable(backup);
       else {
         const DAILY = "daily-backup";
-        const when = (seconds) => new Intl.DateTimeFormat(documentObject.documentElement?.lang || undefined, { dateStyle: "short", timeStyle: "short" })
+        const when = (seconds) => new Intl.DateTimeFormat(documentObject.documentElement?.lang || undefined, { dateStyle: "short", timeStyle: "short", timeZone: getTimeZone?.() })
           .format(new Date(seconds * 1000));
         const show = (r) => {
           const copies = r?.backups ?? [];

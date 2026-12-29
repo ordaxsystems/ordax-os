@@ -679,6 +679,7 @@ export function mountSettingsOverviewControls(
   // Owner host ports, each on the page where the person looks for it.
   const renderOwnerSystem = (view, group, cards) => mount(view, (place) => mountOwnerSystemControls(place, {
     documentObject, translate: t, ports: ownerPorts ?? null, group, cards, heading: "", activation: activationPort,
+    getTimeZone: () => resolveRegionalTimeZone(preferenceSnapshot),
   }));
 
   const renderAudioCapability = (view) => mount(view, (place) => mountAudioOutputControls(place, {
