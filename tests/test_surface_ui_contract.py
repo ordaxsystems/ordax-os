@@ -770,7 +770,7 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertNotIn('data-native-store-catalog-preview="home"', shell)
         self.assertIn("data-show-desktop", shell)
         self.assertIn("ordax-home-action-grid", shell)
-        self.assertIn("--md-accent:#a44426;", tokens)
+        self.assertIn("--md-accent:#9a4f0c;", tokens)
         self.assertIn('--md-font:Inter,"Inter Fallback",system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Sans Arabic", "Noto Naskh Arabic", "Noto Nastaliq Urdu", "Noto Sans Hebrew", "Geeza Pro", "Arial Hebrew", Tahoma, "Noto Sans", "Noto Sans Symbols 2", "Noto Sans Symbols", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;', tokens)
         self.assertIn("--ordax-accent:var(--md-accent)", meridian)
         self.assertIn("--ordax-font:var(--md-font)", meridian)

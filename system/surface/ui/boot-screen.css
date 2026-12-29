@@ -7,7 +7,7 @@
    the card, and the boot owner only clears inline centering — sheet
    padding would push the card below center for the whole boot. */
 html {
-  background: #f4f2ed;
+  background: #eef3f1;
   color-scheme: light;
 }
 
@@ -25,8 +25,8 @@ body {
   display: grid;
   place-items: safe center;
   overflow: auto;
-  background: var(--ordax-bg, #f4f2ed);
-  color: var(--ordax-text, #282c29);
+  background: var(--ordax-bg, #eef3f1);
+  color: var(--ordax-text, #12292d);
   text-align: center;
 }
 

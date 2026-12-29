@@ -85,10 +85,10 @@ test("high-contrast token pairs stay readable, including disabled text", () => {
     ["#dceaff", "#161f33", 7], // dark HC muted on panel
     ["#90b5ea", "#161f33", 4.5], // dark HC border on panel
     ["#e0f3ff", "#161f33", 4.5], // dark HC focus on panel
-    ["#282c29", "#eae7df", 7], // Meridian HC muted (ink) on subtle
-    ["#a44426", "#f1ded3", 4.5], // Meridian accent on accent-soft (selected)
-    ["#296680", "#f4f2ed", 4.5], // Meridian focus on canvas
-    ["#b4bcb3", "#272e2b", 4.5], // Meridian rail muted on rail
+    ["#12292d", "#dfe9e6", 7], // Meridian HC muted (ink) on subtle
+    ["#9a4f0c", "#f8e3c8", 4.5], // Meridian accent on accent-soft (selected)
+    ["#1f6a80", "#eef3f1", 4.5], // Meridian focus on canvas
+    ["#adc0c0", "#04161f", 4.5], // Meridian rail muted on rail
   ];
   for (const [foreground, background, minimum] of pairs) {
     assert.ok(ratio(foreground, background) >= minimum,

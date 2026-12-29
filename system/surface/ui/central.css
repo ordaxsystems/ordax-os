@@ -344,7 +344,7 @@
 /* OrdaX Internet fills its window: the page is what the owner came to see. */
 .ordax-dock-shortcuts:has([data-owner-tool="browser"]) [data-launch-app="internet"],
 .ordax-statusbar:has([data-owner-tool="browser"]) .ordax-running-app[data-open-window="internet"] { display:none; }
-.meridian-native-workspace [data-window-id="internet"] .ordax-window-body { display:block; padding:0; overflow:hidden; }
+.meridian-native-workspace [data-window-id="internet"] .ordax-window-body { display:block; padding:0; overflow:hidden; scrollbar-gutter:auto; }
 .meridian-native-workspace [data-window-id="internet"] .ordax-app-extension { height:100%; min-height:0; margin:0; padding:0; border:0; border-radius:0; }
 .meridian-native-workspace [data-window-id="internet"] .ordax-internet-view { min-height:0; }
 .meridian-native-workspace [data-window-id="internet"] .ordax-internet-toolbar { grid-template-columns:repeat(3, 2.25rem) minmax(160px, 1fr) auto repeat(4, 2.25rem); }
@@ -353,7 +353,7 @@
 /* Files and its viewers do the same; each brings its own scrolling and frame. */
 .ordax-dock-shortcuts:has([data-owner-tool="files"]) [data-launch-app="files"],
 .ordax-statusbar:has([data-owner-tool="files"]) .ordax-running-app[data-open-window="files"] { display:none; }
-.meridian-native-workspace .ordax-window-body:has(> .ordax-app-extension > .ordax-owner-app) { display:block; padding:0; overflow:hidden; }
+.meridian-native-workspace .ordax-window-body:has(> .ordax-app-extension > .ordax-owner-app) { display:block; padding:0; overflow:hidden; scrollbar-gutter:auto; }
 .meridian-native-workspace .ordax-app-extension:has(> .ordax-owner-app) { height:100%; min-height:0; margin:0; padding:0; border:0; border-radius:0; }
 .ordax-owner-app { height:100%; min-height:0; overflow:auto; }
 .ordax-app-extension:has(> .ordax-external-disks) { display:flex; flex-direction:column; }

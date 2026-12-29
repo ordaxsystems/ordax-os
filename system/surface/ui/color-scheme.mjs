@@ -11,8 +11,8 @@
 // Canvas colors mirror --md-canvas in meridian.tokens.css (light/dark) and
 // are pinned to that sheet by test_surface_dark_scheme.mjs.
 export const DOCUMENT_CANVAS_COLORS = Object.freeze({
-  light: "#f4f2ed",
-  dark: "#202824",
+  light: "#eef3f1",
+  dark: "#061a20",
 });
 
 const SCHEME_ATTRIBUTES = ["data-theme", "data-ordax-theme", "data-ordax-palette"];

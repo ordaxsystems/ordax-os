@@ -22,7 +22,7 @@
  --ordax-app-bg:var(--md-surface);--ordax-panel:var(--md-surface);--ordax-surface:var(--md-subtle);--ordax-surface-strong:var(--md-surface);--ordax-window-bg:var(--md-surface);--ordax-statusbar-bg:var(--md-surface);--ordax-glass:var(--md-surface);
  --ordax-text:var(--md-ink);--ordax-muted:var(--md-muted);--ordax-faint:var(--md-muted);--ordax-rail-text:var(--md-rail-text);
  --ordax-border:var(--md-border);--ordax-border-soft:var(--md-border);--ordax-window-border:var(--md-border);
- --ordax-selected-bg:var(--md-accent-soft);--ordax-accent:var(--md-accent);--ordax-accent-strong:var(--md-accent);--ordax-accent-ink:var(--md-accent-text);--ordax-focus:var(--md-focus);--ordax-button-bg:var(--md-accent);--ordax-button-text:var(--md-accent-text);
+ --ordax-selected-bg:var(--md-accent-soft);--ordax-accent:var(--md-accent);--ordax-accent-strong:var(--md-accent);--ordax-accent-ink:var(--md-accent-text);--ordax-focus:var(--md-focus);--ordax-field:var(--md-field);--ordax-field-text:var(--md-field-ink);--ordax-field-muted:var(--md-field-muted);--ordax-field-glow:var(--md-field-glow);--ordax-button-bg:var(--md-accent);--ordax-button-text:var(--md-accent-text);
  --ordax-rail-bg:var(--md-rail);--ordax-subtle-bg:var(--md-subtle);--ordax-hover-bg:var(--md-subtle);
  --ordax-success:var(--md-sage);--ordax-success-bg:var(--md-sage-soft);--ordax-warning:var(--md-amber);--ordax-warning-bg:var(--md-amber-soft);--ordax-danger:var(--md-danger);--ordax-danger-bg:var(--md-danger-soft);
  --ordax-shadow:var(--md-window-shadow);--ordax-shadow-soft:var(--md-shadow-small);--ordax-glow-soft:0 0 24px color-mix(in srgb,var(--md-accent) 12%,transparent);
@@ -56,23 +56,22 @@
 [data-meridian] :is(.ordax-dock-shortcut,.ordax-running-app,.desktop-task)[data-active="true"]::after { left:calc(50% - 7px);width:14px;border-radius:3px; }
 [data-meridian] :is(.ordax-dock-shortcut,.ordax-running-app,.desktop-task)[data-minimized="true"]::after { left:calc(50% - 2.5px);width:5px;height:4px;border:1px solid var(--md-muted);background:transparent; }
 [data-meridian] .desktop-task[data-pinned="true"][data-open="false"] { background:transparent;border-color:transparent; }
-[data-meridian] :is(.ordax-dock-shortcut .ordax-rail-icon,.ordax-running-app .ordax-rail-icon,.desktop-task .app-icon) { display:grid;place-items:center;width:var(--md-dock-icon-size);height:var(--md-dock-icon-size);flex:0 0 auto;border-radius:var(--md-radius-small); }
+[data-meridian] :is(.ordax-dock-shortcut .ordax-rail-icon,.ordax-running-app .ordax-rail-icon,.desktop-task .app-icon) { display:grid;place-items:center;width:var(--md-dock-icon-size);height:var(--md-dock-icon-size);flex:0 0 auto;border-radius:50%; }
 [data-meridian] :is(.ordax-dock-shortcut .ordax-rail-icon,.ordax-running-app .ordax-rail-icon,.desktop-task .app-icon) svg { width:var(--md-dock-glyph-size);height:var(--md-dock-glyph-size);stroke-width:1.65; }
 [data-meridian] :is(.workspace-sidebar,.ordax-rail) {background:var(--md-rail);color:var(--md-rail-text);border-inline-end:1px solid var(--md-rail-border);}
 [data-meridian] :is(.workspace-sidebar,.ordax-rail) :is(.brand,.brand-name,.ordax-brand-word,.ordax-brand-word small,.os-nav-item,.ordax-rail-button,.account-open,.account-identity,.account-storage-value) {color:var(--md-rail-text);}
 [data-meridian] :is(.workspace-sidebar,.ordax-rail) :is(.account-identity>span,.account-storage-footer,.account-actions>button) {color:var(--md-rail-muted);}
 [data-meridian] :is(.workspace-sidebar,.ordax-rail) :is(.sidebar-account,.account) {background:transparent;border-color:var(--md-rail-border);color:var(--md-rail-text);}
-[data-meridian] :is(.os-nav-item,.ordax-rail-button)[data-active="true"] {background:var(--md-rail-selected);color:var(--md-rail-text);border-radius:9px;box-shadow:inset 3px 0 var(--md-art-clay);}
+[data-meridian] :is(.os-nav-item,.ordax-rail-button)[data-active="true"] {background:var(--md-rail-selected);color:var(--md-rail-text);border-radius:9px;box-shadow:inset 3px 0 var(--md-accent);}
 [data-meridian] :is(.os-nav-item,.ordax-rail-button):hover {background:var(--md-rail-selected);color:var(--md-rail-text);}
 [data-meridian] :is(.os-nav-item,.ordax-rail-button) svg {fill:none;stroke-width:1.65;}
 [data-meridian] .desktop-titlebar {background:var(--md-subtle);border-bottom:1px solid var(--md-border);}
-[data-meridian] :is(.workspace-window,.ordax-window) {background:var(--md-surface);border-color:var(--md-window-edge);box-shadow:var(--md-window-shadow);border-radius:var(--md-window-radius);}
+[data-meridian] :is(.workspace-window,.ordax-window) {background:var(--md-backdrop);border-color:var(--md-window-edge);box-shadow:var(--md-window-shadow);border-radius:var(--md-window-radius);}
 [data-meridian] :is(.workspace-window,.ordax-window)[data-active="false"] {opacity:1;border-color:var(--md-border);box-shadow:var(--md-shadow-small);}
 [data-meridian] :is(.workspace-window,.ordax-window)[data-active="true"] {border-color:color-mix(in srgb,var(--md-accent) 42%,var(--md-border));box-shadow:var(--md-window-shadow),var(--md-shadow-small);}
 [data-meridian] :is(.workspace-window,.ordax-window):is([data-maximized="true"],[data-mode="maximized"]) {border:0;border-radius:0;box-shadow:none;}
-[data-meridian] :is(.workspace-window,.ordax-window) :is(.desktop-titlebar,.ordax-window-titlebar) {box-sizing:border-box;height:var(--ordax-window-titlebar-height);min-height:var(--ordax-window-titlebar-height);padding:var(--ordax-window-titlebar-padding);background:var(--md-subtle);border-bottom:1px solid var(--md-border);}
-[data-meridian] :is(.workspace-window,.ordax-window)[data-active="true"] :is(.desktop-titlebar,.ordax-window-titlebar) {background:var(--md-chrome-active);}
-[data-meridian] :is(.desktop-window-mark,.ordax-app-mark) {display:grid;place-items:center;width:var(--ordax-window-mark-size);height:var(--ordax-window-mark-size);flex:0 0 var(--ordax-window-mark-size);border:1px solid var(--md-border);border-radius:var(--md-radius-small);background:var(--md-subtle);color:var(--md-accent);}
+[data-meridian] :is(.workspace-window,.ordax-window) :is(.desktop-titlebar,.ordax-window-titlebar) {box-sizing:border-box;height:var(--ordax-window-titlebar-height);min-height:var(--ordax-window-titlebar-height);padding:var(--ordax-window-titlebar-padding);background:transparent;border-bottom:1px solid var(--md-border);}
+[data-meridian] :is(.desktop-window-mark,.ordax-app-mark) {display:grid;place-items:center;width:var(--ordax-window-mark-size);height:var(--ordax-window-mark-size);flex:0 0 var(--ordax-window-mark-size);}
 [data-meridian] .desktop-window-mark svg {width:var(--md-dock-glyph-size);height:var(--md-dock-glyph-size);}
 [data-meridian] .desktop-window-title {align-items:center;gap:var(--md-space-2);color:var(--md-ink);font-size:var(--md-window-title-size);font-weight:560;}
 [data-meridian] .ordax-window-title-group .ordax-window-title-text {font-size:var(--md-window-title-size);font-weight:560;}

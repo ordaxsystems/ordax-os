@@ -33,8 +33,8 @@ test("launcher grid follows catalog order and monogram after a catalog sync", as
   );
   assert.match(
     render,
-    /syncAppMark\(button\.querySelector\("\.ordax-app-mark"\), app\)/,
-    "reused tile syncs the catalog monogram, not only title/description",
+    /syncAppIcon\(button\.querySelector\("\.ordax-app-mark"\), app\)/,
+    "reused tile syncs its picture, not only title/description",
   );
   assert.match(
     render,

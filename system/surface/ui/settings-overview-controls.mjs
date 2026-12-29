@@ -98,10 +98,6 @@ const PREFERENCE_PRESENTATION_IDS = Object.freeze({
         label: "settings.preference.appearance.option.dark",
         description: "settings.preference.appearance.option.dark.description",
       }),
-      native: Object.freeze({
-        label: "settings.preference.appearance.option.native",
-        description: "settings.preference.appearance.option.native.description",
-      }),
     }),
   }),
   "workspace.startup-presentation": Object.freeze({
@@ -612,7 +608,7 @@ export function mountSettingsOverviewControls(
           options.setAttribute("aria-label", presentation?.title ? t(presentation.title) : (definition.title ?? definition.id));
         }
         for (const option of choices) {
-          const selectedValue = themePreference ? resolveColorAppearance(preferenceSnapshot).colorTheme : preferenceSnapshot[definition.id];
+          const selectedValue = themePreference ? resolveColorAppearance(preferenceSnapshot).scheme : preferenceSnapshot[definition.id];
           const selected = selectedValue === option.value;
           const optionPresentation = presentation?.options?.[option.value] ?? null;
           const button = node(documentObject, "button", "ordax-settings-option");

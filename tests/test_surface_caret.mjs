@@ -66,8 +66,8 @@ test("field ink the caret follows stays visible on its surfaces", () => {
   // dark first-run concept field whose ink a host-auto black caret would miss.
   assert.ok(ratio(ordaxText[0], "#111827") >= 4.5, ordaxText[0]);
   assert.ok(ratio(ordaxText[1], "#f8fbff") >= 4.5, ordaxText[1]);
-  assert.ok(ratio(mdInk[0], "#f4f2ed") >= 4.5, mdInk[0]);
-  assert.ok(ratio(mdInk[1], "#202824") >= 4.5, mdInk[1]);
+  assert.ok(ratio(mdInk[0], "#eef3f1") >= 4.5, mdInk[0]);
+  assert.ok(ratio(mdInk[1], "#061a20") >= 4.5, mdInk[1]);
   assert.ok(ratio("#f5f2e8", "#16201f") >= 4.5);
   assert.ok(ratio("#000000", "#16201f") < 2, "host-auto black caret is the defect");
 });

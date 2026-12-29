@@ -1,16 +1,7 @@
+import { getNativeAppGlyphMarkup } from "./desktop-shell.mjs";
 import { LOOKS } from "../../services/preferences/look.mjs";
 import { SYSTEM_UPDATES_NOTIFICATION_SOURCE_ID } from "../../services/notifications/catalog.mjs";
 
-const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
-const GLYPHS = Object.freeze({
-  internet: svg('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/>'),
-  files: svg('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>'),
-  notes: svg('<path d="M6 3.5h9l3.5 3.5v13.5H6zM9 10h6M9 13.5h6M9 17h3.5"/>'),
-  photos: svg('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/>'),
-  forge: svg('<circle cx="12" cy="5.5" r="2.3"/><circle cx="5.5" cy="17" r="2.3"/><circle cx="18.5" cy="17" r="2.3"/><path d="M10.8 7.5 6.7 15M13.2 7.5l4.1 7.5M8 17h8"/>'),
-  apps: svg('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>'),
-  look: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>'),
-});
 const MAX_NOTICES = 3;
 
 /**
@@ -58,7 +49,7 @@ export function mountRingLook(root, { copy, look, actions, notifications = null,
     item.setAttribute("aria-label", label);
     item.dataset.shelf = glyph;
     item.style.order = order;
-    const icon = node("span", "ordax-rail-icon", { innerHTML: GLYPHS[glyph] });
+    const icon = node("span", "ordax-rail-icon", { innerHTML: getNativeAppGlyphMarkup(glyph) });
     item.append(icon, node("span", "", { textContent: label }));
     shelf.append(item);
     return item;
@@ -129,7 +120,7 @@ export function mountRingLook(root, { copy, look, actions, notifications = null,
     menu.hidden = !menu.hidden;
     opener.setAttribute("aria-expanded", String(!menu.hidden));
   });
-  opener.innerHTML = GLYPHS.look;
+  opener.innerHTML = getNativeAppGlyphMarkup("look");
   opener.setAttribute("aria-expanded", "false");
   for (const choice of LOOKS) {
     const item = button("", choice.label, () => { look.set(choice.value); opener.click(); });
