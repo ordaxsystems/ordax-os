@@ -105,7 +105,8 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("nativeStylesheetPaths(bundleDir)", smoke)
         self.assertNotIn("const CSS_FILES = [", smoke)
         hrefs = [line for line in native_html.splitlines() if '.css"' in line]
-        self.assertIn("central.css", hrefs[-1])
+        self.assertIn("central.css", hrefs[-2])
+        self.assertIn("ring-look.css", hrefs[-1])
         # central.css references the wallpaper JPEG, and the proof inlines
         # CSS url() assets as data URIs, so JPEG must be a supported type.
         self.assertIn("image/jpeg", smoke)
