@@ -14,6 +14,5 @@ export const RING_COPY = Object.freeze({
   status: "Como está o computador?",
   video: "Abrir o YouTube",
   now: "Agora",
-  looks: "Visual da tela inicial",
-  changeLook: "Mudar o visual",
+  changeBackdrop: "Trocar o fundo",
 });

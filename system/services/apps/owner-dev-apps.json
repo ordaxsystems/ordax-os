@@ -2,6 +2,6 @@
   "$schema": "ordax.owner-dev-apps/1",
   "purpose": "Owner Development USB only: run first-party apps from an exact ordax-apps commit, without a signed slot (owner decision, 2026-12-27). Stable images ignore this file.",
   "repository": "https://github.com/ordaxsystems/ordax-apps",
-  "commit": "9b2f5aae52bb13970f064f6cc833f8607a3ec04e",
+  "commit": "5807d1404e8dbc52c245909f95caf8ce50842d15",
   "apps": ["internet", "files", "image-viewer", "pdf-viewer", "media-player", "text-viewer", "notes", "calculator"]
 }
