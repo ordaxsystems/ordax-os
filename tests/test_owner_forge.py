@@ -1,6 +1,7 @@
 """Forge as the Owner Development browser: its parts, its place and its messages."""
 from __future__ import annotations
 
+import gzip
 import hashlib
 import io
 import json
@@ -10,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "system/surface/runtime"))
@@ -115,6 +117,66 @@ class PartsTests(unittest.TestCase):
         self.assertEqual(list(self.state.iterdir()), [])
 
 
+def package(files: dict) -> tuple[bytes, str]:
+    data = json.dumps(files).encode()
+    return gzip.compress(data), hashlib.sha256(data).hexdigest()
+
+
+class AppTests(unittest.TestCase):
+    PROGRAM = {"apps/desktop/package.json": {"texto": "{}"}, "apps/desktop/assets/icon.png": {"base64": "AAE="}}
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.state = Path(folder.name) / "forge-app"
+        self.device = Path(folder.name) / "device.json"
+        self.device.write_text(json.dumps({"relayUrl": "https://relay.test/", "key": "k", "name": "n"}))
+        self.asked: list = []
+
+    def parts(self, *answers) -> owner_forge.Parts:
+        queue = list(answers)
+
+        def fetch(request, timeout):
+            self.asked.append((request.full_url, request.get_header("Authorization"), request.get_header("If-none-match")))
+            data, version = queue.pop(0)
+            if data is None:
+                raise urllib.error.HTTPError(request.full_url, 304, "same", {}, None)
+            answer = Answer(data, 200)
+            answer.headers = {"ETag": f'"{version}"'}
+            return answer
+        return owner_forge.Parts(pin(), self.state, device_file=self.device, fetch_private=fetch)
+
+    def test_the_program_comes_with_this_computers_key_and_once_per_version(self):
+        data, version = package(self.PROGRAM)
+        newer, second = package({**self.PROGRAM, "apps/desktop/src/x.js": {"texto": "1"}})
+        parts = self.parts((data, version), (None, ""), (newer, second))
+        self.assertTrue(parts.fetch_app())
+        self.assertTrue(parts.has_app())
+        self.assertEqual((parts.app / "apps/desktop/assets/icon.png").read_bytes(), b"\0\1")
+        self.assertEqual((parts.app / "apps").stat().st_mode & 0o777, 0o755)
+        self.assertFalse(parts.fetch_app())
+        self.assertTrue(parts.fetch_app())
+        self.assertEqual(self.asked[0], ("https://relay.test/v1/navegador", "Bearer k", None))
+        self.assertEqual(self.asked[1][2], f'"{version}"')
+        self.assertEqual(len(list(self.state.glob("app-*"))), 2)
+        parts.drop_old_apps()
+        self.assertEqual([item.name for item in self.state.glob("app-*")], [f"app-{second}"])
+
+    def test_a_damaged_or_strange_package_changes_nothing(self):
+        data, version = package(self.PROGRAM)
+        for answer in ((data[:-9], version), (data, "0" * 64), (data, "x"), package({"a": {"texto": ""}}),
+                       *(package({**self.PROGRAM, name: {"texto": ""}}) for name in ("../x", "/etc/x", "a//b", "a/./b", "a\\b"))):
+            with self.assertRaises((ValueError, owner_forge.zlib.error)):
+                self.parts(answer).fetch_app()
+        self.assertFalse(self.state.exists())
+
+    def test_the_key_never_follows_a_redirect_or_leaves_https(self):
+        self.assertIsNone(owner_forge._NoRedirect().redirect_request(None, None, 302, "", {}, "https://other.test/"))
+        self.device.write_text(json.dumps({"relayUrl": "http://relay.test", "key": "k", "name": "n"}))
+        with self.assertRaises(ValueError):
+            self.parts().fetch_app()
+
+
 class ForgeTests(unittest.TestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -189,6 +251,18 @@ class ForgeTests(unittest.TestCase):
         self.forge.open()
         self.assertTrue(self.area.exists())
         self.process.say(b"")
+
+    def test_it_brings_what_is_missing_and_waits_longer_after_each_failure(self):
+        parts = self.forge.parts
+        parts.is_paired = lambda: True
+        parts.fetch_app = lambda: (_ for _ in ()).throw(OSError("offline"))
+        self.assertEqual([self.forge.keep_once(count) for count in range(4)], [60, 300, 1800, 1800])
+        parts.fetch_app = lambda: False
+        parts.engine.unlink()
+        parts.fetch_engine = lambda: parts.engine.write_bytes(DATA)
+        self.assertEqual(self.forge.keep_once(), owner_forge.CHECK_SECONDS)
+        self.queue.pop()()
+        self.assertEqual(self.facts[-1], ("ready", True))
 
     def test_without_the_compositor_area_or_the_program_it_is_not_offered(self):
         self.forge.area_file = ""
