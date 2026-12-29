@@ -170,7 +170,7 @@ class PairingTests(unittest.TestCase):
     def test_device_code_is_stored_privately(self):
         device = pairing.redeem(" abcd-1234 ", "https://relay.example", self.answer(
             {"kind": "device", "device": {"id": "dev_1", "name": "OrdaX USB"}, "key": {"secret": KEY}}))
-        self.assertEqual(self.sent, {"code": "ABCD-1234", "deviceName": "OrdaX USB"})
+        self.assertEqual(self.sent, {"code": "ABCD-1234", "deviceName": pairing.device_name()})
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory) / "forge"
             pairing.store(device, state)
@@ -179,6 +179,17 @@ class PairingTests(unittest.TestCase):
             self.assertTrue(pairing.describe(state, state / "none")[0])
             pairing.forget(state)
             self.assertFalse(pairing.describe(state, state / "none")[0])
+
+    def test_two_computers_never_share_a_name(self):
+        def machine(root, **items):
+            for name, value in items.items():
+                (Path(root) / name).write_text(value + "\n", encoding="utf-8")
+            return pairing.device_name(Path(root))
+        with tempfile.TemporaryDirectory() as notebook, tempfile.TemporaryDirectory() as desktop:
+            names = (machine(notebook, chassis_type="10", product_name="LOG-A143"),
+                     machine(desktop, chassis_type="3", product_name="To be filled by O.E.M.", board_name="B75"))
+        self.assertEqual(names, ("OrdaX Notebook LOG-A143", "OrdaX PC B75"))
+        self.assertEqual(pairing.device_name(Path("/nonexistent")), "OrdaX PC")
 
     def test_wrong_codes_explain_themselves(self):
         with self.assertRaisesRegex(ValueError, "8 letras"):

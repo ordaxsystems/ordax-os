@@ -16,7 +16,31 @@ import urllib.error
 import urllib.request
 
 RELAY_URL = "https://forge-relay-ensaio.ordaxsystems.workers.dev"
-DEVICE_NAME = "OrdaX USB"
+MACHINE = Path("/sys/class/dmi/id")
+PORTABLE = {"8", "9", "10", "11", "14", "30", "31", "32"}
+
+
+def device_name(machine: Path = MACHINE) -> str:
+    """A name of this computer, not of the stick.
+
+    The account keeps one key per name: two computers with the same name would
+    take the connection, or the key itself, from one another.
+    """
+    def read(item: str) -> str:
+        try:
+            text = (machine / item).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+        text = " ".join("".join(c if c.isalnum() or c in "-_. " else " " for c in text).split())[:24]
+        return "" if text.lower() in GENERIC else text
+
+    kind = "Notebook" if read("chassis_type") in PORTABLE else "PC"
+    model = read("product_name") or read("board_name")
+    return f"OrdaX {kind} {model}".strip()
+
+
+GENERIC = {"default string", "system product name", "to be filled by o.e.m.", "to be filled by o.e.m", "none",
+           "not specified", "all series"}
 STATE = Path("/ordax/state/ordax/forge")
 STATUS_FILE = Path("/run/ordax-forge-status.json")
 
@@ -28,7 +52,7 @@ def redeem(code: str, relay_url: str = RELAY_URL, opener=urllib.request.urlopen)
         raise ValueError("O código tem 8 letras e números, como ABCD-1234.")
     request = urllib.request.Request(
         f"{relay_url}/v1/pairing/redeem", method="POST",
-        data=json.dumps({"code": f"{code[:4]}-{code[4:]}", "deviceName": DEVICE_NAME}).encode("utf-8"),
+        data=json.dumps({"code": f"{code[:4]}-{code[4:]}", "deviceName": device_name()}).encode("utf-8"),
         headers={"Content-Type": "application/json", "User-Agent": "ordax-forge-link/1"})
     try:
         with opener(request, timeout=20) as response:
@@ -77,7 +101,11 @@ def describe(state: Path = STATE, status_file: Path = STATUS_FILE) -> tuple[bool
     except (OSError, ValueError):
         status = {}
     if status.get("status") == "connected":
-        return True, False, f"Conectado ao Forge como “{DEVICE_NAME}”. Suas IAs já alcançam este computador."
+        try:
+            name = json.loads((state / "device.json").read_text(encoding="utf-8"))["name"]
+        except (OSError, ValueError, KeyError, TypeError):
+            name = device_name()
+        return True, False, f"Conectado ao Forge como “{name}”. Suas IAs já alcançam este computador."
     detail = status.get("detail") or "iniciando"
     return True, False, f"Ligado, mas sem conexão agora: {detail}."
 
@@ -125,11 +153,13 @@ class OwnerRemoteAccessWindow:
         entry.set_alignment(0.5)
         connect = styled(Gtk.Button(label="Conectar"), "ordax-primary")
         release = styled(Gtk.Button(label="Liberar de novo"), "ordax-primary")
+        # The key in use stays until the new code is accepted.
+        change = Gtk.Button(label="Usar outro código")
         disconnect = Gtk.Button(label="Desligar o acesso")
         close = Gtk.Button(label="Fechar")
         actions = Gtk.Box(spacing=10)
         actions.set_halign(Gtk.Align.CENTER)
-        for widget in (close, disconnect, release, connect):
+        for widget in (close, disconnect, change, release, connect):
             actions.pack_start(widget, False, False, 0)
         note = line("Suas IAs podem abrir arquivos e rodar comandos neste computador, pela sua conta. "
                     "Você desliga quando quiser.", "ordax-muted")
@@ -140,6 +170,7 @@ class OwnerRemoteAccessWindow:
         self.window.add(box)
         self.window.connect("destroy", lambda _window: setattr(self, "window", None))
         busy = {"value": False}
+        changing = {"value": False}
 
         def refresh() -> bool:
             if self.window is None:
@@ -147,11 +178,13 @@ class OwnerRemoteAccessWindow:
             if not busy["value"]:
                 paired, frozen, sentence = describe()
                 status.set_text(message["value"] or sentence)
-                entry.set_visible(not paired)
-                help_text.set_visible(not paired)
+                asking = not paired or changing["value"]
+                entry.set_visible(asking)
+                help_text.set_visible(asking)
                 (ring.get_style_context().remove_class if paired and not frozen
                  else ring.get_style_context().add_class)("off")
-                connect.set_visible(not paired)
+                connect.set_visible(asking)
+                change.set_visible(paired and not asking)
                 release.set_visible(frozen)
                 disconnect.set_visible(paired)
             return True
@@ -164,6 +197,7 @@ class OwnerRemoteAccessWindow:
             connect.set_sensitive(True)
             if not error:
                 entry.set_text("")
+                changing["value"] = False
             refresh()
             return False
 
@@ -194,6 +228,7 @@ class OwnerRemoteAccessWindow:
             refresh()
 
         connect.connect("clicked", on_connect)
+        change.connect("clicked", lambda _button: act(lambda: changing.update(value=True)))
         entry.connect("activate", on_connect)
         release.connect("clicked", lambda _button: act(lambda: (STATE / "frozen").unlink(missing_ok=True)))
         disconnect.connect("clicked", lambda _button: act(forget))
