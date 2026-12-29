@@ -27,7 +27,7 @@ cp "$W/cb/cage" "$W"/i/lib/libwlroots-0.20.so "$OUT/test/"
 H=$W/h; mkdir -p "$H" "$W/stub"
 for name in linux asm-generic; do ln -s "/usr/include/$name" "$H/$name"; done
 ln -s "/usr/include/$(gcc -print-multiarch)/asm" "$H/asm"
-for file in /usr/include/wayland-*.h /usr/include/{xkbcommon,pixman-1,libinput.h,libudev.h}; do ln -s "$file" "$H/"; done
+for file in /usr/include/wayland-*.h /usr/include/{wayland-protocols,xkbcommon,pixman-1,libinput.h,libudev.h}; do ln -s "$file" "$H/"; done
 LIBS=(libwlroots-0.20.so libwayland-server.so.0 libxkbcommon.so.0 libinput.so.10)
 for name in "${LIBS[@]}"; do musl-gcc -shared -nostdlib -Wl,-soname,"$name" -o "$W/stub/$name" -x c /dev/null; done
 SOURCES=(); for file in "$W"/cage/*.c; do [ "${file##*/}" = xwayland.c ] || SOURCES+=("$file"); done
