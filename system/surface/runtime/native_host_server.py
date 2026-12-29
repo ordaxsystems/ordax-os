@@ -7431,8 +7431,8 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             elif payload == {"action": "stop-copy"}:
                 self.server.disk_copy.stop.set()
                 self._write_json(200, {})
-            elif set(payload) == {"action", "id", "path"} and payload["action"] == "copy":
-                self.server.disk_copy.start(payload["path"], disks.opened(payload["id"]))
+            elif set(payload) == {"action", "path", "to", "move"} and payload["action"] == "paste":
+                self.server.disk_copy.paste(payload["path"], payload["to"], payload["move"])
                 self._write_json(202, {})
             elif set(payload) == {"action", "id"} and payload["action"] == "save-mine":
                 self.server.disk_copy.save_mine(disks.opened(payload["id"]))

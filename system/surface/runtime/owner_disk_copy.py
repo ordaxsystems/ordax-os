@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Copies a file or a whole folder between the owner's space and a USB disk.
+"""Copies a file or a whole folder from one folder of the owner to another.
+
+Both sides may be the owner's space or an open disk. Moving is the same copy
+with the original erased at the end, and only if nothing was left behind.
 
 The Files app copies one file of up to 64 MiB. This has no size limit, runs in
 the background and says how far it is. Nothing is ever replaced, links are not
@@ -36,22 +39,61 @@ class Stopped(Exception):
     pass
 
 
+class Kept(Exception):
+    """Something did not get across, so the original stays where it was."""
+
+
 class DiskCopy:
     def __init__(self, user_root: str) -> None:
         self.user_root = user_root
         self.lock = threading.Lock()
         self.stop = threading.Event()
+        self.at_home = True
         self.state: dict | None = None
         self.unreadable = 0
         self.notes_root = owner_dev_apps.DATA_ROOT
 
-    def start(self, path: object, folder: str) -> None:
-        """An item of that disk goes to Downloads; any other goes to the disk."""
-        from native_host_server import open_user_directory, valid_logical_file_path
-        if not valid_logical_file_path(path) or path in ("/", f"/{folder}"):
-            raise ValueError("invalid copy source")
+    def paste(self, path: object, target: object, move: object) -> None:
+        """Copies or moves a file or a whole folder to another folder, of any size."""
+        from native_host_server import valid_logical_file_path
+        if not valid_logical_file_path(path) or not valid_logical_file_path(target) or path == "/" or type(move) is not bool:
+            raise ValueError("invalid paste")
+        if target == path or target.startswith(f"{path}/"):
+            raise ValueError("a folder cannot go into itself")
         parent, _slash, name = path.rpartition("/")
-        self._begin(parent or "/", name, "/Downloads" if path.startswith(f"/{folder}/") else f"/{folder}", self._one)
+        if move and (parent or "/") == target:
+            return
+        self._begin(parent or "/", name, target, self._moved if move else self._one)
+
+    def _moved(self, source: int, name: str, place: int) -> None:
+        """The original leaves only after every byte of it is on the other side."""
+        from native_host_server import _renameat2_noreplace_between
+        new_name = self._free_name(place, name)
+        try:
+            _renameat2_noreplace_between(source, name, place, new_name)
+            os.fsync(source)
+            return
+        except OSError as error:
+            if error.errno not in (errno.EXDEV, errno.EINVAL, errno.ENOSYS):
+                raise
+        self._item(source, name, place, new_name)
+        os.fsync(place)
+        if self.state["skipped"]:
+            raise Kept
+        self._erase(source, name)
+        os.fsync(source)
+
+    def _erase(self, parent: int, name: str) -> None:
+        if stat.S_ISDIR(os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode):
+            inside = os.open(name, _FOLDER, dir_fd=parent)
+            try:
+                for entry in os.listdir(inside):
+                    self._erase(inside, entry)
+            finally:
+                os.close(inside)
+            os.rmdir(name, dir_fd=parent)
+        else:
+            os.unlink(name, dir_fd=parent)
 
     def save_mine(self, folder: str) -> None:
         """The owner's folders and notes, whole, into a new folder of that disk."""
@@ -70,6 +112,7 @@ class DiskCopy:
                 raise
             self.stop.clear()
             self.unreadable = 0
+            self.at_home = owner_external_disks.folder(target.split("/")[1]) is None
             self.state = {"name": name, "to": target, "bytes": 0, "skipped": 0, "state": "running"}
             threading.Thread(target=self._run, args=(work, source, name, place), name="ordax-disk-copy", daemon=True).start()
 
@@ -82,6 +125,8 @@ class DiskCopy:
             outcome = "done"
         except Stopped:
             outcome = "stopped"
+        except Kept:
+            outcome = "kept"
         except OSError as error:
             outcome = {errno.ENOSPC: "full", errno.EFBIG: "too-big"}.get(error.errno, "failed")
         finally:
@@ -192,7 +237,7 @@ class DiskCopy:
                         if self.stop.is_set():
                             raise Stopped
                         room = os.fstatvfs(writing)
-                        if self.state["to"] == "/Downloads" and room.f_bavail * room.f_frsize < KEEP_FREE:
+                        if self.at_home and room.f_bavail * room.f_frsize < KEEP_FREE:
                             raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
                         view = memoryview(chunk)
                         while view:

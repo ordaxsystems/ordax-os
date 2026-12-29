@@ -13,6 +13,7 @@ import fcntl
 import os
 import stat
 import sys
+import threading
 from contextlib import contextmanager
 from functools import partial
 
@@ -186,6 +187,7 @@ def _serve_native_host(args) -> int:
     if server.owner_dev_apps is not None:
         server.owner_dev_apps.start()
         server.external_disks = owner_external_disks.ExternalDisks(args.user_root)
+        threading.Thread(target=server.external_disks.open_windows, name="ordax-windows-disk", daemon=True).start()
         server.disk_copy = owner_disk_copy.DiskCopy(args.user_root)
 
     if server.account_gateway is not None:

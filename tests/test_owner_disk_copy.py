@@ -31,8 +31,9 @@ class DiskCopyTests(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.copy = owner_disk_copy.DiskCopy(str(self.home))
 
-    def run_copy(self, path):
-        self.copy.start(path, DISK) if path else self.copy.save_mine(DISK)
+    def run_copy(self, path, to=None, move=False):
+        to = to or ("/Downloads" if (path or "").startswith(f"/{DISK}/") else f"/{DISK}")
+        self.copy.paste(path, to, move) if path else self.copy.save_mine(DISK)
         end = time.monotonic() + 20
         while self.copy.state["state"] == "running" and time.monotonic() < end:
             time.sleep(0.01)
@@ -75,6 +76,29 @@ class DiskCopyTests(unittest.TestCase):
             self.assertEqual(self.run_copy("/Imagens/férias/b.txt")["state"], "full")
         self.assertEqual(os.listdir(self.disk), [])
 
+    def test_moving_a_folder_erases_the_original_only_when_all_of_it_arrived(self):
+        self.assertEqual(self.run_copy("/Imagens/férias", "/Downloads", True)["state"], "done")
+        self.assertFalse((self.home / "Imagens/férias").exists())
+        self.assertEqual((self.home / "Downloads/férias/b.txt").read_text(), "b")
+
+        import native_host_server
+        real = native_host_server._renameat2_noreplace_between
+
+        def other_disk(source, name, place, new_name):
+            if source != place:
+                raise OSError(errno.EXDEV, "other disk")
+            return real(source, name, place, new_name)
+        with mock.patch.object(native_host_server, "_renameat2_noreplace_between", other_disk):
+            os.symlink("/etc", self.home / "Downloads/férias/atalho")
+            self.assertEqual(self.run_copy("/Downloads/férias", move=True)["state"], "kept")
+            self.assertTrue((self.home / "Downloads/férias/dia 1/a.jpg").exists())
+            os.unlink(self.home / "Downloads/férias/atalho")
+            self.assertEqual(self.run_copy("/Downloads/férias", move=True)["state"], "done")
+        self.assertFalse((self.home / "Downloads/férias").exists())
+        self.assertEqual((self.disk / "férias (2)/dia 1/a.jpg").stat().st_size, 3_000_000)
+        with self.assertRaises(ValueError):
+            self.copy.paste("/Imagens", "/Imagens/dentro", True)
+
     def test_a_worn_spot_costs_one_file_and_a_dead_disk_ends_the_copy(self):
         source = self.home / "Imagens/férias"
         for index in range(40):
@@ -104,7 +128,7 @@ class DiskCopyTests(unittest.TestCase):
 
         def slow(descriptor, size):
             with self.assertRaisesRegex(disks.ExternalDiskError, "copying"):
-                copy.start("/Imagens/férias/b.txt", DISK)
+                copy.paste("/Imagens/férias/b.txt", f"/{DISK}", False)
             copy.stop.set()
             return real(descriptor, size)
         with mock.patch.object(owner_disk_copy.os, "read", slow):
@@ -112,12 +136,15 @@ class DiskCopyTests(unittest.TestCase):
         self.assertEqual(os.listdir(self.disk), [])
 
     def test_paths_never_leave_the_owners_space(self):
-        for bad in ("/", f"/{DISK}", "/../etc", "Imagens", "", None, 3):
+        for bad in ("/", "/../etc", "Imagens", "", None, 3):
             with self.assertRaises(ValueError):
-                self.copy.start(bad, DISK)
+                self.copy.paste(bad, f"/{DISK}", False)
+            if bad != "/":
+                with self.assertRaises(ValueError):
+                    self.copy.paste("/Imagens", bad, False)
         (self.home / "fora").symlink_to("/etc")
         with self.assertRaises(OSError):
-            self.copy.start("/fora/passwd", DISK)
+            self.copy.paste("/fora/passwd", f"/{DISK}", False)
 
 
 if __name__ == "__main__":

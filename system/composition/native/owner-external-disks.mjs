@@ -14,6 +14,7 @@ const COPY_ENDS = Object.freeze({
   stopped: "Cópia parada. O que já tinha sido copiado ficou lá.",
   full: "Acabou o espaço no destino. A cópia ficou incompleta.",
   "too-big": "Este disco não aceita um arquivo desse tamanho. Em FAT32, o limite é 4 GB.",
+  kept: "Alguns itens não puderam ser copiados, então o original continua no lugar.",
   failed: "A cópia parou por causa de um erro. O original não foi alterado.",
 });
 
@@ -44,7 +45,9 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
   stop.type = "button";
   stop.addEventListener("click", () => void send({ action: "stop-copy" }).catch(() => {}));
   progress.append(progressText, stop);
-  bar.append(list, progress, message);
+  const hand = make("div");
+  hand.hidden = true;
+  bar.append(list, hand, progress, message);
   bar.hidden = true;
   panel.prepend(bar);
 
@@ -54,12 +57,13 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
   let copying = false;
   let turn = 0;
   let busy = false;
+  let held = null; // what "Copiar" or "Recortar" took, waiting for "Colar"
   let paused = "";
   let destroyed = false;
 
   const say = (text) => {
     message.textContent = text;
-    bar.hidden = !text && disks.length === 0;
+    bar.hidden = !text && disks.length === 0 && hand.hidden;
   };
   const send = (request) => windowRef.fetch(DISKS_URL, {
     method: "POST", cache: "no-store", credentials: "same-origin",
@@ -85,14 +89,62 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
           row.append(button(paused === disk.id ? "Gravar assim mesmo" : "Permitir gravar", disk, "write", "Preparando o disco para gravar…"));
         }
         if (!disk.readOnly) row.append(button("Guardar cópia dos meus arquivos", disk, "save-mine", ""));
-        if (chosen && chosen !== `/${disk.folder}` && (!disk.readOnly || chosen.startsWith(`/${disk.folder}/`))) {
-          const to = chosen.startsWith(`/${disk.folder}/`) ? "Downloads" : disk.name;
-          row.append(button(`Copiar “${short(chosen.split("/").at(-1))}” para ${short(to)}`, disk, "copy", ""));
-        }
       }
       return row;
     }));
   };
+  const nameOf = (path) => short(path.split("/").at(-1));
+  // A whole disk is a place, not a thing to carry.
+  const mayTake = () => chosen && !disks.some(({ folder }) => folder && chosen === `/${folder}`);
+  const take = (move) => {
+    if (!mayTake()) return;
+    held = { path: chosen, move };
+    drawHand();
+    say(`“${nameOf(held.path)}” ${move ? "recortado" : "copiado"}. Abra a pasta de destino e aperte Colar.`);
+  };
+  const paste = async () => {
+    const to = currentFolder();
+    if (!held || copying || !to) return;
+    const { path, move } = held;
+    if (to === path || to.startsWith(`${path}/`)) return say("Uma pasta não pode ir para dentro dela mesma.");
+    copying = true;
+    if (move) held = null;
+    drawHand();
+    say("");
+    const response = await send({ action: "paste", path, to, move }).catch(() => null);
+    if (!response?.ok) {
+      copying = false;
+      if (move) held = { path, move };
+      const answer = await response?.json().catch(() => ({}));
+      say(FAILURES[answer?.reason] ?? "Não consegui colar aqui.");
+    }
+    turn += 1;
+    drawHand();
+    await quietly();
+  };
+  const tool = (label, run) => {
+    const item = make("button", label);
+    item.type = "button";
+    item.addEventListener("click", run);
+    return item;
+  };
+  function drawHand() {
+    hand.replaceChildren(
+      ...(mayTake() ? [tool("Copiar", () => take(false)), tool("Recortar", () => take(true))] : []),
+      ...(held && !copying ? [tool(`Colar “${nameOf(held.path)}” aqui`, paste)] : []),
+    );
+    hand.hidden = !mayTake() && !held;
+    bar.hidden = hand.hidden && disks.length === 0 && !message.textContent;
+  }
+  const onKeys = (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.target?.closest?.("input, textarea, [contenteditable]")) return;
+    const run = { c: mayTake() && (() => take(false)), x: mayTake() && (() => take(true)), v: held && paste }[event.key.toLowerCase()];
+    if (!run) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void run();
+  };
+  panel.addEventListener("keydown", onKeys, true);
   const showCopy = (copy) => {
     const running = copy?.state === "running";
     if (running) progressText.textContent = `Copiando “${short(copy.name)}”… ${sizeOf(copy.bytes)}`;
@@ -100,9 +152,10 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
     if (copying && !running && copy) {
       const left = copy.skipped ? ` ${copy.skipped} ${copy.skipped === 1 ? "item ficou" : "itens ficaram"} de fora.` : "";
       say((COPY_ENDS[copy.state] ?? `“${short(copy.name)}” foi copiado.`) + left);
-      if (currentFolder() === copy.to) refresh();
+      refresh();
     }
     copying = running;
+    drawHand();
     progress.hidden = !running;
   };
   const open = () => disks.filter((disk) => disk.folder);
@@ -121,14 +174,14 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
     disks = next;
     shown = JSON.stringify(next);
     draw();
-    bar.hidden = disks.length === 0 && !message.textContent;
+    bar.hidden = disks.length === 0 && !message.textContent && hand.hidden;
     const folders = new Set(open().map((disk) => disk.folder));
     const here = currentFolder();
     const lost = before.filter((disk) => !folders.has(disk.folder));
     if (lost.some(({ folder }) => here === `/${folder}` || here?.startsWith(`/${folder}/`))) goTo("/");
     else if (here === "/" && (lost.length > 0 || folders.size !== before.length)) refresh();
   };
-  const quietly = () => look().catch(() => {});
+  function quietly() { return look().catch(() => {}); }
 
   async function act(disk, action, working) {
     if (busy) return;
@@ -138,11 +191,11 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
     let outcome = "";
     let folder = null;
     try {
-      const response = await send({ action, id: disk.id, ...(action === "copy" ? { path: chosen } : {}), ...(action === "write" ? { anyway: paused === disk.id } : {}) });
+      const response = await send({ action, id: disk.id, ...(action === "write" ? { anyway: paused === disk.id } : {}) });
       const answer = await response.json().catch(() => ({}));
       if (response.ok) {
         folder = answer.folder;
-        copying ||= action === "copy" || action === "save-mine";
+        copying ||= action === "save-mine";
         if (action === "write") outcome = `Agora você pode gravar em “${disk.name}”.`;
         if (action === "write" || action === "remove") paused = "";
         if (action === "remove") outcome = `Pronto. Já pode tirar “${disk.name}”.`;
@@ -152,7 +205,6 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
           write: "Não consegui liberar a gravação. O disco continua só para copiar.",
           open: "Não consegui abrir este disco. Ele pode estar com defeito.",
           remove: "Não consegui terminar de gravar. Não tire o disco ainda.",
-          copy: "Não consegui começar a cópia.",
           "save-mine": "Não consegui começar a cópia.",
         }[action];
       }
@@ -180,12 +232,14 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
       if (now === chosen) return;
       chosen = now;
       if (!busy) draw();
+      drawHand();
     },
     /** Open disks, as folders of the owner's space. */
     folders: () => open().map(({ folder }) => ({ name: folder, kind: "directory", size: 0, modifiedAt: Date.now() })),
     destroy() {
       destroyed = true;
       windowRef.clearInterval(timer);
+      panel.removeEventListener("keydown", onKeys, true);
       bar.remove();
     },
   });
