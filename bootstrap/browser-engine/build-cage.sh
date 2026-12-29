@@ -16,8 +16,8 @@ get wlroots; get cage
 for p in "$HERE"/../surface-runtime/external/patches/cage/*.patch "$HERE"/cage/*.patch; do patch -d "$W/cage" -p1 <"$p"; done
 
 meson setup "$W/wb" "$W/wlroots" --prefix="$W/i" --libdir=lib --buildtype=release -Dexamples=false -Dxwayland=disabled \
-    -Dbackends=drm,libinput -Drenderers=gles2 -Dallocators=gbm
-ninja -C "$W/wb" install >/dev/null
+    -Dbackends=drm,libinput -Drenderers=gles2 -Dallocators=gbm -Dwerror=false
+ninja -C "$W/wb" install >"$W/wb.log" || { tail -40 "$W/wb.log"; exit 1; }
 export PKG_CONFIG_PATH=$W/i/lib/pkgconfig
 meson setup "$W/cb" "$W/cage" --buildtype=release -Dman-pages=disabled -Dwerror=true
 ninja -C "$W/cb"
