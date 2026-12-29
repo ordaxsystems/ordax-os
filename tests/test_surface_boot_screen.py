@@ -81,7 +81,9 @@ class SurfaceBootScreenTests(unittest.TestCase):
                 self.assertNotIn('data-ready-gate="next-stage"', html)
             self.assertIn('id="ordax-boot-screen"', html)
             self.assertIn('data-ordax-boot-status', html)
-            self.assertIn('data-ordax-boot-status role="status" aria-live="polite" aria-atomic="true">OrdaX</span>', html)
+            # Native already shows the name above the line; the line waits for the first stage.
+            self.assertIn('data-ordax-boot-status role="status" aria-live="polite" aria-atomic="true">'
+                          + ('</span>' if path == NATIVE_HTML else 'OrdaX</span>'), html)
             self.assertRegex(
                 html,
                 r'<html\b[^>]*\blang="und"[^>]*>' if path == NATIVE_HTML else r'<html\b[^>]*\blang="pt-BR"[^>]*>',

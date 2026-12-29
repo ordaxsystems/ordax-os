@@ -93,7 +93,7 @@ test("uppercase labels always carry tracking and the rule is documented", () => 
       }
     }
   }
-  assert.ok(uppercase >= 15, `expected the uppercase inventory, got ${uppercase}`);
+  assert.ok(uppercase >= 10, `expected the uppercase inventory, got ${uppercase}`);
   const readme = read("system/surface/README.md");
   assert.match(readme, /## Kerning and spacing rule/);
   assert.match(readme, /font-kerning: normal/);

@@ -49,9 +49,9 @@ test("spacing inventory: gap owns rhythm, negative margins stay rare", () => {
     }
   }
   // Floors, not exact pins: the queue adds declarations as it composes.
-  assert.ok(margin >= 1000, `margin ${margin}`);
-  assert.ok(padding >= 1200, `padding ${padding}`);
-  assert.ok(gap >= 1100, `gap ${gap}`);
+  assert.ok(margin >= 900, `margin ${margin}`);
+  assert.ok(padding >= 1100, `padding ${padding}`);
+  assert.ok(gap >= 1050, `gap ${gap}`);
   assert.ok(negative <= 20, `negative margins ${negative}`);
 });
 

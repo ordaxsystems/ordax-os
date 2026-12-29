@@ -137,7 +137,8 @@ class SurfaceResidualLocalizationTests(unittest.TestCase):
                 html,
                 r'<html\b[^>]*\blang="und"[^>]*>' if html_path == NATIVE_HTML else r'<html\b[^>]*\blang="pt-BR"[^>]*>',
             )
-            self.assertIn('data-ordax-boot-status role="status" aria-live="polite" aria-atomic="true">OrdaX</span>', html)
+            self.assertIn('data-ordax-boot-status role="status" aria-live="polite" aria-atomic="true">'
+                          + ('</span>' if html_path == NATIVE_HTML else 'OrdaX</span>'), html)
             self.assertNotIn("Preparando OrdaX…", html)
 
     def test_catalogs_have_english_for_residual_surface_copy(self):

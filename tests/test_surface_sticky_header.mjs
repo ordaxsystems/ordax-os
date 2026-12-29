@@ -10,23 +10,14 @@ const px = (css, pattern) => {
   return match ? Number(match[1]) : null;
 };
 
-test("first-run phone scroller clears its sticky progress and fixed footer", () => {
+test("first-run keeps its steps and actions in rows of their own, never over the scroller", () => {
   const css = read("system/surface/ui/first-run.css");
-  const bar = px(css, /ordax-first-run-progress \{ position:sticky; top:0; height:(\d+)px/);
-  assert.ok(bar, "sticky progress bar exists");
-  const top = px(css, /overflow:auto; scroll-padding-top:(\d+)px/);
-  const bottom = px(css, /scroll-padding-top:\d+px; scroll-padding-bottom:(\d+)px/);
-  assert.ok(top >= bar + 4, `scroll-padding-top ${top} clears ${bar}px sticky bar`);
-  // Fixed footer: 12px offset + 10px padding + 50px control + 10px padding.
-  assert.ok(bottom >= 82 + 4, `scroll-padding-bottom ${bottom} clears fixed footer`);
-});
-
-test("first-run medium body clears its sticky footer", () => {
-  const css = read("system/surface/ui/first-run.css");
-  assert.match(css, /ordax-first-run-footer \{\s*\n\s*position:sticky; bottom:0/);
-  const bottom = px(css, /overflow:auto; scroll-padding-bottom:(\d+)px/);
-  // Sticky footer: 14px top padding + 50px control + 2px bottom padding.
-  assert.ok(bottom >= 66 + 4, `scroll-padding-bottom ${bottom} clears sticky footer`);
+  assert.doesNotMatch(css, /position:\s*sticky/);
+  // The overlay itself is the only fixed box; steps, page and closing line are grid rows.
+  assert.equal(css.match(/position:\s*fixed/g).length, 1);
+  assert.match(css, /\.ordax-first-run-shell \{[^}]*grid-template-rows:auto minmax\(0,1fr\) auto; overflow:hidden;/);
+  assert.match(css, /\.ordax-first-run-card \{[^}]*grid-template-rows:minmax\(0,1fr\) auto; overflow:hidden;/);
+  assert.match(css, /\.ordax-first-run-body \{[^}]*min-height:0;[^}]*overflow:auto;/);
 });
 
 test("store presentation clears its fixed queue bar at scroll end and on focus", () => {

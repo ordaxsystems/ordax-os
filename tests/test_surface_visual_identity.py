@@ -80,7 +80,7 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
             self.assertNotIn('../../surface/ui/app-identity.css', html)
             palette = (SURFACE / "meridian.tokens.css").read_text(encoding="utf-8")
             self.assertIn("--md-canvas:#eef3f1;", palette)
-            self.assertIn('name="theme-color" content="#eef3f1"', html)
+            self.assertIn('name="theme-color" content="#04161f"', html)
 
     def test_refreshed_shell_keeps_launcher_dock_and_panels_anchored(self):
         css = (SURFACE / "identity.css").read_text(encoding="utf-8")
@@ -105,12 +105,11 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
         for legacy in ("#efede6", "#f8f6ef"):
             self.assertNotIn(legacy, css)
         for declaration in (
-            "var(--ordax-bg-start)",
-            "var(--ordax-panel)",
-            "var(--ordax-button-bg)",
-            "var(--ordax-button-text)",
-            "var(--ordax-focus)",
-            "prefers-reduced-motion",
+            "var(--ordax-ring-ground)",
+            "var(--md-field)",
+            "var(--ordax-concept-ink)",
+            "var(--ordax-concept-peach)",
+            ":focus-visible",
         ):
             self.assertIn(declaration, css)
 

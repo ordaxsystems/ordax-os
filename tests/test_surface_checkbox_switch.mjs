@@ -63,10 +63,8 @@ test("switch off-track token clears 3:1 against panel and thumb in both themes",
 test("switch thumb rests at inline start and mirrors travel in RTL", () => {
   const firstRun = text.get("ui/first-run.css");
   assert.doesNotMatch(firstRun, /ordax-first-run-switch::after \{[^}]*\bleft:/);
-  assert.match(firstRun, /ordax-first-run-switch::after \{[^}]*inset-inline-start:5px/);
-  assert.match(firstRun, /inset-inline-start:calc\(3 \* var\(--fr-u\)\)/);
-  assert.match(firstRun, /\[dir="rtl"\][^\n]*ordax-first-run-switch\[data-enabled="true"\]::after \{ transform:translateX\(-30px\)/);
-  assert.match(firstRun, /\[dir="rtl"\][^\n]*translateX\(calc\(-18 \* var\(--fr-u\)\)\)/);
+  assert.match(firstRun, /ordax-first-run-switch::after \{[^}]*inset-inline-start:\.25rem/);
+  assert.match(firstRun, /\[dir="rtl"\] \.ordax-first-run-switch\[data-enabled="true"\]::after \{ transform:translateX\(-1\.25rem\)/);
   assert.match(text.get("ui/journeys/settings.css"),
     /\[dir=rtl\] \[aria-checked=true\]>\.wm-switch::after\{transform:translateX\(-14px\)\}/);
   assert.match(text.get("workspace/components/ui/switch.tsx"),

@@ -95,31 +95,48 @@ class OwnerRemoteAccessWindow:
         if self.window is not None:
             self.window.present()
             return
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        def styled(widget: object, *names: str) -> object:
+            for name in names:
+                widget.get_style_context().add_class(name)
+            return widget
+
+        def line(text: str, name: str) -> object:
+            label = styled(Gtk.Label(label=text), name)
+            label.set_line_wrap(True)
+            label.set_max_width_chars(56)
+            label.set_justify(Gtk.Justification.CENTER)
+            return label
+
+        # The ring, what is going on, and the one thing to do about it.
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         box.set_border_width(32)
         box.set_halign(Gtk.Align.CENTER)
         box.set_valign(Gtk.Align.CENTER)
-        title = Gtk.Label()
-        title.set_markup("<span size='x-large' weight='bold'>Acesso remoto pelo Forge</span>")
-        help_text = Gtk.Label(label=(
-            "Permite que as suas IAs abram arquivos e rodem comandos neste computador, pela sua conta.\n"
-            "No Forge do seu PC, abra Segurança → Adicionar outro computador, gere o código e digite aqui."))
-        help_text.set_line_wrap(True)
-        help_text.set_max_width_chars(70)
-        status = Gtk.Label()
-        status.set_line_wrap(True)
-        status.set_max_width_chars(70)
-        entry = Gtk.Entry()
+        ring = styled(Gtk.Box(), "ordax-ring")
+        ring.set_halign(Gtk.Align.CENTER)
+        title = line("Acesso remoto", "ordax-title")
+        status = line("", "ordax-lead")
+        help_text = line(
+            "No Forge do outro computador, abra Segurança → Adicionar outro computador, "
+            "gere o código e digite aqui.", "ordax-muted")
+        entry = styled(Gtk.Entry(), "ordax-code")
         entry.set_placeholder_text("ABCD-1234")
         entry.set_max_length(12)
-        connect = Gtk.Button(label="Conectar")
-        release = Gtk.Button(label="Liberar de novo")
+        entry.set_alignment(0.5)
+        connect = styled(Gtk.Button(label="Conectar"), "ordax-primary")
+        release = styled(Gtk.Button(label="Liberar de novo"), "ordax-primary")
         disconnect = Gtk.Button(label="Desligar o acesso")
         close = Gtk.Button(label="Fechar")
-        for widget in (title, help_text, status, entry, connect, release, disconnect, close):
+        actions = Gtk.Box(spacing=10)
+        actions.set_halign(Gtk.Align.CENTER)
+        for widget in (close, disconnect, release, connect):
+            actions.pack_start(widget, False, False, 0)
+        note = line("Suas IAs podem abrir arquivos e rodar comandos neste computador, pela sua conta. "
+                    "Você desliga quando quiser.", "ordax-muted")
+        for widget in (ring, title, status, help_text, entry, actions, note):
             box.pack_start(widget, False, False, 0)
 
-        self.window = self.host.owner_panels.create("remote-access")
+        self.window = styled(self.host.owner_panels.create("remote-access"), "ordax-page")
         self.window.add(box)
         self.window.connect("destroy", lambda _window: setattr(self, "window", None))
         busy = {"value": False}
@@ -131,6 +148,9 @@ class OwnerRemoteAccessWindow:
                 paired, frozen, sentence = describe()
                 status.set_text(message["value"] or sentence)
                 entry.set_visible(not paired)
+                help_text.set_visible(not paired)
+                (ring.get_style_context().remove_class if paired and not frozen
+                 else ring.get_style_context().add_class)("off")
                 connect.set_visible(not paired)
                 release.set_visible(frozen)
                 disconnect.set_visible(paired)

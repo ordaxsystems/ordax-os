@@ -30,17 +30,18 @@ test("every host resizes content above the virtual keyboard", () => {
 
 test("fixed and sticky bottom UI rides the shrunken layout viewport", () => {
   // 390x844 phone, 336px keyboard: resizes-content leaves a 508px layout
-  // viewport; the lock card (~390px) and the first-run shell
-  // (min(720px, 100dvh - gutters)) then end above the keyboard instead of
-  // being overlaid by it.
+  // viewport; the lock card (~390px) and the first-run shell (the whole
+  // layout viewport) then end above the keyboard instead of being overlaid
+  // by it.
   const layoutHeight = 844 - 336;
   assert.ok((layoutHeight - 390) / 2 + 390 <= layoutHeight);
-  assert.ok(Math.min(720, layoutHeight - 24) <= layoutHeight - 24 + 12);
   assert.match(read("system/surface/ui/local-session-lock.css"), /position: fixed;\s+inset: 0;/);
   // The compensated display-scale height still falls back to 100dvh, so it
   // shrinks with the layout viewport above the keyboard.
-  assert.match(read("system/surface/ui/first-run.css"), /height:min\(720px,calc\(var\(--ordax-display-scale-viewport-height, 100dvh\)/);
-  assert.match(read("system/surface/ui/first-run.css"), /position:sticky; bottom:0;/);
+  assert.match(read("system/surface/ui/first-run.css"), /\.ordax-first-run-shell \{[^}]*height:var\(--ordax-display-scale-viewport-height, 100dvh\);/);
+  // The system's own keyboard does not shrink the viewport: the lock moves to the top.
+  assert.match(read("system/surface/ui/local-session-lock.css"),
+    /\.ordax-local-session-lock:has\(~ \.ordax-osk\[data-open="true"\]\) \{ place-items: start center; \}/);
 });
 
 test("coarse pointers get the 16px field floor and focus scroll margin", () => {

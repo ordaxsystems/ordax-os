@@ -331,17 +331,17 @@ export function revealOskField(field, panelHeight, view) {
 
 const STYLE = `
 .ordax-osk{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:2147483000;
- background:rgba(24,26,32,.96);border:1px solid rgba(255,255,255,.18);border-radius:14px;
+ background:rgba(4,22,31,.97);border:1px solid rgba(255,255,255,.2);border-radius:18px;
  padding:10px;box-shadow:0 12px 40px rgba(0,0,0,.5);display:none;flex-direction:column;gap:6px;
  font-family:system-ui,sans-serif;user-select:none;max-width:min(96vw,760px)}
 .ordax-osk[data-open="true"]{display:flex}
 .ordax-osk-row{display:flex;gap:6px;justify-content:center}
 .ordax-osk button{appearance:none;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);
- color:#f2f3f5;border-radius:8px;min-width:44px;height:44px;padding:0 10px;font-size:16px;cursor:pointer}
+ color:#f6f3e7;border-radius:10px;min-width:44px;height:44px;padding:0 10px;font-size:16px;white-space:nowrap;cursor:pointer}
 .ordax-osk button:hover{background:rgba(255,255,255,.18)}
-.ordax-osk button:active{background:rgba(120,170,255,.45)}
-.ordax-osk button[data-osk-active="true"]{background:rgba(120,170,255,.55)}
-.ordax-osk button:focus-visible{outline:2px solid #8ab4ff;outline-offset:2px}
+.ordax-osk button:active{background:rgba(244,178,106,.45)}
+.ordax-osk button[data-osk-active="true"]{background:rgba(244,178,106,.5)}
+.ordax-osk button:focus-visible{outline:2px solid #f4b26a;outline-offset:2px}
 .ordax-osk-announcer{position:absolute;width:1px;height:1px;margin:-1px;padding:0;
  overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .ordax-osk .ordax-osk-wide{flex:1}
