@@ -128,8 +128,8 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
                 "prefers-reduced-motion",
             ):
                 self.assertIn(declaration, css)
-        self.assertIn("var(--ordax-button-bg)", account)
-        self.assertIn("var(--ordax-button-text)", account)
+        self.assertIn("var(--ordax-button-bg)", page)
+        self.assertIn("var(--ordax-button-text)", page)
         page = (ROOT / "system" / "surface" / "ui" / "section-page.css").read_text(encoding="utf-8")
         self.assertIn('.ordax-section-navigation-item[aria-current="page"]', page)
 

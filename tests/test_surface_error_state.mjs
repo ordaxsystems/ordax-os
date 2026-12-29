@@ -14,8 +14,9 @@ const read = (rel) => readFile(path.join(root, rel), "utf8");
 // it; this trap pins the announcement half.
 test("catalog and connector errors announce through the feedback owner", async () => {
   const account = await read("system/surface/ui/account-overview-controls.mjs");
-  assert.match(account, /markSurfaceFeedback\(\s*node\(documentObject, "p", "ordax-account-message", t\("account\.spaces\.error"\)\), "attention"\)/);
-  assert.match(account, /projectBindingSnapshot\.state === "error"[\s\S]{0,400}markSurfaceFeedback/);
+  assert.match(account, /const note = \(text, tone = "information"\) => markSurfaceFeedback\(/);
+  assert.match(account, /note\(t\("account\.spaces\.error"\), "attention"\)/);
+  assert.match(account, /note\(t\(key\), projectBindingSnapshot\.state === "error" \? "attention" : "information"\)/);
   const switcher = await read("system/surface/ui/space-switcher-controls.mjs");
   assert.match(switcher, /from "\.\/surface-feedback\.mjs"/);
   assert.match(switcher, /markSurfaceFeedback\(\s*element\("p", "ordax-space-switcher-empty", t\("account\.spaces\.error"\)\), "attention"\)/);
@@ -27,12 +28,12 @@ test("mixed-tone account messages carry their tone to the owner", async () => {
   const account = await read("system/surface/ui/account-overview-controls.mjs");
   assert.match(account, /let projectBindingMessageTone = "information";/);
   assert.match(account, /projectBindingMessage = t\("account\.projects\.mcp\.failed"\); projectBindingMessageTone = "attention";/);
-  assert.match(account, /markSurfaceFeedback\(\s*node\(documentObject, "p", "ordax-account-message", projectBindingMessage\),\s*projectBindingMessageTone,?\s*\)/);
+  assert.match(account, /note\(projectBindingMessage, projectBindingMessageTone\)/);
   assert.match(account, /let memoryConflictMessageTone = "information";/);
   assert.match(account, /memoryConflictMessage = t\("account\.memory\.conflicts\.failed"\); memoryConflictMessageTone = "attention";/);
   // The message class carries the tone styling (attention danger,
   // information neutral); the plain subtitle class has no tone variant.
-  assert.match(account, /markSurfaceFeedback\(\s*node\(documentObject, "p", "ordax-account-message", memoryConflictMessage\),\s*memoryConflictMessageTone,?\s*\)/);
+  assert.match(account, /note\(memoryConflictMessage, memoryConflictMessageTone\)/);
 });
 
 test("memory and store failures escalate from polite status to alert", async () => {

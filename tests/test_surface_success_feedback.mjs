@@ -20,12 +20,12 @@ test("account close confirmation renders outside the signed-in lifecycle gate", 
     account.indexOf("const renderIdentity"),
     account.indexOf("const authorizedSpaces"),
   );
-  const confirmation = identity.indexOf("markSurfaceFeedback(node(documentObject, \"p\", \"ordax-account-message\", closeMessage), closeMessageTone)");
+  const confirmation = identity.indexOf("note(closeMessage, closeMessageTone)");
   const lifecycleGate = identity.indexOf("accountLifecycleSnapshot");
   assert.ok(confirmation >= 0, "close confirmation is announced feedback");
   assert.ok(confirmation < lifecycleGate, "confirmation is not gated on signed-in lifecycle");
   assert.equal(
-    identity.split("closeMessage), closeMessageTone").length - 1,
+    identity.split("note(closeMessage, closeMessageTone)").length - 1,
     1,
     "confirmation renders exactly once",
   );
@@ -47,7 +47,7 @@ test("memory conflict confirmation is announced and not gated on remaining confl
     account.indexOf("const renderMemory"),
     account.indexOf("const renderContinuity"),
   );
-  const message = memory.indexOf("memoryConflictMessage),\n        memoryConflictMessageTone");
+  const message = memory.indexOf("note(memoryConflictMessage, memoryConflictMessageTone)");
   const gate = memory.indexOf("conflictSnapshot?.conflictCount > 0");
   assert.ok(message >= 0, "conflict message uses announced feedback with a tone");
   assert.ok(message < gate, "resolving the last conflict still shows the confirmation");
@@ -58,7 +58,7 @@ test("memory conflict confirmation is announced and not gated on remaining confl
 test("project binding result is announced with a result tone", () => {
   assert.match(
     account,
-    /markSurfaceFeedback\(\s*node\(documentObject, "p", "ordax-account-message", projectBindingMessage\),\s*projectBindingMessageTone,/,
+    /note\(projectBindingMessage, projectBindingMessageTone\)/,
   );
   assert.match(account, /projectBindingMessageTone = "information";/);
   assert.match(account, /projectBindingMessageTone = "attention";/);

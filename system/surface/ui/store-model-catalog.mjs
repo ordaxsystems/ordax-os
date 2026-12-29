@@ -1,3 +1,5 @@
+import { formatByteSize } from "../../services/i18n/byte-format.mjs";
+import { createPageKit } from "./page-kit.mjs";
 import { BUNDLED_LOCAL_AI_MODEL_CANDIDATE } from "../../services/local-ai/model-candidate.generated.mjs";
 import { assessBundledLocalAiModel } from "../../services/local-ai/model-compatibility.mjs";
 
@@ -8,17 +10,7 @@ function node(documentObject, tag, className, text) {
   return element;
 }
 
-function bytesText(bytes, locale) {
-  if (bytes === null || !Number.isSafeInteger(bytes)) return "—";
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
-    .format(bytes / (1024 ** 3)) + " GiB";
-}
-
-function fact(documentObject, parent, label, value) {
-  const row = node(documentObject, "div", "ordax-store-detail-fact");
-  row.append(node(documentObject, "dt", "", label), node(documentObject, "dd", "", value));
-  parent.append(row);
-}
+const bytesText = (bytes, locale) => (bytes === null || !Number.isSafeInteger(bytes) ? "—" : formatByteSize(bytes, locale));
 
 /**
  * Read-only visual projection. No app-store lifecycle, model downloads, or
@@ -35,66 +27,48 @@ export function appendStoreLocalAiModels(documentObject, target, {
   const candidate = BUNDLED_LOCAL_AI_MODEL_CANDIDATE;
   const result = assessBundledLocalAiModel({ candidate, hardware, metrics });
 
-  const panel = node(documentObject, "section", "ordax-store-models");
-  panel.dataset.storeModelsView = "true";
-  panel.dataset.storeModelCompatibility = result.status;
-  panel.dataset.storeModelAuthority = "none";
-  panel.append(
-    node(documentObject, "span", "ordax-store-eyebrow", t("store.models.kicker")),
-    node(documentObject, "h3", "ordax-store-list-title", t("store.models.title")),
-    node(documentObject, "p", "ordax-store-list-description", t("store.models.description")),
-  );
-  const card = node(documentObject, "article", "ordax-store-card ordax-store-model-card");
-  const heading = node(documentObject, "div", "ordax-store-card-heading");
-  heading.append(
-    node(documentObject, "h3", "ordax-store-card-title", candidate.title),
-    node(documentObject, "p", "ordax-store-card-meta", t("store.models.releaseMode")),
-  );
-  const status = node(documentObject, "span", "ordax-store-card-status", t("store.models.status." + result.status));
-  status.dataset.storeModelStatus = result.status;
-  card.append(heading, status);
-
-  const info = node(documentObject, "dl", "ordax-store-detail-facts");
-  fact(documentObject, info, t("store.models.engine"), candidate.engine);
-  fact(documentObject, info, t("store.models.modelId"), candidate.id);
-  fact(documentObject, info, t("store.models.revision"), candidate.modelRevision);
-  fact(documentObject, info, t("store.models.format"), candidate.modelFormat + " · " + candidate.quantization);
-  fact(documentObject, info, t("store.models.license"), candidate.license + " / " + candidate.engineLicense);
-  fact(documentObject, info, t("store.models.architecture"), result.artifactArchitecture);
-  fact(documentObject, info, t("store.models.deviceArchitecture"), result.deviceArchitecture ?? t("store.models.unknown"));
-  fact(documentObject, info, t("store.models.ramTotal"), bytesText(result.memoryTotalBytes, locale));
-  fact(documentObject, info, t("store.models.ramAvailable"), bytesText(result.memoryAvailableBytes, locale));
-  fact(documentObject, info, t("store.models.storageFree"), bytesText(result.userStorageFreeBytes, locale));
-  fact(documentObject, info, t("store.models.binaryLowerBound"), bytesText(result.modelAndEngineBytesLowerBound, locale));
-  fact(documentObject, info, t("store.models.gpu"), t("store.models.gpuOptional"));
-  fact(documentObject, info, t("store.models.minimumRam"), t("store.models.unqualified"));
-  fact(documentObject, info, t("store.models.performance"), t("store.models.unqualified"));
-  card.append(info);
-  const explanation = node(documentObject, "p", "ordax-store-detail-note",
-    result.status === "blocked-architecture"
-      ? t("store.models.architectureBlocked")
-      : t("store.models.performanceDisclaimer"));
-  card.append(explanation);
-  card.append(node(documentObject, "p", "ordax-store-detail-note", t("store.models.storageDisclaimer")));
-  card.append(node(documentObject, "p", "ordax-store-detail-note", t("store.models.noIndependentLifecycle")));
-  const refresh = node(documentObject, "button", "ordax-store-action ordax-store-action-secondary",
-    readState === "loading" ? t("store.models.checking") : t("store.models.check"));
-  refresh.type = "button";
-  refresh.dataset.storeModelsRefresh = "true";
-  refresh.disabled = readState === "loading";
-  card.append(refresh);
-  if (systemUpdatesAvailable) {
-    const updates = node(documentObject, "button", "ordax-store-action ordax-store-action-secondary",
-      t("store.models.openSystemUpdates"));
-    updates.type = "button";
-    updates.dataset.storeModelSystemUpdates = "true";
-    card.append(updates);
-  }
+  const kit = createPageKit(documentObject);
+  const note = (id) => node(documentObject, "p", "ordax-page-note", t(id));
+  const actions = node(documentObject, "div", "ordax-page-actions");
+  if (systemUpdatesAvailable) actions.append(kit.button(t("store.models.openSystemUpdates"), { data: { storeModelSystemUpdates: "true" } }));
+  actions.append(kit.button(t(readState === "loading" ? "store.models.checking" : "store.models.check"), {
+    data: { storeModelsRefresh: "true" }, disabled: readState === "loading",
+  }));
+  const blocked = result.status === "blocked-architecture";
+  const notes = [];
   if (readState === "error") {
-    const note = node(documentObject, "p", "ordax-store-detail-warning", t("store.models.readFailed"));
-    note.setAttribute("role", "status");
-    card.append(note);
+    const failed = note("store.models.readFailed");
+    failed.setAttribute("role", "status");
+    notes.push(failed);
   }
-  panel.append(card);
-  target.append(panel);
+  const status = kit.status({
+    state: readState === "loading" ? "working" : blocked || readState === "error" ? "attention" : "ok",
+    title: candidate.title, detail: t("store.models.status." + result.status), notes, action: actions,
+  });
+  status.dataset.storeModelsView = "true";
+  status.dataset.storeModelCompatibility = result.status;
+  status.dataset.storeModelStatus = result.status;
+  status.dataset.storeModelAuthority = "none";
+  target.append(
+    status,
+    kit.group(t("store.models.needs"), [
+      kit.row({ label: t("store.models.ramAvailable"), value: bytesText(result.memoryAvailableBytes, locale) }),
+      kit.row({ label: t("store.models.storageFree"), detail: t("store.models.storageDisclaimer"), value: bytesText(result.userStorageFreeBytes, locale) }),
+      kit.row({ label: t("store.models.binaryLowerBound"), value: bytesText(result.modelAndEngineBytesLowerBound, locale) }),
+      kit.row({ label: t("store.models.gpu"), value: t("store.models.gpuOptional") }),
+      kit.row({ label: t("store.models.performance"), detail: t(blocked ? "store.models.architectureBlocked" : "store.models.performanceDisclaimer"), value: t("store.models.unqualified") }),
+    ]),
+    note("store.models.noIndependentLifecycle"),
+    kit.details(t("store.details.technical"), [kit.facts([
+      [t("store.models.engine"), candidate.engine],
+      [t("store.models.modelId"), candidate.id],
+      [t("store.models.revision"), candidate.modelRevision],
+      [t("store.models.format"), candidate.modelFormat + " · " + candidate.quantization],
+      [t("store.models.license"), candidate.license + " / " + candidate.engineLicense],
+      [t("store.models.architecture"), result.artifactArchitecture],
+      [t("store.models.deviceArchitecture"), result.deviceArchitecture ?? t("store.models.unknown")],
+      [t("store.models.ramTotal"), bytesText(result.memoryTotalBytes, locale)],
+      [t("store.models.minimumRam"), t("store.models.unqualified")],
+    ])]),
+  );
 }

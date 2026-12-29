@@ -83,8 +83,7 @@ test("consent label rows and store preview select declare a 24px minimum", async
   for (const sel of [".ordax-first-run-legal-acceptance", ".ordax-first-run-system-terms-choice"]) {
     assert.ok(px(ruleFor(firstRun, sel)["min-height"]) >= 24, sel);
   }
-  const account = rules(await read("system/surface/ui/account.css"));
-  assert.ok(px(ruleFor(account, ".ordax-account-registration-legal-acceptance")["min-height"]) >= 24);
+  assert.match(await read("system/surface/ui/section-page.css"), /\.ordax-page-check \{[^}]*min-height:2\.5rem/);
   const store = rules(await read("system/surface/workspace/components/store/presentation/styles.css"));
   assert.ok(px(ruleFor(store, ".preview-strip select")["min-height"]) >= 24);
 });

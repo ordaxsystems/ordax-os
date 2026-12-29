@@ -52,9 +52,9 @@ class SpaceSelectionSurfaceContractTests(unittest.TestCase):
         self.assertIn("data-account-space-select", ui.replace("dataset.accountSpaceSelect", "data-account-space-select"))
         self.assertIn("spaceSelectionPort.select", ui)
         self.assertIn("space.state === \"active\"", ui)
-        self.assertIn('"account.spaces.selection.use": "Usar este Space"', catalog)
-        self.assertIn('"account.spaces.selection.selected": "Space em uso"', catalog)
-        self.assertIn('"account.spaces.selection.use": "Use this Space"', catalog)
+        self.assertIn('"account.spaces.selection.use": "Usar"', catalog)
+        self.assertIn('"account.spaces.selection.selected": "Em uso"', catalog)
+        self.assertIn('"account.spaces.selection.use": "Use"', catalog)
 
 
 if __name__ == "__main__":

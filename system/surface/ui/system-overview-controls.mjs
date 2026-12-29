@@ -856,7 +856,7 @@ export function mountSystemOverviewControls(
       detail: t("system.page.safety.backDetail"),
       value: recoverySnapshot
         ? t(recoverySnapshot.knownGoodSha ? "system.page.safety.ready" : "system.page.safety.missing")
-        : t(!recoveryPort ? "system.overview.card.unavailable" : recoveryMessageId ? "system.page.safety.unread" : "system.updates.manual.pending"),
+        : recoveryPort ? t(recoveryMessageId ? "system.page.safety.unread" : "system.updates.manual.pending") : null,
     })];
     if (updateSnapshot) {
       rows.push(kit.row({
