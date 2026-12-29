@@ -36,6 +36,8 @@ class Page:
             return json.dumps({"ok": True})
         if script is courier.IMAGES:
             return json.dumps(self.pictures if self.turn > 1 else [])
+        if script is courier.ANSWERED:
+            return json.dumps({"text": "Pronto, aqui está."})
         return json.dumps({"data": "aW1n"})
 
 
@@ -61,8 +63,6 @@ class CourierTests(unittest.TestCase):
         value = {}
         if path == "/v1/devices":
             value = [{"primary": True, "online": self.pc}, {"primary": False, "online": True}]
-        elif path == "/v1/triggers":
-            value = {"claimed": self.message(kind=body["kind"], message=body["message"]), "claim_token": "t"}
         elif path.endswith("/claim"):
             value = {"claimed": self.queue.pop(0), "claim_token": "t"} if self.queue else {"claimed": None}
         return io.BytesIO(json.dumps(value).encode())
@@ -123,10 +123,26 @@ class CourierTests(unittest.TestCase):
         self.assertTrue(self.courier.round())
         self.assertEqual(self.page.wrote, ["Uma ideia"])
         self.assertFalse(self.courier.round())
-        self.assertFalse(self.sent("/claim"))
+        self.assertEqual(self.calls, [("/v1/devices", None)])  # nothing of it leaves
         for bad in ("[]", "{", '{"mensagem": 3}'):
             (self.root / courier.OWN).write_text(bad)
             self.assertFalse(self.courier.round())
+
+    def test_the_answer_to_a_request_made_here_stays_here(self) -> None:
+        self.page.pictures = ["https://files.oaiusercontent.com/file-abcdefgh12/x.png"]
+        (self.root / "ordax/forge/device.json").unlink()  # works without the Forge
+        (self.root / courier.OWN).write_text('{"mensagem": "Desenhe"}')
+        self.assertTrue(self.courier.round())
+        folder = self.root / courier.ANSWER
+        value = json.loads((folder / "resposta.json").read_text())
+        self.assertEqual((value["texto"], value["pronto"], value["imagens"]), ("Pronto, aqui está.", True, ["imagem-1"]))
+        self.assertEqual((folder / "imagem-1").read_bytes(), b"img")
+        self.assertEqual(self.calls, [])
+        # Going back to read it writes nothing in the conversation.
+        (self.root / courier.OWN).write_text(json.dumps({"conversa": value["conversa"]}))
+        self.assertTrue(self.courier.round())
+        self.assertEqual(self.page.wrote, ["Desenhe"])
+        self.assertEqual(self.page.opened[-1], value["conversa"])
 
     def test_a_fallen_screen_is_not_repeated(self) -> None:
         marker = self.root / courier.OPENING

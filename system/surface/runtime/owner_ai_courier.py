@@ -13,6 +13,7 @@ click. A message is typed once; in doubt it fails with the reason.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,8 @@ OPENING = Path("ordax/forge/chamada-abrindo")
 # A request made on this very computer: this computer delivers it, PC on or off.
 OWN = Path("ordax/forge/pedido.json")
 MAX_OWN = 20_000
+# Its answer stays here too: text and pictures, never sent anywhere.
+ANSWER = Path("ordax/forge/resposta")
 POLL_SECONDS = 10
 READY_SECONDS = 120
 SEND_SECONDS = 60
@@ -88,6 +91,12 @@ const found = [...document.images].filter((i) => i.complete && i.naturalWidth >=
     && ['chatgpt.com', 'oaiusercontent.com'].some((h) => u.hostname === h || u.hostname.endsWith('.' + h)); } catch { return false; } });
 return JSON.stringify([...new Set(found)]);
 """
+# Only for a request made here, and only into this computer's own answer.
+ANSWERED = """
+const turn = [...document.querySelectorAll('[data-testid^="conversation-turn"], [data-message-author-role="assistant"]')].pop();
+return JSON.stringify({ text: String(turn ? turn.innerText : '').slice(0, 100000) });
+"""
+PAINTING = re.compile(r"(criando|gerando|creating|generating|getting started)[^\n]{0,40}(imagem|image)|quase pronto|almost", re.I)
 FETCH = """
 const answer = await fetch(address, { credentials: 'include' });
 if (!answer.ok) return JSON.stringify({ error: answer.status });
@@ -138,8 +147,10 @@ class AiCourier:
         with self.open(request, timeout=timeout) as answer:
             return json.loads(answer.read() or b"{}")
 
-    def told(self, device: dict, path: str, body: dict, timeout: int = 30) -> bool:
+    def told(self, device: dict | None, path: str, body: dict, timeout: int = 30) -> bool:
         """False: the relay gave the message to someone else, or is gone."""
+        if device is None:
+            return True
         try:
             self.ask(device, "POST", path, body, timeout)
             return True
@@ -158,19 +169,24 @@ class AiCourier:
             value = None
         return value if value in {"reserva", "sempre", "desligado"} else "reserva"
 
-    def own_request(self) -> str | None:
+    def own_request(self) -> dict | None:
         """Taken once: a request that brought trouble is not found again."""
         path = self.root / OWN
         try:
             with open(path, "rb") as stream:
                 raw = stream.read(MAX_OWN + 1)
             path.unlink()
-            text = json.loads(raw).get("mensagem") if len(raw) <= MAX_OWN else None
+            asked = json.loads(raw) if len(raw) <= MAX_OWN else None
+            text, address = asked.get("mensagem"), asked.get("conversa")
         except (OSError, ValueError, AttributeError):
             return None
-        return text.strip() if isinstance(text, str) and text.strip() else None
+        text = text.strip() if isinstance(text, str) else ""
+        # Without a text, it only goes back to read a conversation.
+        if not text and not conversation(address):
+            return None
+        return {"id": "own", "kind": "own", "message": text, "conversation_url": address or "nova"}
 
-    def on_duty(self, device: dict, own: bool = False) -> bool:
+    def on_duty(self, device: dict | None, own: bool = False) -> bool:
         mode = self.mode()
         if mode == "desligado" or (self.root / FROZEN).exists():
             return False
@@ -214,7 +230,7 @@ class AiCourier:
             raise CourierError("O ChatGPT está pedindo uma verificação humana. Abra a Internet e conclua.")
         raise CourierError("O ChatGPT abriu, mas o campo de mensagem não apareceu a tempo. Nada foi enviado.")
 
-    def deliver(self, device: dict, message: dict, token: str) -> str | None:
+    def deliver(self, device: dict | None, message: dict, token: str) -> str | None:
         base = f"/v1/triggers/{message['id']}"
         asked = message.get("conversation_url")
         thread = str(message.get("fio") or "|".join(str(message.get(k) or "") for k in ("requested_by", "task_id", "step_id")))
@@ -236,6 +252,9 @@ class AiCourier:
         known = set(self.images()) if target else set()
         if not self.told(device, f"{base}/phase", {"phase": "typing", "claim_token": token}):
             return None
+        if device is None and not message["message"]:
+            self.follow(device, message, base, set(), thread)
+            return base
         text = message.get("continua") if target and message.get("continua") else message["message"]
         wrote = json.loads(self.page.run(WRITE, {"message": text}, 60) or "{}")
         if not wrote.get("ok"):
@@ -264,7 +283,7 @@ class AiCourier:
             return {}
         return {image_key(a): a for a in found if isinstance(a, str)}
 
-    def follow(self, device: dict, message: dict, base: str, known: set, thread: str) -> None:
+    def follow(self, device: dict | None, message: dict, base: str, known: set, thread: str) -> None:
         """Until the AI stops writing: keep the address and the pictures it made."""
         step = message.get("kind") in {"etapa", "retomar", "conversa"}
         limit = self.clock() + TURN_SECONDS
@@ -273,7 +292,7 @@ class AiCourier:
         alive = self.clock()
         while self.clock() < limit and not self.stopping.is_set():
             self.sleep(4)
-            if self.clock() - alive > 60:
+            if device is not None and self.clock() - alive > 60:
                 alive = self.clock()
                 self.still_here(device)
             state = self.state()
@@ -300,18 +319,55 @@ class AiCourier:
                 if self.keep_image(device, base, key, source) or waiting[key] > 8:
                     known.add(key)
             quiet = 0 if busy or pending or not state else quiet + 1
-            if quiet >= (4 if saw else 20):
+            if device is None:
+                # A picture is painted after the "stop" button is gone.
+                text = self.answered()
+                self.write_answer(address, text, False)
+                if PAINTING.search(text[-400:]) and quiet < 90:
+                    continue
+            if quiet >= (4 if saw and device is not None else 20):
                 break
+        if device is None:
+            self.write_answer(address, self.answered(), True)
         if step:
             self.told(device, f"{base}/turno", {})
 
-    def keep_image(self, device: dict, base: str, key: str, source: str) -> bool:
+    def answered(self) -> str:
+        try:
+            return str(json.loads(self.page.run(ANSWERED, {}) or "{}").get("text") or "")
+        except (ValueError, AttributeError, CourierError):
+            return ""
+
+    def write_answer(self, address: str | None, text: str, done: bool, error: str | None = None) -> None:
+        folder = self.root / ANSWER
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        value = {"conversa": address, "texto": text, "pronto": done, "erro": error,
+                 "imagens": sorted(p.name for p in folder.glob("imagem-*"))}
+        temporary = folder / ".resposta.tmp"
+        temporary.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, folder / "resposta.json")
+
+    def keep_here(self, data: str) -> bool:
+        folder = self.root / ANSWER
+        try:
+            picture = base64.b64decode(data, validate=True)
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            count = len(list(folder.glob("imagem-*")))
+            if count < 20:
+                (folder / f"imagem-{count + 1}").write_bytes(picture)
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def keep_image(self, device: dict | None, base: str, key: str, source: str) -> bool:
         try:
             data = json.loads(self.page.run(FETCH, {"address": source}, 60) or "{}").get("data")
         except (ValueError, CourierError):
             return False
         if not isinstance(data, str) or not data or len(data) > MAX_IMAGE_BASE64:
             return False
+        if device is None:
+            return self.keep_here(data)
         return self.told(device, f"{base}/imagem", {"content_base64": data, "chave": key}, 120)
 
     def still_here(self, device: dict) -> None:
@@ -328,17 +384,16 @@ class AiCourier:
     # -- the round ---------------------------------------------------------
     def round(self) -> bool:
         """One look at the queue. True when a message was handled."""
-        device = _device(self.root)
         own = (self.root / OWN).exists()
-        if device is None or not self.on_duty(device, own):
+        device = None if own else _device(self.root)
+        if not own and device is None or not self.on_duty(device, own):
             return False
         self.note("on duty: a request made here" if own
                   else "on duty: the main computer is off the air" if self.mode() == "reserva" else "on duty")
         if own:
-            text = self.own_request()
-            answer = {} if text is None else self.ask(device, "POST", "/v1/triggers", {
-                "kind": "conversa", "service": UNIT["service"], "account": UNIT["account"], "message": text, "conversation_url": "nova"})
-            message, token = answer.get("claimed"), answer.get("claim_token")
+            message, token = self.own_request(), "own"
+            for old in (self.root / ANSWER).glob("*"):
+                old.unlink(missing_ok=True)
         elif self.held is not None:
             (message, token), self.held = self.held, None
         else:
@@ -352,6 +407,8 @@ class AiCourier:
         except (CourierError, KeyError, ValueError) as exc:
             reason = str(exc) if isinstance(exc, CourierError) else "O pedido chegou incompleto. Nada foi enviado."
             self.note(f"not delivered: {reason}")
+            if own:
+                self.write_answer(None, "", True, reason)
             self.told(device, f"/v1/triggers/{message.get('id')}", {"state": "failed", "error": reason, "claim_token": token})
         finally:
             self.page.close()
