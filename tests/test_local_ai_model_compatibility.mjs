@@ -79,7 +79,7 @@ test("Store Model UI offers compatibility check only, not fabricated lifecycle b
     append(...children) { this.children.push(...children); }
     setAttribute(k, v) { this.attributes[k] = v; }
   }
-  const doc = { createElement(tag) { return new FakeNode(tag); } };
+  const doc = { createElement(tag) { return new FakeNode(tag); }, createElementNS(_space, tag) { return new FakeNode(tag); } };
   const root = new FakeNode("main");
   appendStoreLocalAiModels(doc, root, {
     t: (key) => key,
@@ -91,8 +91,8 @@ test("Store Model UI offers compatibility check only, not fabricated lifecycle b
   const nodes = all(root);
   const buttons = nodes.filter((x) => x.tag === "button");
   assert.equal(buttons.length, 2);
-  assert.equal(buttons[0].dataset.storeModelsRefresh, "true");
-  assert.equal(buttons[1].dataset.storeModelSystemUpdates, "true");
+  assert.equal(buttons[1].dataset.storeModelsRefresh, "true");
+  assert.equal(buttons[0].dataset.storeModelSystemUpdates, "true");
   assert.equal(nodes.some((x) => x.dataset.storeOperation || x.dataset.storeAppId), false);
   assert.equal(nodes.find((x) => x.dataset.storeModelsView === "true").dataset.storeModelAuthority, "none");
 });

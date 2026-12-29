@@ -97,7 +97,9 @@ test("checkbox/radio have one owner per sheet with size floor and themed accent"
     if (rel.endsWith(".css")) continue;
     sites += (body.match(/type\s*=\s*["']checkbox["']|\.type\s*=\s*["']checkbox["']/g) ?? []).length;
   }
-  assert.equal(sites, 11, "checkbox inventory changed; re-audit label wrapping");
+  // The account's boxes come from one builder, always inside its label.
+  assert.match(text.get("ui/account-overview-controls.mjs"), /label\.append\(input, node\(documentObject, "span", "", text\)\)/);
+  assert.equal(sites, 10, "checkbox inventory changed; re-audit label wrapping");
   assert.match(text.get("ui/owner-notes-controls.mjs"),
     /checkbox\.setAttribute\("aria-label", task\.title\)/);
 });

@@ -1725,6 +1725,24 @@ async function start() {
         return next !== null;
       },
     },
+    {
+      // What the application list already shows, so both always agree.
+      list: () => [...root.querySelectorAll("[data-app-launcher] [data-launch-app]")]
+        .filter((tile) => !tile.hidden && tile.dataset.launchApp !== "store")
+        .map((tile) => {
+          const mark = tile.querySelector(".ordax-app-mark");
+          const icon = mark?.cloneNode(true) ?? null;
+          icon?.style.setProperty("--app-tile", getComputedStyle(mark).getPropertyValue("--app-tile"));
+          return {
+            appId: tile.dataset.launchApp,
+            title: tile.querySelector("strong")?.textContent ?? tile.dataset.launchApp,
+            summary: tile.querySelector("small")?.textContent ?? "",
+            icon,
+            // Fixed on the shelf by the system: nothing to pin.
+            onShelf: root.querySelector(`[data-dock-pinned-app="${tile.dataset.launchApp}"]:not([data-dock-owner-pinned])`) !== null,
+          };
+        }),
+    },
   );
 
 

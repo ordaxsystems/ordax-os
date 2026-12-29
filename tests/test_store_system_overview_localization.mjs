@@ -125,7 +125,7 @@ test("owner-local Store messages exist in all five locales", () => {
   );
   assert.match(
     STORE_SOURCE_MESSAGES["store.ownerLocal.description"],
-    /assinatura não é verificada/u,
+    /Ninguém conferiu a assinatura/u,
   );
 });
 

@@ -158,7 +158,11 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
       const data = await port.list();
       eventsList.textContent = "";
       for (const event of data.events ?? []) {
-        const when = event.occurrenceStart ?? event.start;
+        const start = event.occurrenceStart ?? event.start;
+        // As people read a date; whatever is not one is shown as it came.
+        const moment = new Date(start);
+        const when = Number.isNaN(moment.getTime()) ? start
+          : new Intl.DateTimeFormat(documentObject.documentElement?.lang || undefined, { dateStyle: "medium", timeStyle: "short" }).format(moment);
         eventsList.append(row(translate("calendarContacts.eventRow", { when, title: event.title }),
           () => port.deleteEvent(event.id)));
       }

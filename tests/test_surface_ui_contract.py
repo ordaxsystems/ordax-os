@@ -466,16 +466,16 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("assertWorkspaceMetadataSource", overview)
         self.assertIn("lifecycle.localization", overview)
         self.assertIn('t("account.card.workspace")', overview)
-        self.assertIn('t("account.card.queueDurable.detail")', overview)
-        self.assertIn('t(`account.section.${activeSection}.subtitle`)', overview)
+        self.assertIn('"account.card.queueDurable.detail" : "account.card.queueSession.detail"', overview)
+        self.assertIn('t(`account.section.${activeSection}.title`)', overview)
         account_catalog = ACCOUNT_LOCALIZATION_CATALOG.read_text(encoding="utf-8")
         self.assertIn('"account.card.workspace": "Áreas e apps"', account_catalog)
         self.assertIn(
-            "posição, tamanho, maximização e minimização continuam locais",
+            "o tamanho e o lugar das janelas ficam aqui",
             account_catalog,
         )
-        self.assertIn("sobrevive a reload/reinício", account_catalog)
-        self.assertIn("sem afirmar envio à nuvem", account_catalog)
+        self.assertIn("Continuam aqui mesmo depois de reiniciar", account_catalog)
+        self.assertIn("Isso não quer dizer que foi para a nuvem", account_catalog)
         self.assertNotIn('"Sincronização segura"', overview)
         self.assertNotIn('"Ativa"', overview)
         self.assertIn("createSectionPage(", overview)
@@ -490,8 +490,8 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("registrationPolicy", overview)
         self.assertIn("registrationLegalAccepted", overview)
         self.assertIn("data-account-registration-legal-acceptance", overview)
-        self.assertIn('t("account.registration.legal.privacy")', overview)
-        self.assertIn('t("account.registration.legal.terms")', overview)
+        self.assertIn('legalLink(registrationPolicy.privacy, "account.registration.legal.privacy")', overview)
+        self.assertIn('legalLink(registrationPolicy.terms, "account.registration.legal.terms")', overview)
         self.assertIn("../../surface/ui/account.css", native_html)
         self.assertNotIn("adapters/native", overview)
         self.assertNotIn("adapters/web", overview)

@@ -103,10 +103,11 @@ test("muted tokens clear the text floor only at full opacity", async () => {
 });
 
 test("unavailable and pending state is marked without a fade", async () => {
-  const account = await read("system/surface/ui/account.css");
-  assert.match(account, /data-state="unavailable"\] \{\n  border-style: dashed;/);
-  assert.match(account, /data-availability="blocked"\] \{\n  border-style: dashed;/);
-  assert.doesNotMatch(account, /unavailable"\] \{\n  opacity/);
+  // Page rows say their state in words beside the name, at full ink.
+  const account = await read("system/surface/ui/account-overview-controls.mjs");
+  assert.match(account, /t\(`account\.profiles\.state\.\$\{plan\.state\}`\)/);
+  const page = await read("system/surface/ui/section-page.css");
+  assert.doesNotMatch(page, /(?:unavailable|blocked)"\][^{]*\{[^}]*opacity/);
 
   const store = await read(
     "system/surface/workspace/components/store/presentation/styles.css",

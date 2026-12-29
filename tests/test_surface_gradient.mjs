@@ -97,7 +97,6 @@ test('space cards, ready tiles and tinted radials keep muted text legible', () =
   // Accent tint over the light panel: muted drops below 4.5:1 past 20%.
   for (const [file, marker] of [
     ['system/surface/ui/store.css', 'radial-gradient(ellipse at 90% 35%'],
-    ['system/surface/ui/account.css', 'radial-gradient(circle at 34% 30%'],
   ]) {
     const stops = alphas(read(file), marker);
     assert.ok(stops[0] <= 18, `${marker}: accent tint ${stops[0]}%`);

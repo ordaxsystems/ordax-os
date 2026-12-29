@@ -24,7 +24,7 @@ test('central dock state label is in the accessible name, not only in the title'
 test('legal links are underlined without hover or focus', async () => {
   for (const [path, selector] of [
     ['system/surface/ui/first-run.css', '.ordax-first-run-legal-links a {'],
-    ['system/surface/ui/account.css', '.ordax-account-registration-legal-links a {'],
+    ['system/surface/ui/section-page.css', '.ordax-page-legal > a {'],
   ]) {
     const css = await read(path);
     const rule = css.slice(css.indexOf(selector), css.indexOf('}', css.indexOf(selector)));
@@ -39,5 +39,5 @@ test('status dots keep adjacent state text', async () => {
   assert.match(notifications, /notifications\.level\.\$\{entry\.level\}/);
   assert.match(notifications, /markRead\.hidden = entry\.read;/);
   const account = await read('system/surface/ui/account-overview-controls.mjs');
-  assert.match(account, /"ordax-account-status",\s+sessionLabel\(sessionSnapshot, t\)/);
+  assert.match(account, /detail: sessionDescription\(sessionSnapshot, t\)/);
 });

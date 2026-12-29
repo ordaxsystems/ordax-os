@@ -1,3 +1,4 @@
+import { createPageKit } from "./page-kit.mjs";
 import { createSectionPage, captureSectionNavigationScroll, restoreSectionNavigationScroll, restoreSectionFocusFallback } from "./section-navigation.mjs";
 import { markSurfaceFeedback } from "./surface-feedback.mjs";
 import { withIdentityActionTimeout } from "./identity-action-timeout.mjs";
@@ -84,12 +85,6 @@ function node(documentObject, tag, className, text) {
   return element;
 }
 
-function sessionLabel(snapshot, t) {
-  if (snapshot.state === "signed-in") return t("account.identity.signedIn");
-  if (snapshot.state === "signed-out") return t("account.identity.signedOut");
-  return t("account.identity.unavailable");
-}
-
 function sessionDescription(snapshot, t) {
   if (snapshot.state === "signed-in") {
     return t("account.identity.description.signedIn");
@@ -108,18 +103,6 @@ function desiredAction(session, actions) {
     return "sign-out";
   }
   return null;
-}
-
-function appendStateCard(documentObject, container, label, value, detail, state = "neutral") {
-  const card = node(documentObject, "article", "ordax-account-card");
-  card.dataset.state = state;
-  card.append(
-    node(documentObject, "span", "ordax-account-card-label", label),
-    node(documentObject, "strong", "ordax-account-card-value", value),
-    node(documentObject, "small", "ordax-account-card-detail", detail),
-  );
-  container.append(card);
-  return card;
 }
 
 export function mountAccountOverviewControls(
@@ -392,265 +375,175 @@ export function mountAccountOverviewControls(
     }
   };
 
-  const renderIdentity = (view) => {
-    const section = node(documentObject, "section", "ordax-account-section");
-    const heading = node(documentObject, "div", "ordax-account-section-heading");
-    const copy = node(documentObject, "div");
-    copy.append(
-      node(documentObject, "h4", "ordax-account-section-title", t("account.identity.title")),
-      node(
-        documentObject,
-        "p",
-        "ordax-account-subtitle",
-        sessionDescription(sessionSnapshot, t),
-      ),
-    );
+  const kit = createPageKit(documentObject);
+  const note = (text, tone = "information") => markSurfaceFeedback(node(documentObject, "p", "ordax-page-note", text), tone);
+  const actionRow = (...items) => {
+    const row = node(documentObject, "div", "ordax-page-actions");
+    row.append(...items);
+    return row;
+  };
+  const field = (labelText, input) => {
+    const label = node(documentObject, "label", "ordax-page-field");
+    input.classList.add("ordax-page-input");
+    label.append(node(documentObject, "span", "", labelText), input);
+    return label;
+  };
+  const link = (text, href, data = {}) => {
+    const element = node(documentObject, "a", "ordax-page-action", text);
+    element.href = href;
+    Object.assign(element.dataset, data);
+    return element;
+  };
+  const check = (text, { checked, disabled, data }) => {
+    const label = node(documentObject, "label", "ordax-page-check");
+    const input = documentObject.createElement("input");
+    input.type = "checkbox";
+    input.checked = checked;
+    input.disabled = disabled;
+    Object.assign(input.dataset, data);
+    label.append(input, node(documentObject, "span", "", text));
+    return label;
+  };
 
-    const status = node(
-      documentObject,
-      "span",
-      "ordax-account-status",
-      sessionLabel(sessionSnapshot, t),
-    );
-    status.dataset.state = sessionSnapshot.state;
-    heading.append(copy, status);
-    section.append(heading);
+  /** E-mail and password, and the documents of whoever is creating an account. */
+  const renderCredentials = () => {
+    const emailInput = documentObject.createElement("input");
+    emailInput.type = "email";
+    emailInput.autocomplete = "email";
+    emailInput.maxLength = 320;
+    emailInput.value = credentialEmailDraft;
+    emailInput.dataset.accountCredentialEmail = "";
+    emailInput.disabled = pendingAction !== null;
+    const passwordInput = documentObject.createElement("input");
+    passwordInput.type = "password";
+    passwordInput.autocomplete = "current-password";
+    passwordInput.maxLength = 1024;
+    passwordInput.value = credentialPasswordDraft;
+    passwordInput.dataset.accountCredentialPassword = "";
+    passwordInput.disabled = pendingAction !== null;
+    const form = node(documentObject, "div", "ordax-page-form");
+    form.append(field(t("account.credentials.email"), emailInput), field(t("account.credentials.password"), passwordInput));
 
-    if (sessionSnapshot.state === "signed-in") {
-      const identity = node(documentObject, "div", "ordax-account-identity");
-      const avatar = node(
-        documentObject,
-        "span",
-        "ordax-account-avatar",
-        sessionSnapshot.displayName.trim().slice(0, 1).toLocaleUpperCase() || "O",
+    const canRegister = isIdentityActionSupported(actionsSnapshot, "register");
+    if (registrationPolicy && canRegister) {
+      const legal = node(documentObject, "div", "ordax-page-legal");
+      const legalLink = (document, labelId) => {
+        const element = documentObject.createElement("a");
+        element.href = document.url;
+        element.target = "_blank";
+        element.rel = "noopener noreferrer";
+        element.textContent = `${t(labelId)} · v${document.version} · ${document.effectiveDate}`;
+        return element;
+      };
+      legal.append(
+        node(documentObject, "small", "", t("account.registration.legal.detail")),
+        legalLink(registrationPolicy.privacy, "account.registration.legal.privacy"),
+        legalLink(registrationPolicy.terms, "account.registration.legal.terms"),
+        check(t("account.registration.legal.accept"), {
+          checked: registrationLegalAccepted, disabled: pendingAction !== null, data: { accountRegistrationLegalAcceptance: "" },
+        }),
       );
-      const identityCopy = node(documentObject, "div", "ordax-account-identity-copy");
-      const identityName = node(documentObject, "strong", "", sessionSnapshot.displayName);
-      identityName.title = sessionSnapshot.displayName;
-      const identitySubject = node(
-        documentObject,
-        "small",
-        "",
-        t("account.identity.subject", { subjectId: sessionSnapshot.subjectId }),
-      );
-      identitySubject.title = identitySubject.textContent;
-      identityCopy.append(identityName, identitySubject);
-      identity.append(avatar, identityCopy);
-      section.append(identity);
+      form.append(legal);
     }
 
-    const action = desiredAction(sessionSnapshot, actionsSnapshot);
-    const actions = node(documentObject, "div", "ordax-account-actions");
-
-    if (sessionSnapshot.state === "signed-out" && credentialsPort) {
-      const form = node(documentObject, "div", "ordax-account-credential-form");
-
-      const emailLabel = node(documentObject, "label", "ordax-account-field");
-      emailLabel.append(node(documentObject, "span", "", t("account.credentials.email")));
-      const emailInput = documentObject.createElement("input");
-      emailInput.type = "email";
-      emailInput.autocomplete = "email";
-      emailInput.maxLength = 320;
-      emailInput.value = credentialEmailDraft;
-      emailInput.dataset.accountCredentialEmail = "";
-      emailInput.disabled = pendingAction !== null;
-      emailLabel.append(emailInput);
-
-      const passwordLabel = node(documentObject, "label", "ordax-account-field");
-      passwordLabel.append(node(documentObject, "span", "", t("account.credentials.password")));
-      const passwordInput = documentObject.createElement("input");
-      passwordInput.type = "password";
-      passwordInput.autocomplete = "current-password";
-      passwordInput.maxLength = 1024;
-      passwordInput.value = credentialPasswordDraft;
-      passwordInput.dataset.accountCredentialPassword = "";
-      passwordInput.disabled = pendingAction !== null;
-      passwordLabel.append(passwordInput);
-
-      form.append(emailLabel, passwordLabel);
-
-      if (
-        registrationPolicy
-        && isIdentityActionSupported(actionsSnapshot, "register")
-      ) {
-        const legal = node(documentObject, "div", "ordax-account-registration-legal");
-        legal.append(
-          node(documentObject, "strong", "", t("account.registration.legal.title")),
-          node(documentObject, "small", "", t("account.registration.legal.detail")),
-        );
-
-        const links = node(documentObject, "div", "ordax-account-registration-legal-links");
-        const privacy = documentObject.createElement("a");
-        privacy.href = registrationPolicy.privacy.url;
-        privacy.target = "_blank";
-        privacy.rel = "noopener noreferrer";
-        privacy.textContent = `${t("account.registration.legal.privacy")} · v${registrationPolicy.privacy.version} · ${registrationPolicy.privacy.effectiveDate}`;
-        const terms = documentObject.createElement("a");
-        terms.href = registrationPolicy.terms.url;
-        terms.target = "_blank";
-        terms.rel = "noopener noreferrer";
-        terms.textContent = `${t("account.registration.legal.terms")} · v${registrationPolicy.terms.version} · ${registrationPolicy.terms.effectiveDate}`;
-        links.append(privacy, terms);
-
-        const acceptance = node(documentObject, "label", "ordax-account-registration-legal-acceptance");
-        const checkbox = documentObject.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.checked = registrationLegalAccepted;
-        checkbox.dataset.accountRegistrationLegalAcceptance = "";
-        checkbox.disabled = pendingAction !== null;
-        acceptance.append(
-          checkbox,
-          node(documentObject, "span", "", t("account.registration.legal.accept")),
-        );
-        legal.append(links, acceptance);
-        form.append(legal);
-      }
-
-      section.append(form);
-
-      const signIn = node(
-        documentObject,
-        "button",
-        "ordax-account-action ordax-account-action-primary",
-        pendingAction === "sign-in" ? t("account.action.signingIn") : t("account.action.signIn"),
-      );
-      signIn.type = "button";
-      signIn.dataset.accountIdentityAction = "sign-in";
-      signIn.disabled = pendingAction !== null || !isIdentityActionSupported(actionsSnapshot, "sign-in");
-      actions.append(signIn);
-
-      if (isIdentityActionSupported(actionsSnapshot, "register")) {
-        const register = node(
-          documentObject,
-          "button",
-          "ordax-account-action",
-          pendingAction === "register" ? t("account.action.registering") : t("account.action.register"),
-        );
-        register.type = "button";
-        register.dataset.accountIdentityAction = "register";
-        register.disabled = (
+    const actions = actionRow(kit.button(t(pendingAction === "sign-in" ? "account.action.signingIn" : "account.action.signIn"), {
+      primary: true, data: { accountIdentityAction: "sign-in" },
+      disabled: pendingAction !== null || !isIdentityActionSupported(actionsSnapshot, "sign-in"),
+    }));
+    if (canRegister) {
+      actions.append(kit.button(t(pendingAction === "register" ? "account.action.registering" : "account.action.register"), {
+        data: { accountIdentityAction: "register" },
+        disabled: (
           pendingAction !== null
           || registrationPolicyPending
           || !registrationPolicy
           || !registrationLegalAccepted
-        );
-        actions.append(register);
-      } else if (hostedSignupAllowed) {
-        const hostedRegistration = node(documentObject, "a", "ordax-account-action", t("account.action.hostedRegister"));
-        hostedRegistration.href = HOSTED_ACCOUNT_SIGNUP_URL;
-        hostedRegistration.target = "_blank";
-        hostedRegistration.rel = "noopener noreferrer";
-        hostedRegistration.dataset.accountHostedSignup = "";
-        actions.append(hostedRegistration);
-      } else {
-        actions.append(node(documentObject, "small", "ordax-account-status", t("account.registration.unavailable")));
-      }
-    } else if (action) {
-      const label = pendingAction === action
-        ? action === "sign-in"
-          ? t("account.action.signingIn")
-          : t("account.action.signingOut")
-        : action === "sign-in"
-          ? t("account.action.signIn")
-          : t("account.action.signOut");
-      const button = node(documentObject, "button", "ordax-account-action ordax-account-action-primary", label);
-      button.type = "button";
-      button.dataset.accountIdentityAction = action;
-      button.disabled = pendingAction !== null;
-      actions.append(button);
-    } else {
-      actions.append(
-        node(
-          documentObject,
-          "span",
-          "ordax-account-action-note",
-          sessionSnapshot.state === "unavailable"
-            ? t("account.action.unavailable")
-            : t("account.action.none"),
         ),
-      );
+      }));
+    } else if (hostedSignupAllowed) {
+      const hostedRegistration = link(t("account.action.hostedRegister"), HOSTED_ACCOUNT_SIGNUP_URL, { accountHostedSignup: "" });
+      hostedRegistration.target = "_blank";
+      hostedRegistration.rel = "noopener noreferrer";
+      actions.append(hostedRegistration);
+    } else {
+      actions.append(node(documentObject, "small", "ordax-page-note", t("account.registration.unavailable")));
     }
-    if (sessionSnapshot.state === "signed-in") {
-      const exportLink = node(
-        documentObject,
-        "a",
-        "ordax-account-action",
-        t("account.action.exportData"),
-      );
-      exportLink.href = "/account/export";
-      exportLink.download = "ordax-account-export.json";
-      exportLink.dataset.accountExport = "";
-      exportLink.setAttribute("aria-label", t("account.action.exportDataAria"));
-      actions.append(exportLink);
-    }
+    form.append(actions);
+    return kit.group(t("account.action.signIn"), [form]);
+  };
 
-    section.append(actions);
+  /** Closing the account: apart from everything else, and never one click away. */
+  const renderCloseAccount = () => {
+    const passwordInput = documentObject.createElement("input");
+    passwordInput.type = "password";
+    passwordInput.autocomplete = "current-password";
+    passwordInput.maxLength = 1024;
+    passwordInput.value = closePasswordDraft;
+    passwordInput.dataset.accountClosePassword = "";
+    passwordInput.disabled = pendingClose;
+    const form = node(documentObject, "div", "ordax-page-form");
+    form.append(
+      note(t("account.lifecycle.close.detail")),
+      field(t("account.lifecycle.close.password"), passwordInput),
+      check(t("account.lifecycle.close.confirm"), {
+        checked: closeConfirmationChecked, disabled: pendingClose, data: { accountCloseConfirmation: "" },
+      }),
+      kit.button(t(pendingClose ? "account.lifecycle.close.closing" : "account.lifecycle.close.action"), {
+        data: { accountCloseAction: "" },
+        disabled: (
+          pendingClose
+          || !closeConfirmationChecked
+          || closePasswordDraft.length < 1
+        ),
+      }),
+    );
+    const details = kit.details(t("account.lifecycle.close.title"), [form]);
+    details.open = pendingClose || closeConfirmationChecked || closePasswordDraft.length > 0;
+    return details;
+  };
 
+  const renderIdentity = (view) => {
+    const signedIn = sessionSnapshot.state === "signed-in";
+    const action = desiredAction(sessionSnapshot, actionsSnapshot);
+    const notes = [];
     // The close confirmation must outlive the sign-out it causes: rendering
     // it only inside the signed-in lifecycle section made success invisible.
-    if (closeMessage) {
-      section.append(
-        markSurfaceFeedback(node(documentObject, "p", "ordax-account-message", closeMessage), closeMessageTone),
-      );
+    if (closeMessage) notes.push(note(closeMessage, closeMessageTone));
+    if (actionMessage) notes.push(note(actionMessage, "attention"));
+    const status = kit.status({
+      // Without an account everything here still works: that is not a problem.
+      state: "ok",
+      title: signedIn ? sessionSnapshot.displayName.trim() || t("account.identity.title") : t("account.page.local"),
+      detail: sessionDescription(sessionSnapshot, t),
+      notes,
+      action: signedIn && action ? kit.button(t(pendingAction === action ? "account.action.signingOut" : "account.action.signOut"), {
+        data: { accountIdentityAction: action }, disabled: pendingAction !== null,
+      }) : null,
+    });
+    status.dataset.accountSession = sessionSnapshot.state;
+    if (signedIn) status.title = t("account.identity.subject", { subjectId: sessionSnapshot.subjectId });
+    view.append(status);
+
+    if (sessionSnapshot.state === "signed-out" && credentialsPort) view.append(renderCredentials());
+    else if (action === "sign-in") {
+      view.append(actionRow(kit.button(t(pendingAction === action ? "account.action.signingIn" : "account.action.signIn"), {
+        primary: true, data: { accountIdentityAction: action }, disabled: pendingAction !== null,
+      })));
     }
 
-    if (
-      sessionSnapshot.state === "signed-in"
-      && accountLifecycleSnapshot
-      && isAccountLifecycleActionSupported(accountLifecycleSnapshot, "close-account")
-    ) {
-      const lifecycleSection = node(documentObject, "section", "ordax-account-lifecycle");
-      lifecycleSection.append(
-        node(documentObject, "strong", "ordax-account-section-title", t("account.lifecycle.close.title")),
-        node(documentObject, "p", "ordax-account-subtitle", t("account.lifecycle.close.detail")),
-      );
-
-      const passwordLabel = node(documentObject, "label", "ordax-account-field");
-      passwordLabel.append(node(documentObject, "span", "", t("account.lifecycle.close.password")));
-      const passwordInput = documentObject.createElement("input");
-      passwordInput.type = "password";
-      passwordInput.autocomplete = "current-password";
-      passwordInput.maxLength = 1024;
-      passwordInput.value = closePasswordDraft;
-      passwordInput.dataset.accountClosePassword = "";
-      passwordInput.disabled = pendingClose;
-      passwordLabel.append(passwordInput);
-
-      const confirmation = node(documentObject, "label", "ordax-account-registration-legal-acceptance");
-      const confirmationInput = documentObject.createElement("input");
-      confirmationInput.type = "checkbox";
-      confirmationInput.checked = closeConfirmationChecked;
-      confirmationInput.dataset.accountCloseConfirmation = "";
-      confirmationInput.disabled = pendingClose;
-      confirmation.append(
-        confirmationInput,
-        node(documentObject, "span", "", t("account.lifecycle.close.confirm")),
-      );
-
-      const closeButton = node(
-        documentObject,
-        "button",
-        "ordax-account-action",
-        pendingClose
-          ? t("account.lifecycle.close.closing")
-          : t("account.lifecycle.close.action"),
-      );
-      closeButton.type = "button";
-      closeButton.dataset.accountCloseAction = "";
-      closeButton.disabled = (
-        pendingClose
-        || !closeConfirmationChecked
-        || closePasswordDraft.length < 1
-      );
-
-      lifecycleSection.append(passwordLabel, confirmation, closeButton);
-      section.append(lifecycleSection);
+    if (!signedIn) {
+      view.append(kit.group(t("account.page.gives"), ["sync", "memory"].map((id) => kit.row({
+        label: t(`account.page.gives.${id}`), detail: t(`account.page.gives.${id}.detail`),
+      }))));
+      return;
     }
-
-    if (actionMessage) {
-      section.append(markSurfaceFeedback(node(documentObject, "p", "ordax-account-message", actionMessage), "attention"));
+    const exportLink = link(t("account.action.exportData"), "/account/export", { accountExport: "" });
+    exportLink.download = "ordax-account-export.json";
+    exportLink.setAttribute("aria-label", t("account.action.exportDataAria"));
+    view.append(kit.group("", [kit.row({ label: t("account.page.yourData"), detail: t("account.page.yourData.detail"), control: exportLink })]));
+    if (accountLifecycleSnapshot && isAccountLifecycleActionSupported(accountLifecycleSnapshot, "close-account")) {
+      view.append(renderCloseAccount());
     }
-    view.append(section);
   };
 
   // Spaces are local first: an account only synchronizes them. Without a
@@ -676,307 +569,190 @@ export function mountAccountOverviewControls(
   };
 
   const renderSpaces = (view) => {
-    const section = node(documentObject, "section", "ordax-account-section");
-    section.append(
-      node(documentObject, "h4", "ordax-account-section-title", t("account.spaces.title")),
-      node(documentObject, "p", "ordax-account-subtitle", t("account.spaces.subtitle")),
-    );
-
     if (!spacesPort || !spacesSnapshot) {
-      const grid = node(documentObject, "div", "ordax-account-grid");
-      appendStateCard(
-        documentObject,
-        grid,
-        t("account.spaces.status"),
-        t("account.spaces.unavailable"),
-        t("account.spaces.unavailable.detail"),
-        "unavailable",
-      );
-      section.append(grid);
-      view.append(section);
+      view.append(kit.status({ state: "attention", title: t("account.spaces.unavailable"), detail: t("account.spaces.unavailable.detail") }));
       return;
     }
+    const loading = spacesSnapshot.state === "loading" || spacesSnapshot.state === "idle";
+    const spaceContext = authorizedSpaces();
+    const active = spaceContext.activeSpace;
+    const notes = [];
+    if (createMessage) notes.push(note(createMessage, createMessageTone));
+    if (spacesSnapshot.state === "error") notes.push(note(t("account.spaces.error"), "attention"));
+    if (spaceMessage) notes.push(note(spaceMessage, "attention"));
+    const status = kit.status({
+      state: loading ? "working" : spacesSnapshot.state === "ready" ? "ok" : "attention",
+      title: loading ? t("account.spaces.loading") : active ? active.name
+        : t(spaceContext.ready ? "account.spaces.switcher.noSelection" : "account.spaces.unavailable"),
+      detail: active ? t("account.page.space.here") : t("account.spaces.subtitle"),
+      notes,
+      action: kit.button(t(spacesSnapshot.state === "loading" ? "account.spaces.refreshing" : "account.spaces.refresh"), {
+        data: { accountSpacesRefresh: "" }, disabled: spacesSnapshot.state === "loading",
+      }),
+    });
+    if (loading) status.setAttribute("aria-busy", "true");
+    view.append(status);
 
-    const actions = node(documentObject, "div", "ordax-account-actions");
-    const refresh = node(
-      documentObject,
-      "button",
-      "ordax-account-action",
-      spacesSnapshot.state === "loading"
-        ? t("account.spaces.refreshing")
-        : t("account.spaces.refresh"),
-    );
-    refresh.type = "button";
-    refresh.dataset.accountSpacesRefresh = "";
-    refresh.disabled = spacesSnapshot.state === "loading";
-    actions.append(refresh);
-    section.append(actions);
+    if (spaceContext.ready) {
+      view.append(kit.group(t("account.spaces.title"), spaceContext.visibleSpaces.length === 0
+        ? [kit.row({ label: t("account.spaces.empty") })]
+        : spaceContext.visibleSpaces.map((space) => renderSpace(space, active?.id === space.id))));
+    }
 
     // An unresolved creation must remain recoverable even if its catalog
     // refresh failed. Never offer a fresh creation while catalog is unavailable.
     if (spaceCreatePort && CREATABLE_SPACE_TYPES.length > 0
         && (spacesSnapshot.state === "ready" || createUnconfirmed)) {
-      const form = node(documentObject, "form", "ordax-account-section ordax-account-space-create-form");
-      // Custom localized feedback owns validation; the host bubble
-      // (host locale, no live region) must never be the message.
-      form.noValidate = true;
-      form.dataset.accountSpaceCreate = "";
-      form.dataset.accountSpaceRecovery = String(createUnconfirmed);
-      form.append(
-        node(documentObject, "h5", "ordax-account-section-title", t("account.spaces.create.title")),
-        node(documentObject, "p", "ordax-account-subtitle",
-          t("account.spaces.create.description")),
-      );
-      const nameField = node(documentObject, "label", "ordax-account-field");
-      const nameInput = documentObject.createElement("input");
-      nameInput.type = "text";
-      nameInput.required = true;
-      nameInput.maxLength = 120;
-      nameInput.value = createNameDraft;
-      nameInput.autocomplete = "off";
-      nameInput.setAttribute("spellcheck", "false");
-      nameInput.dataset.accountSpaceCreateName = "";
-      nameField.append(node(documentObject, "span", "", t("account.spaces.create.name")), nameInput);
-      const typeField = node(documentObject, "label", "ordax-account-field");
-      const typeInput = documentObject.createElement("select");
-      typeInput.dataset.accountSpaceCreateType = "";
-      typeInput.required = true;
-      typeInput.disabled = createPending || createUnconfirmed;
-      for (const type of CREATABLE_SPACE_TYPES) {
-        const option = node(documentObject, "option", "", t(type.labelId));
-        option.value = type.key;
-        typeInput.append(option);
-      }
-      typeInput.value = createTypeDraft;
-      typeField.append(node(documentObject, "span", "", t("account.spaces.create.type")), typeInput);
-      const submit = node(documentObject, "button", "ordax-account-action ordax-account-action-primary",
-        createPending ? t("account.spaces.create.pending")
-          : createReceipt ? t("account.spaces.refresh") : t("account.spaces.create.title"));
-      submit.type = "submit";
-      // Pending catalog reads cannot be raced by a second recovery attempt.
-      submit.disabled = createPending || spacesSnapshot.state === "loading"
-        || normalizeDisplayName(createNameDraft).length === 0;
-      if (createUnconfirmed) {
-        submit.setAttribute("aria-label", t("account.spaces.create.retryUnconfirmed"));
-      }
-      nameInput.disabled = createPending || createUnconfirmed;
-      form.append(nameField, typeField, submit);
-      section.append(form);
+      view.append(renderSpaceCreate());
     } else if (!spaceCreatePort) {
-      section.append(node(documentObject, "p", "ordax-account-message",
-        t("account.spaces.create.unavailable")));
-    }
-    if (createMessage) {
-      section.append(markSurfaceFeedback(
-        node(documentObject, "p", "ordax-account-message", createMessage), createMessageTone));
-    }
-
-    if (spacesSnapshot.state === "loading" || spacesSnapshot.state === "idle") {
-      section.setAttribute("aria-busy", "true"); const loadingNote = node(documentObject, "p", "ordax-account-message", t("account.spaces.loading")); loadingNote.setAttribute("role", "status"); section.append(loadingNote);
-      view.append(section);
-      return;
-    }
-    if (spacesSnapshot.state === "error") {
-      section.append(markSurfaceFeedback(node(documentObject, "p", "ordax-account-message", t("account.spaces.error")), "attention"));
-      view.append(section);
-      return;
-    }
-    if (spacesSnapshot.state !== "ready") {
-      section.append(node(documentObject, "p", "ordax-account-message", t("account.spaces.unavailable.detail")));
-      view.append(section);
-      return;
-    }
-    const spaceContext = authorizedSpaces();
-    if (!spaceContext.ready) {
-      section.append(node(documentObject, "p", "ordax-account-message", t("account.spaces.unavailable.detail")));
-      view.append(section);
-      return;
-    }
-    if (spaceContext.visibleSpaces.length === 0) {
-      section.append(node(documentObject, "p", "ordax-account-message", t("account.spaces.empty")));
-      view.append(section);
-      return;
-    }
-
-    const grid = node(documentObject, "div", "ordax-account-grid");
-    for (const space of spaceContext.visibleSpaces) {
-      const access = sessionSnapshot.state !== "signed-in"
-        || space.ownerId === sessionSnapshot.subjectId
-        ? t("account.spaces.access.owner")
-        : t("account.spaces.access.member");
-      const kind = t(`account.spaces.kind.${space.kind}`);
-      const state = t(`account.spaces.state.${space.state}`);
-      const presentation = describeSpacePresentation(space);
-      const semanticType = presentation.typeLabelId === null
-        ? null
-        : t(presentation.typeLabelId);
-      const detail = semanticType === null
-        ? t("account.spaces.card.detail", { kind, state, access })
-        : t("account.spaces.card.detailType", { type: semanticType, kind, state, access });
-      const isSelected = spaceContext.activeSpace?.id === space.id;
-      const card = appendStateCard(
-        documentObject,
-        grid,
-        t("account.spaces.card.label"),
-        space.name,
-        detail,
-        isSelected ? "available" : space.state === "active" ? "available" : "neutral",
-      );
-      card.classList.add("ordax-account-space-card");
-      card.dataset.spaceKind = space.kind;
-      card.dataset.selected = String(isSelected);
-      card.dataset.spaceState = space.state;
-      card.dataset.spaceType = presentation.typeKey ?? "";
-      card.dataset.spaceSemanticSource = presentation.semanticSource;
-      const experience = spaceExperiencePort?.get(space) ?? null;
-      if (experience?.state === "ready" && experience.spaceCardMetrics.length > 0) {
-        const metrics = node(documentObject, "div", "ordax-account-space-metrics");
-        metrics.dataset.spaceDomainMetrics = "";
-        for (const metric of experience.spaceCardMetrics) {
-          const metricCard = node(documentObject, "span", "ordax-account-space-metric");
-          metricCard.dataset.metricId = metric.id;
-          const metricLabel = node(documentObject, "small", "ordax-account-space-metric-label", metric.label);
-          metricLabel.title = metric.label;
-          metricCard.append(
-            metricLabel,
-            node(documentObject, "strong", "ordax-account-space-metric-value", String(metric.value)),
-          );
-          metrics.append(metricCard);
-        }
-        card.append(metrics);
-      }
-      if (spaceSelectionPort && space.state === "active") {
-        const cardActions = node(documentObject, "div", "ordax-account-actions");
-        const select = node(
-          documentObject,
-          "button",
-          isSelected
-            ? "ordax-account-action ordax-account-action-primary"
-            : "ordax-account-action",
-          isSelected
-            ? t("account.spaces.selection.selected")
-            : t("account.spaces.selection.use"),
-        );
-        select.type = "button";
-        select.dataset.accountSpaceSelect = space.id;
-        select.disabled = isSelected || spaceSelectionSnapshot?.state === "unavailable" || pendingProfileAction !== null;
-        if (isSelected) select.setAttribute("aria-current", "true");
-        cardActions.append(select);
-        card.append(cardActions);
-      }
-    }
-    section.append(grid);
-    if (spaceMessage) {
-      section.append(markSurfaceFeedback(node(documentObject, "p", "ordax-account-message", spaceMessage), "attention"));
+      view.append(node(documentObject, "p", "ordax-page-note", t("account.spaces.create.unavailable")));
     }
     // A Profile Pack is a technical composition of the selected Space, not a
     // separately navigable product or a second account section.
-    if (spaceContext.activeSpace && profileProvisioningPort) {
-      const advanced = node(documentObject, "details", "ordax-account-section");
+    if (active && profileProvisioningPort) {
+      const place = node(documentObject, "div", "ordax-page-stack");
+      renderProfiles(place);
+      const advanced = kit.details(t("account.spaces.create.advanced"), [place]);
       advanced.dataset.spaceProfileDetails = "";
-      advanced.append(node(documentObject, "summary", "ordax-account-section-title",
-        t("account.spaces.create.advanced")));
-      renderProfiles(advanced);
-      section.append(advanced);
+      view.append(advanced);
     }
-    view.append(section);
+  };
+
+  const renderSpace = (space, isSelected) => {
+    const access = sessionSnapshot.state !== "signed-in"
+      || space.ownerId === sessionSnapshot.subjectId
+      ? t("account.spaces.access.owner")
+      : t("account.spaces.access.member");
+    const kind = t(`account.spaces.kind.${space.kind}`);
+    const state = t(`account.spaces.state.${space.state}`);
+    const presentation = describeSpacePresentation(space);
+    const semanticType = presentation.typeLabelId === null
+      ? null
+      : t(presentation.typeLabelId);
+    const experience = spaceExperiencePort?.get(space) ?? null;
+    const metrics = experience?.state === "ready" ? experience.spaceCardMetrics : [];
+    let select = null;
+    if (spaceSelectionPort && space.state === "active") {
+      select = kit.button(t(isSelected ? "account.spaces.selection.selected" : "account.spaces.selection.use"), {
+        primary: isSelected, data: { accountSpaceSelect: space.id },
+        disabled: isSelected || spaceSelectionSnapshot?.state === "unavailable" || pendingProfileAction !== null,
+      });
+      if (isSelected) select.setAttribute("aria-current", "true");
+    }
+    const row = kit.row({
+      label: space.name,
+      detail: semanticType === null
+        ? t("account.spaces.card.detail", { kind, state, access })
+        : t("account.spaces.card.detailType", { type: semanticType, kind, state, access }),
+      control: select,
+      data: {
+        spaceKind: space.kind, selected: String(isSelected), spaceState: space.state,
+        spaceType: presentation.typeKey ?? "", spaceSemanticSource: presentation.semanticSource,
+      },
+    });
+    if (metrics.length > 0) {
+      const facts = node(documentObject, "span", "ordax-page-row-value", metrics.map((metric) => `${metric.label}: ${metric.value}`).join(" · "));
+      facts.dataset.spaceDomainMetrics = "";
+      row.insertBefore(facts, select);
+    }
+    return row;
+  };
+
+  const renderSpaceCreate = () => {
+    const form = node(documentObject, "form", "ordax-page-form ordax-account-space-create-form");
+    // Custom localized feedback owns validation; the host bubble
+    // (host locale, no live region) must never be the message.
+    form.noValidate = true;
+    form.dataset.accountSpaceCreate = "";
+    form.dataset.accountSpaceRecovery = String(createUnconfirmed);
+    const nameInput = documentObject.createElement("input");
+    nameInput.type = "text";
+    nameInput.required = true;
+    nameInput.maxLength = 120;
+    nameInput.value = createNameDraft;
+    nameInput.autocomplete = "off";
+    nameInput.setAttribute("spellcheck", "false");
+    nameInput.dataset.accountSpaceCreateName = "";
+    const typeInput = documentObject.createElement("select");
+    typeInput.dataset.accountSpaceCreateType = "";
+    typeInput.required = true;
+    typeInput.disabled = createPending || createUnconfirmed;
+    for (const type of CREATABLE_SPACE_TYPES) {
+      const option = node(documentObject, "option", "", t(type.labelId));
+      option.value = type.key;
+      typeInput.append(option);
+    }
+    typeInput.value = createTypeDraft;
+    const submit = kit.button(createPending ? t("account.spaces.create.pending")
+      : createReceipt ? t("account.spaces.refresh") : t("account.spaces.create.title"), { primary: true });
+    submit.type = "submit";
+    // Pending catalog reads cannot be raced by a second recovery attempt.
+    submit.disabled = createPending || spacesSnapshot.state === "loading"
+      || normalizeDisplayName(createNameDraft).length === 0;
+    if (createUnconfirmed) {
+      submit.setAttribute("aria-label", t("account.spaces.create.retryUnconfirmed"));
+    }
+    nameInput.disabled = createPending || createUnconfirmed;
+    form.append(field(t("account.spaces.create.name"), nameInput), field(t("account.spaces.create.type"), typeInput), submit);
+    return kit.group(t("account.spaces.create.title"), [form]);
   };
 
   const renderProjectBindings = (view) => {
     if (!projectBindingPort || !projectBindingSnapshot) return;
-    const section = node(documentObject, "section", "ordax-account-section");
-    section.dataset.accountProjectBindings = "";
-    section.append(
-      node(documentObject, "h4", "ordax-account-section-title", t("account.projects.mcp.title")),
-      node(documentObject, "p", "ordax-account-subtitle", t("account.projects.mcp.description")),
-    );
-    const actions = node(documentObject, "div", "ordax-account-actions");
-    const refresh = node(documentObject, "button", "ordax-account-action", t("account.projects.mcp.refresh"));
-    refresh.type = "button";
-    refresh.dataset.accountProjectBindingRefresh = "";
-    refresh.disabled = projectBindingSnapshot.state === "loading" || pendingProjectBinding !== null;
-    actions.append(refresh);
-    section.append(actions);
-    if (projectBindingMessage) {
-      section.append(markSurfaceFeedback(
-        node(documentObject, "p", "ordax-account-message", projectBindingMessage),
-        projectBindingMessageTone,
-      ));
-    }
+    const busy = projectBindingSnapshot.state === "loading" || pendingProjectBinding !== null;
+    const content = [];
+    if (projectBindingMessage) content.push(note(projectBindingMessage, projectBindingMessageTone));
     if (projectBindingSnapshot.state !== "ready") {
       const key = projectBindingSnapshot.state === "loading"
         ? "account.projects.mcp.loading"
         : projectBindingSnapshot.state === "error"
           ? "account.projects.mcp.error"
           : "account.projects.mcp.unavailable";
-      section.append(markSurfaceFeedback(node(documentObject, "p", "ordax-account-message", t(key)),
-        projectBindingSnapshot.state === "error" ? "attention" : "information"));
-      view.append(section);
-      return;
+      content.push(note(t(key), projectBindingSnapshot.state === "error" ? "attention" : "information"));
+    } else {
+      const candidates = projectBindingSnapshot.cloudProjects.filter((project) =>
+        project.nextState === "needs_device_binding" || project.linkedLocalProjectId !== null);
+      content.push(kit.group("", candidates.length === 0
+        ? [kit.row({ label: t("account.projects.mcp.empty") })]
+        : candidates.map(renderProjectBinding)));
     }
-    const candidates = projectBindingSnapshot.cloudProjects.filter((project) =>
-      project.nextState === "needs_device_binding" || project.linkedLocalProjectId !== null);
-    if (candidates.length === 0) {
-      section.append(node(documentObject, "p", "ordax-account-message", t("account.projects.mcp.empty")));
-      view.append(section);
-      return;
+    content.push(kit.button(t("account.projects.mcp.refresh"), { data: { accountProjectBindingRefresh: "" }, disabled: busy }));
+    const details = kit.details(t("account.projects.mcp.title"), content);
+    details.dataset.accountProjectBindings = "";
+    details.open = Boolean(projectBindingMessage) || projectBindingSnapshot.state === "error";
+    view.append(details);
+  };
+
+  const renderProjectBinding = (project) => {
+    const repository = project.repositoryFullName ?? t("account.projects.mcp.repositoryPending");
+    if (project.linkedLocalProjectId !== null) {
+      const local = projectBindingSnapshot.localProjects.find((entry) => entry.id === project.linkedLocalProjectId);
+      return kit.row({
+        label: project.name, detail: repository, data: { state: "here" },
+        value: t("account.projects.mcp.linked", { project: local?.name ?? project.linkedLocalProjectId }),
+      });
     }
-    const grid = node(documentObject, "div", "ordax-account-grid");
-    for (const project of candidates) {
-      const card = node(documentObject, "article", "ordax-account-card");
-      card.dataset.state = project.linkedLocalProjectId ? "available" : "neutral";
-      card.append(
-        node(documentObject, "span", "ordax-account-card-label", project.repositoryFullName ?? t("account.projects.mcp.repositoryPending")),
-        node(documentObject, "strong", "ordax-account-card-value", project.name),
-      );
-      if (project.linkedLocalProjectId !== null) {
-        const local = projectBindingSnapshot.localProjects.find((entry) => entry.id === project.linkedLocalProjectId);
-        card.append(node(documentObject, "small", "ordax-account-card-detail",
-          t("account.projects.mcp.linked", { project: local?.name ?? project.linkedLocalProjectId })));
-      } else {
-        const field = node(documentObject, "label", "ordax-account-field");
-        field.append(node(documentObject, "span", "", t("account.projects.mcp.localProject")));
-        const select = documentObject.createElement("select");
-        select.dataset.accountProjectBindingLocal = project.cloudProjectId;
-        select.disabled = pendingProjectBinding !== null || projectBindingSnapshot.localProjects.length === 0;
-        for (const local of projectBindingSnapshot.localProjects) {
-          const option = node(documentObject, "option", "", local.name);
-          option.value = local.id;
-          select.append(option);
-        }
-        field.append(select);
-        card.append(field);
-        const bind = node(documentObject, "button", "ordax-account-action", t("account.projects.mcp.bind"));
-        bind.type = "button";
-        bind.dataset.accountProjectBindingCloud = project.cloudProjectId;
-        bind.disabled = pendingProjectBinding !== null || projectBindingSnapshot.localProjects.length === 0;
-        card.append(bind);
-      }
-      grid.append(card);
+    const blocked = pendingProjectBinding !== null || projectBindingSnapshot.localProjects.length === 0;
+    const select = node(documentObject, "select", "ordax-page-input");
+    select.setAttribute("aria-label", t("account.projects.mcp.localProject"));
+    select.dataset.accountProjectBindingLocal = project.cloudProjectId;
+    select.disabled = blocked;
+    for (const local of projectBindingSnapshot.localProjects) {
+      const option = node(documentObject, "option", "", local.name);
+      option.value = local.id;
+      select.append(option);
     }
-    section.append(grid);
-    view.append(section);
+    return kit.row({
+      label: project.name, detail: repository,
+      control: actionRow(select, kit.button(t("account.projects.mcp.bind"), {
+        data: { accountProjectBindingCloud: project.cloudProjectId }, disabled: blocked,
+      })),
+    });
   };
 
   const renderProfiles = (view) => {
-    const section = node(documentObject, "section", "ordax-account-section");
-    section.append(
-      node(documentObject, "h4", "ordax-account-section-title", t("account.profiles.title")),
-      node(documentObject, "p", "ordax-account-subtitle", t("account.profiles.subtitle")),
-    );
-
     if (!profileProvisioningPort || profilePlans === null) {
-      const grid = node(documentObject, "div", "ordax-account-grid");
-      appendStateCard(
-        documentObject,
-        grid,
-        t("account.profiles.status"),
-        t("account.profiles.unavailable"),
-        t("account.profiles.unavailable.detail"),
-        "unavailable",
-      );
-      section.append(grid);
-      view.append(section);
+      view.append(note(t("account.profiles.unavailable.detail")));
       return;
     }
 
@@ -986,21 +762,12 @@ export function mountAccountOverviewControls(
       ? getSpaceType(selectedSpace.domain, selectedSpace.subtype) : null;
 
     if (selectedSpace === null) {
-      section.append(
-        node(documentObject, "p", "ordax-account-message", t("account.profiles.selectSpace")),
-      );
+      view.append(note(t("account.profiles.selectSpace")));
     } else if (activeProfile) {
-      section.append(
-        node(
-          documentObject,
-          "p",
-          "ordax-account-message",
-          t("account.profiles.active", {
-            profile: t(`account.profiles.name.${activeProfile.slug}`),
-            space: selectedSpace.name,
-          }),
-        ),
-      );
+      view.append(note(t("account.profiles.active", {
+        profile: t(`account.profiles.name.${activeProfile.slug}`),
+        space: selectedSpace.name,
+      })));
     }
 
     // The category hierarchy only organizes already validated active manifests.
@@ -1014,9 +781,9 @@ export function mountAccountOverviewControls(
     // Never offer a Profile from another Space type as an activation choice.
     let visiblePlans = profilePlans.filter(plan => selectedType?.profileBindings.includes(
       `${plan.profile.slug}@${plan.profile.version}`) === true);
+    let chooser = null;
     if (categoryView !== null) {
-      const controls = node(documentObject, "div", "ordax-account-actions");
-      const chooser = node(documentObject, "select", "ordax-account-action");
+      chooser = node(documentObject, "select", "ordax-page-input");
       chooser.dataset.accountProfileCategory = "";
       chooser.setAttribute("aria-label", t("account.profiles.categories.label"));
       const all = node(documentObject, "option", "", t("account.profiles.categories.all"));
@@ -1034,8 +801,6 @@ export function mountAccountOverviewControls(
       };
       appendCategories(categoryView.roots, 0);
       chooser.value = selectedProfileCategory ?? "";
-      controls.append(chooser);
-      section.append(controls);
       visiblePlans = visiblePlans.filter((plan) => {
         const published = profileCategoryCatalog.get(plan.profile.slug, plan.profile.version);
         if (published === null) return false; // never promote a draft by listing it
@@ -1048,195 +813,97 @@ export function mountAccountOverviewControls(
       });
     }
 
-    const grid = node(documentObject, "div", "ordax-account-grid");
-    for (const plan of visiblePlans) {
-      const nameKey = `account.profiles.name.${plan.profile.slug}`;
-      const stateKey = `account.profiles.state.${plan.state}`;
-      const detailKey = plan.offlineAfterInstall
-        ? "account.profiles.detail.offline"
-        : "account.profiles.detail.online";
+    const rows = visiblePlans.map((plan) => {
       const isActive = Boolean(
         activeProfile
         && activeProfile.slug === plan.profile.slug
         && activeProfile.version === plan.profile.version,
       );
-      const card = appendStateCard(
-        documentObject,
-        grid,
-        t(nameKey),
-        isActive ? t("account.profiles.state.active") : t(stateKey),
-        t(detailKey, {
+      let action = null;
+      if (profileActivationPort && selectedSpace && isActive) {
+        action = kit.button(t(pendingProfileAction === `deactivate:${selectedSpace.id}`
+          ? "account.profiles.deactivating" : "account.profiles.deactivate"), {
+          data: { accountProfileAction: "deactivate", accountProfileSpaceId: selectedSpace.id },
+          disabled: pendingProfileAction !== null,
+        });
+      } else if (profileActivationPort && selectedSpace && plan.mayActivate === true) {
+        action = kit.button(t(pendingProfileAction === `activate:${plan.profile.slug}`
+          ? "account.profiles.activating" : "account.profiles.activate"), {
+          data: {
+            accountProfileAction: "activate", accountProfileSlug: plan.profile.slug,
+            accountProfileVersion: String(plan.profile.version),
+            accountProfileSpaceId: selectedSpace.id, accountProfileSpaceKind: selectedSpace.kind,
+          },
+          disabled: pendingProfileAction !== null,
+        });
+      }
+      return kit.row({
+        label: t(`account.profiles.name.${plan.profile.slug}`),
+        detail: t(plan.offlineAfterInstall ? "account.profiles.detail.offline" : "account.profiles.detail.online", {
           version: plan.profile.version,
           delivery: t(`account.profiles.delivery.${plan.deliveryMode}`),
         }),
-        isActive
-          ? "available"
-          : plan.state === "already-provisioned"
-            ? "available"
-            : plan.state === "blocked"
-              ? "unavailable"
-              : "neutral",
-      );
-      card.classList.add("ordax-account-profile-card");
-      card.dataset.profileSlug = plan.profile.slug;
-      card.dataset.selected = String(isActive);
-      card.dataset.availability = plan.state;
-
-      if (profileActivationPort && selectedSpace) {
-        const actions = node(documentObject, "div", "ordax-account-actions");
-        if (isActive) {
-          const deactivate = node(
-            documentObject,
-            "button",
-            "ordax-account-action",
-            pendingProfileAction === `deactivate:${selectedSpace.id}`
-              ? t("account.profiles.deactivating")
-              : t("account.profiles.deactivate"),
-          );
-          deactivate.type = "button";
-          deactivate.dataset.accountProfileAction = "deactivate";
-          deactivate.dataset.accountProfileSpaceId = selectedSpace.id;
-          deactivate.disabled = pendingProfileAction !== null;
-          actions.append(deactivate);
-        } else if (plan.mayActivate === true) {
-          const activate = node(
-            documentObject,
-            "button",
-            "ordax-account-action",
-            pendingProfileAction === `activate:${plan.profile.slug}`
-              ? t("account.profiles.activating")
-              : t("account.profiles.activate"),
-          );
-          activate.type = "button";
-          activate.dataset.accountProfileAction = "activate";
-          activate.dataset.accountProfileSlug = plan.profile.slug;
-          activate.dataset.accountProfileVersion = String(plan.profile.version);
-          activate.dataset.accountProfileSpaceId = selectedSpace.id;
-          activate.dataset.accountProfileSpaceKind = selectedSpace.kind;
-          activate.disabled = pendingProfileAction !== null;
-          actions.append(activate);
-        }
-        if (actions.childNodes.length > 0) card.append(actions);
-      }
-    }
-    section.append(grid);
-    if (categoryView !== null && visiblePlans.length === 0) {
-      section.append(node(documentObject, "p", "ordax-account-message",
-        t("account.profiles.categories.empty")));
-    }
-    if (profileMessage) {
-      section.append(markSurfaceFeedback(node(documentObject, "p", "ordax-account-message", profileMessage), profileMessageTone));
-    }
-    view.append(section);
+        value: isActive ? t("account.profiles.state.active") : t(`account.profiles.state.${plan.state}`),
+        control: action,
+        data: { profileSlug: plan.profile.slug, selected: String(isActive), availability: plan.state, ...(isActive ? { state: "here" } : {}) },
+      });
+    });
+    if (rows.length === 0 && categoryView !== null) rows.push(kit.row({ label: t("account.profiles.categories.empty") }));
+    if (rows.length > 0) view.append(kit.group(t("account.profiles.title"), rows, { action: chooser }));
+    if (profileMessage) view.append(note(profileMessage, profileMessageTone));
   };
 
   const renderMemory = (view) => {
-    const section = node(documentObject, "section", "ordax-account-section");
-    section.append(
-      node(documentObject, "h4", "ordax-account-section-title", t("account.memory.title")),
-      node(documentObject, "p", "ordax-account-subtitle", t("account.memory.subtitle")),
-    );
-
     if (memoryReview === null) {
-      const grid = node(documentObject, "div", "ordax-account-grid");
-      appendStateCard(
-        documentObject,
-        grid,
-        t("account.memory.status"),
-        t("account.memory.unavailable"),
-        t("account.memory.unavailable.detail"),
-        "unavailable",
-      );
-      section.append(grid);
-      view.append(section);
+      view.append(kit.status({ state: "attention", title: t("account.memory.unavailable"), detail: t("account.memory.unavailable.detail") }));
       return;
     }
 
     if (preferencePort && preferenceSnapshot) {
       const enabled = memoryAutoCaptureEnabled(preferenceSnapshot);
-      const policy = node(documentObject, "article", "ordax-account-card");
-      policy.dataset.state = enabled ? "available" : "neutral";
-      policy.append(
-        node(documentObject, "span", "ordax-account-card-label", t("account.memory.autoCapture.label")),
-        node(
-          documentObject,
-          "strong",
-          "ordax-account-card-value",
-          enabled ? t("account.memory.autoCapture.on") : t("account.memory.autoCapture.off"),
-        ),
-        node(documentObject, "small", "ordax-account-card-detail", t("account.memory.autoCapture.detail")),
-      );
-      const policyActions = node(documentObject, "div", "ordax-account-actions");
-      const toggle = node(
-        documentObject,
-        "button",
-        "ordax-account-action",
-        enabled ? t("account.memory.autoCapture.disable") : t("account.memory.autoCapture.enable"),
-      );
-      toggle.type = "button";
-      toggle.dataset.accountMemoryAutoCapture = enabled ? "off" : "on";
-      toggle.setAttribute("aria-pressed", String(enabled));
-      policyActions.append(toggle);
-      policy.append(policyActions);
-      section.append(policy);
+      view.append(kit.group("", [kit.row({
+        label: t("account.memory.autoCapture.label"),
+        detail: t("account.memory.autoCapture.detail"),
+        control: kit.toggle({
+          on: enabled, name: t("account.memory.autoCapture.label"),
+          label: enabled ? t("account.memory.autoCapture.disable") : t("account.memory.autoCapture.enable"),
+          data: { accountMemoryAutoCapture: enabled ? "off" : "on" },
+        }),
+      })]));
     }
 
     const conflictSnapshot = memoryConflictPort?.getSnapshot() ?? null;
     // Resolving the last conflict empties the list; the confirmation must
     // not be gated on conflicts remaining.
-    if (memoryConflictMessage) {
-      section.append(markSurfaceFeedback(
-        node(documentObject, "p", "ordax-account-message", memoryConflictMessage),
-        memoryConflictMessageTone,
-      ));
-    }
+    if (memoryConflictMessage) view.append(note(memoryConflictMessage, memoryConflictMessageTone));
     if (conflictSnapshot?.conflictCount > 0) {
-      const conflicts = node(documentObject, "section", "ordax-account-section");
+      const conflicts = kit.group(t("account.memory.conflicts.title"), conflictSnapshot.conflicts.map((conflict) => {
+        const buttons = conflict.allowedDecisions.map((decision) => {
+          const label = decision === "preserve-local-intent"
+            ? t("account.memory.conflicts.preserveLocal")
+            : decision === "accept-authoritative-remote"
+              ? t("account.memory.conflicts.acceptRemote")
+              : null;
+          if (label === null) throw new Error("Memory conflict review exposed an unsupported decision");
+          return kit.button(label, {
+            data: { accountMemoryConflictId: conflict.objectId, accountMemoryConflictDecision: decision },
+            disabled: pendingMemoryConflict === conflict.objectId,
+          });
+        });
+        return kit.row({
+          label: conflict.state === "manual-resolution-required"
+            ? t("account.memory.conflicts.manual")
+            : t("account.memory.conflicts.awaitingRemote"),
+          detail: t("account.memory.conflicts.detail", { reason: conflict.reason, revision: conflict.serverRevision }),
+          control: buttons.length > 0 ? actionRow(...buttons) : null,
+        });
+      }));
       conflicts.dataset.accountMemoryConflicts = "";
-      conflicts.append(
-        node(documentObject, "h5", "ordax-account-section-title", t("account.memory.conflicts.title")),
-        node(documentObject, "p", "ordax-account-subtitle", t("account.memory.conflicts.description")),
-      );
-      const grid = node(documentObject, "div", "ordax-account-grid");
-      for (const conflict of conflictSnapshot.conflicts) {
-        const card = node(documentObject, "article", "ordax-account-card");
-        card.dataset.state = conflict.state === "manual-resolution-required" ? "neutral" : "unavailable";
-        card.append(
-          node(documentObject, "span", "ordax-account-card-label", t("account.memory.conflicts.item", { id: conflict.objectId })),
-          node(documentObject, "strong", "ordax-account-card-value",
-            conflict.state === "manual-resolution-required"
-              ? t("account.memory.conflicts.manual")
-              : t("account.memory.conflicts.awaitingRemote")),
-          node(documentObject, "small", "ordax-account-card-detail",
-            t("account.memory.conflicts.detail", { reason: conflict.reason, revision: conflict.serverRevision })),
-        );
-        if (conflict.allowedDecisions.length > 0) {
-          const actions = node(documentObject, "div", "ordax-account-actions");
-          for (const decision of conflict.allowedDecisions) {
-            const label = decision === "preserve-local-intent"
-              ? t("account.memory.conflicts.preserveLocal")
-              : decision === "accept-authoritative-remote"
-                ? t("account.memory.conflicts.acceptRemote")
-                : null;
-            if (label === null) throw new Error("Memory conflict review exposed an unsupported decision");
-            const button = node(documentObject, "button", "ordax-account-action", label);
-            button.type = "button";
-            button.dataset.accountMemoryConflictId = conflict.objectId;
-            button.dataset.accountMemoryConflictDecision = decision;
-            button.disabled = pendingMemoryConflict === conflict.objectId;
-            actions.append(button);
-          }
-          card.append(actions);
-        }
-        grid.append(card);
-      }
-      conflicts.append(grid);
-      section.append(conflicts);
+      view.append(conflicts);
     }
 
-    const host = node(documentObject, "div", "ordax-memory-review-host");
-    section.append(host);
-    view.append(section);
+    const host = node(documentObject, "div", "ordax-memory-review-host ordax-page-fill");
+    view.append(host);
     memoryReviewControls = mountMemoryReviewControls(host, memoryReview, {
       title: t("account.memory.review.title"),
       description: t("account.memory.review.description"),
@@ -1269,135 +936,45 @@ export function mountAccountOverviewControls(
   };
 
   const renderContinuity = (view) => {
-    const section = node(documentObject, "section", "ordax-account-section");
-    section.append(
-      node(documentObject, "h4", "ordax-account-section-title", t("account.continuity.title")),
-      node(
-        documentObject,
-        "p",
-        "ordax-account-subtitle",
-        t("account.continuity.subtitle"),
-      ),
-    );
-
-    const grid = node(documentObject, "div", "ordax-account-grid");
-    const pendingMutationCount = syncSnapshot?.pendingMutationCount ?? 0;
+    const pending = syncSnapshot?.pendingMutationCount ?? 0;
+    const active = syncSnapshot?.accountContinuity === "active" && syncSnapshot?.transport === "available";
+    const hostRequired = syncSnapshot?.transport === "host-required";
+    const key = !syncSnapshot ? "Unavailable" : active ? "Active" : hostRequired ? "HostRequired" : "Inactive";
+    view.append(kit.status({
+      // Working on one computer alone is a normal state, not a fault.
+      state: syncSnapshot ? "ok" : "attention",
+      title: t(!syncSnapshot ? "account.card.unavailable" : active ? "account.page.sync.on" : "account.page.sync.off"),
+      detail: t(`account.card.continuity${key}.detail`),
+    }));
+    const areas = workspaceMetadataSnapshot?.areas ?? [];
+    const apps = areas.reduce((total, area) => total + area.appIds.length, 0);
+    const counted = (one, many, count) => t(count === 1 ? one : many, { count });
     const appearanceTracked = syncSnapshot?.trackedDataClasses.includes("appearance") ?? false;
-    const queueIsDurable = syncSnapshot?.queuePersistence === "device";
-    const continuityActive = syncSnapshot?.accountContinuity === "active";
-    const continuityTransportAvailable = syncSnapshot?.transport === "available";
-    const workspaceAreaCount = workspaceMetadataSnapshot?.areas.length ?? 0;
-    const workspaceAppCount = workspaceMetadataSnapshot
-      ? workspaceMetadataSnapshot.areas.reduce((total, area) => total + area.appIds.length, 0)
-      : 0;
-
-    appendStateCard(
-      documentObject,
-      grid,
-      t("account.card.accountContinuity"),
-      syncSnapshot
-        ? continuityActive && continuityTransportAvailable
-          ? t("account.card.continuityActive")
-          : syncSnapshot.transport === "host-required"
-            ? t("account.card.continuityHostRequired")
-            : t("account.card.continuityInactive")
-        : t("account.card.unavailable"),
-      syncSnapshot
-        ? continuityActive && continuityTransportAvailable
-          ? t("account.card.continuityActive.detail")
-          : syncSnapshot.transport === "host-required"
-            ? t("account.card.continuityHostRequired.detail")
-            : t("account.card.continuityInactive.detail")
-        : t("account.card.continuityUnavailable.detail"),
-      syncSnapshot
-        ? continuityActive && continuityTransportAvailable
-          ? "available"
-          : syncSnapshot.transport === "host-required"
-            ? "unavailable"
-            : "neutral"
-        : "unavailable",
-    );
-
-    appendStateCard(
-      documentObject,
-      grid,
-      t("account.card.localChanges"),
-      syncSnapshot
-        ? pendingMutationCount > 0
-          ? t(
-              pendingMutationCount === 1
-                ? "account.card.pending.one"
-                : "account.card.pending.many",
-              { count: pendingMutationCount },
-            )
-          : t("account.card.noPending")
-        : t("account.card.stateUnavailable"),
-      syncSnapshot
-        ? pendingMutationCount > 0
-          ? t("account.card.pending.detail")
-          : t("account.card.noPending.detail")
-        : t("account.card.syncUnavailable.detail"),
-      syncSnapshot ? (pendingMutationCount > 0 ? "neutral" : "available") : "unavailable",
-    );
-
-    appendStateCard(
-      documentObject,
-      grid,
-      t("account.card.appearance"),
-      appearanceTracked
-        ? t("account.card.appearanceTracked")
-        : t("account.card.appearanceUntracked"),
-      appearanceTracked
-        ? t("account.card.appearanceTracked.detail")
-        : t("account.card.appearanceUntracked.detail"),
-      appearanceTracked ? "available" : "neutral",
-    );
-
-    appendStateCard(
-      documentObject,
-      grid,
-      t("account.card.workspace"),
-      workspaceMetadataSnapshot
-        ? t("account.card.workspaceCounts", {
-            areas: t(
-              workspaceAreaCount === 1
-                ? "account.card.area.one"
-                : "account.card.area.many",
-              { count: workspaceAreaCount },
-            ),
-            apps: t(
-              workspaceAppCount === 1
-                ? "account.card.app.one"
-                : "account.card.app.many",
-              { count: workspaceAppCount },
-            ),
+    const durable = syncSnapshot?.queuePersistence === "device";
+    view.append(kit.group(t("account.page.sync.what"), [
+      kit.row({
+        label: t("account.card.appearance"),
+        value: t(appearanceTracked ? "account.card.appearanceTracked" : "account.card.appearanceUntracked"),
+      }),
+      kit.row({
+        label: t("account.card.workspace"),
+        detail: t(workspaceMetadataSnapshot ? "account.card.workspace.detail" : "account.card.workspaceUnavailable.detail"),
+        value: workspaceMetadataSnapshot
+          ? t("account.card.workspaceCounts", {
+            areas: counted("account.card.area.one", "account.card.area.many", areas.length),
+            apps: counted("account.card.app.one", "account.card.app.many", apps),
           })
-        : t("account.card.metadataUnavailable"),
-      workspaceMetadataSnapshot
-        ? t("account.card.workspace.detail")
-        : t("account.card.workspaceUnavailable.detail"),
-      workspaceMetadataSnapshot ? "available" : "neutral",
-    );
-
-    appendStateCard(
-      documentObject,
-      grid,
-      t("account.card.offlineQueue"),
-      syncSnapshot
-        ? queueIsDurable
-          ? t("account.card.queueDurable")
-          : t("account.card.queueSession")
-        : t("account.card.unavailable"),
-      syncSnapshot
-        ? queueIsDurable
-          ? t("account.card.queueDurable.detail")
-          : t("account.card.queueSession.detail")
-        : t("account.card.queueUnavailable.detail"),
-      syncSnapshot ? (queueIsDurable ? "available" : "neutral") : "unavailable",
-    );
-
-    section.append(grid);
-    view.append(section);
+          : t("account.card.metadataUnavailable"),
+      }),
+      kit.row({
+        label: t("account.card.localChanges"),
+        detail: !syncSnapshot ? t("account.card.syncUnavailable.detail")
+          : [t(pending > 0 ? "account.card.pending.detail" : "account.card.noPending.detail"),
+            t(durable ? "account.card.queueDurable.detail" : "account.card.queueSession.detail")].join(" "),
+        value: !syncSnapshot ? t("account.card.stateUnavailable")
+          : pending > 0 ? counted("account.card.pending.one", "account.card.pending.many", pending) : t("account.card.noPending"),
+      }),
+    ]));
   };
 
   const paint = (slot, interaction = null) => {
@@ -1412,7 +989,6 @@ export function mountAccountOverviewControls(
       dataKey: "accountSection",
       items: ACCOUNT_SECTIONS.map(({ id, messageId }) => ({ id, label: t(messageId), active: activeSection === id })),
       title: t(`account.section.${activeSection}.title`),
-      subtitle: t(`account.section.${activeSection}.subtitle`),
     });
     if (activeSection === "overview") {
       renderIdentity(view);

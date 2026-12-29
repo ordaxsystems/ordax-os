@@ -30,8 +30,6 @@ test("truncated labels carry their own full text as title", () => {
   const expectations = [
     ["system/surface/ui/desktop-shell.mjs", 'setAttr(root.querySelector(".ordax-home-search"), "title", t("shell.home.preview.search"))'],
     ["system/surface/ui/surface.mjs", 'button, "title",'],
-    ["system/surface/ui/account-overview-controls.mjs", "metricLabel.title = metric.label"],
-    ["system/surface/ui/account-overview-controls.mjs", "identityName.title = sessionSnapshot.displayName"],
     ["system/surface/ui/space-switcher-controls.mjs", "optionName.title = space.name"],
     ["system/surface/ui/space-switcher-controls.mjs", "title.title = nextTitle"],
     ["system/surface/ui/settings-overview-controls.mjs", "button.title = entry.ssid"],

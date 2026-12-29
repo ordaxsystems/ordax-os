@@ -30,7 +30,7 @@ test("store pin action, dock rendering and composition are wired", () => {
   const store = readFileSync(new URL("../system/surface/ui/store-overview-controls.mjs", import.meta.url), "utf8");
   assert.match(store, /data-store-pin-app|storePinApp/);
   assert.match(store, /aria-pressed/);
-  assert.match(store, /pinnedApps\.toggle\(entry\.appId\)/);
+  assert.match(store, /if \(!canOpen\(pinApp\.dataset\.storePinApp\)\) return;\s+pinnedApps\.toggle\(pinApp\.dataset\.storePinApp\)/);
   const surface = readFileSync(new URL("../system/surface/ui/surface.mjs", import.meta.url), "utf8");
   assert.match(surface, /data-dock-owner-pinned|dockOwnerPinned/);
   assert.match(surface, /readPinnedAppIds\(state\.preferences\[PINNED_APPS_PREFERENCE_ID\]/);

@@ -34,8 +34,8 @@ test("no heading is nested inside a card button", () => {
 test("card titles wrap long user names instead of clipping", () => {
   assert.match(read("system/surface/ui/spaces/presentation/styles.css"),
     /\.md-spaces-card h3\{[^}]*overflow-wrap:anywhere/);
-  assert.match(read("system/surface/ui/account.css"),
-    /\.ordax-account-card-value \{\n  display: block;\n  overflow-wrap: anywhere;/);
+  assert.match(read("system/surface/ui/section-page.css"),
+    /\.ordax-page-row-copy \{[^}]*overflow-wrap:anywhere/);
   assert.match(read("system/surface/workspace/components/store/presentation/styles.css"),
     /\.product-open\{[^}]*overflow-wrap:anywhere/);
 });

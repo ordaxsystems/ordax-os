@@ -48,9 +48,9 @@ test("data-driven space cover falls back when it fails to load", async () => {
   assert.match(owner, /removeEventListener\('error', onError, true\)/);
 });
 
-test("account avatar falls back to a monogram when the name is empty", async () => {
+test("account title falls back to the product name when the name is empty", async () => {
   const account = await read("system/surface/ui/account-overview-controls.mjs");
-  assert.match(account, /displayName\.trim\(\)\.slice\(0, 1\)\.toLocaleUpperCase\(\) \|\| "O"/);
+  assert.match(account, /displayName\.trim\(\) \|\| t\("account\.identity\.title"\)/);
 });
 
 test("intelligence photos use the asset-failure owner and reserve size", async () => {

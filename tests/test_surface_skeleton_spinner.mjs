@@ -36,8 +36,8 @@ test("loading regions carry aria-busy and a status name; spinner class is mounte
   assert.match(switcher, /list\.setAttribute\("aria-busy", "true"\)/);
   assert.match(switcher, /loadingNote\.setAttribute\("role", "status"\)/);
   const account = read("ui/account-overview-controls.mjs");
-  assert.match(account, /section\.setAttribute\("aria-busy", "true"\)/);
-  assert.match(account, /loadingNote\.setAttribute\("role", "status"\)/);
+  assert.match(account, /if \(loading\) status\.setAttribute\("aria-busy", "true"\)/);
+  assert.match(read("ui/page-kit.mjs"), /copy\.setAttribute\("aria-live", "polite"\)/);
   const members = read("workspace/components/central/space-members-panel.tsx");
   assert.match(members, /aria-busy=\{loadingMore( \|\| undefined)?\}/);
   assert.match(members, /<span role="status">\{t\('web\.spaces\.members\.capabilityLoading'\)\}/);

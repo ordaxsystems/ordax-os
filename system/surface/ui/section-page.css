@@ -86,9 +86,12 @@
 .ordax-section-page-content > .ordax-page-fill { flex:1 1 16rem; min-height:16rem; align-items:stretch; }
 .ordax-page-columns.ordax-page-fill > .ordax-page-group > .ordax-page-rows { min-height:0; }
 .ordax-page-columns.ordax-page-fill > .ordax-page-group { display:flex; min-height:0; flex-direction:column; }
+.ordax-page-group.ordax-page-scroll { display:flex; min-height:0; flex-direction:column; }
 .ordax-page-scroll > .ordax-page-rows { flex:0 1 auto; min-height:0; }
 .ordax-page-tiles .ordax-page-rows { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); background:none; }
 .ordax-page-tiles .ordax-page-row { padding-inline:0 1rem; border:0; }
+.ordax-page-tiles .ordax-page-row:has(> .ordax-page-row-icon) { padding:.625rem .875rem; border-radius:var(--ordax-radius-lg); background:color-mix(in srgb, var(--ordax-panel) 62%, transparent); }
+.ordax-page-tiles:has(.ordax-page-row-icon) > .ordax-page-rows { gap:.75rem; border-radius:0; }
 
 /* What takes up space, in one bar. */
 .ordax-page-bar { display:flex; gap:3px; height:1.5rem; overflow:hidden; border-radius:.75rem; }
@@ -116,6 +119,16 @@
 .ordax-page-preview > b { position:absolute; inset:54% 22% auto; height:.75rem; border-radius:.375rem; background:#f7f5ef; }
 .ordax-page-preview[data-scheme="light"] > b { background:#fff; box-shadow:0 0 0 1px #d8ddd8; }
 .ordax-page-preview > u { pointer-events:none; position:absolute; inset:auto 0 .625rem 50%; width:.5rem; height:.5rem; margin-inline-start:-1.75rem; border-radius:50%; background:#2f7be0; box-shadow:1rem 0 #d9822b, 2rem 0 #2fa084, 3rem 0 #8b5cf6; }
+
+/* What a form is made of. */
+.ordax-page-field { display:grid; flex:1 1 12rem; align-content:start; gap:.375rem; font-size:.8125rem; }
+.ordax-page-form > button { align-self:end; }
+.ordax-page-form > :is(.ordax-page-actions, .ordax-page-legal, .ordax-page-note) { flex-basis:100%; justify-content:flex-start; }
+.ordax-page-check { display:flex; align-items:center; gap:.625rem; min-height:2.5rem; font-size:.875rem; cursor:pointer; }
+.ordax-page-check > input { width:1.125rem; height:1.125rem; accent-color:var(--ordax-accent); }
+.ordax-page-legal { display:flex; flex-wrap:wrap; align-items:center; gap:.375rem 1rem; color:var(--ordax-muted); font-size:.8125rem; }
+.ordax-page-legal > a { color:var(--ordax-accent); text-decoration: underline; }
+a.ordax-page-action { display:inline-flex; align-items:center; text-decoration:none; }
 
 /* On or off. */
 .ordax-page-switch { position:relative; flex:none; width:3rem; height:1.75rem; padding:0; border:0; border-radius:1rem; background:color-mix(in srgb, var(--ordax-text) 26%, transparent); cursor:pointer; }
@@ -212,3 +225,18 @@ select.ordax-page-input, .ordax-page-mount select { padding-inline-end:36px; }
 .ordax-page-tool [data-owner-media-controls] > :is(p, video) { flex-basis:100%; margin:0; }
 .ordax-page-tool [data-owner-media-controls] > label { display:flex; align-items:center; gap:.625rem; margin-inline-start:auto; }
 .ordax-page-tool .ordax-apps button { margin:0 .375rem .375rem 0; }
+/* Memory: search and tools on one line, then what is kept. */
+.ordax-memory-review-host { display:flex; flex-direction:column; min-height:0; gap:.75rem; margin:0; padding:0; }
+.ordax-memory-review-host > :empty { display:none; }
+.ordax-memory-review-header { display:none; }
+.ordax-memory-review-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:.625rem; margin:0; }
+.ordax-memory-review-toolbar > input[type="search"] { flex:1 1 14rem; width:auto; min-height:2.5rem; border-radius:var(--ordax-radius-md); }
+.ordax-memory-review-create { margin:0; }
+.ordax-memory-review-create textarea { min-height:2.75rem; border-radius:var(--ordax-radius-md); }
+.ordax-memory-review-list { flex:1; overflow-y:auto; }
+.ordax-memory-review-pagination { justify-content:flex-end; }
+.ordax-memory-review-pagination:not(:has(button:enabled)) { display:none; }
+.ordax-section-page .ordax-page-row-icon { display:grid; flex:none; width:2.5rem; height:2.5rem; place-items:center; }
+.ordax-section-page .ordax-page-row-icon svg { width:1.25rem; height:1.25rem; fill:none; stroke:currentColor; stroke-width:1.6; }
+.ordax-page-row > .ordax-page-actions { flex-wrap:nowrap; align-items:center; }
+.ordax-section-page [data-surface-feedback-tone="attention"] { padding:.625rem .875rem; border-inline-start:3px solid var(--ordax-danger); border-radius:var(--ordax-radius-md); background:var(--ordax-danger-bg); color:var(--ordax-text); }
