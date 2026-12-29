@@ -39,6 +39,8 @@ find "$R/usr/bin" -type f ! -name bash ! -name dash -delete
 # Places forge_launch.py fills while the browser runs.
 mkdir -p "$R"/{app,dev,proc,sys,tmp,run,home/ordax,usr/share/fonts}
 rm -rf "$R"/run/* "$R"/tmp/* "$R/usr/share/fonts"/*; rm -f "$R/etc/resolv.conf"; : >"$R/etc/resolv.conf"
+# What the machine that built it left behind: its name, its logs, its lists.
+rm -rf "$R"/etc/{hostname,apt} "$R"/var/log/* "$R"/var/lib/{apt,dpkg} "$R"/dev/*
 printf 'root:x:0:0::/root:/bin/sh\nordax:x:1200:1200::/home/ordax:/bin/sh\n' >"$R/etc/passwd"
 printf 'root:x:0:\nordax:x:1200:\n' >"$R/etc/group"
 find "$R" -exec touch -hd @0 {} +
@@ -47,4 +49,6 @@ rm -f "$OUT"; mkfs.erofs -zlz4hc,12 -C65536 -T0 --all-root -U00000000-0000-0000-
 missing=$(cd "$R"; find opt/electron usr/lib/x86_64-linux-gnu -maxdepth 2 -type f \( -name '*.so*' -o -name electron \) |
     while read -r file; do chroot "$R" /lib64/ld-linux-x86-64.so.2 --list "/$file" 2>&1 | sed -n "s#.*not found.*#$file: &#p"; done)
 [ -z "$missing" ] || { echo "$missing"; echo "libraries are missing" >&2; exit 1; }
+(cd "$R"; for part in etc opt usr/bin usr/lib usr/share var; do # to tell which part changed between two builds
+    echo "$(find "$part" \( -type f -exec sha256sum {} + \) -o -printf '%p %y %m %l\n' | sort | sha256sum | cut -c1-16) $part"; done)
 du -sh "$R" "$OUT"; sha256sum "$OUT"; stat -c %s "$OUT"

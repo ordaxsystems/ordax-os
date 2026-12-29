@@ -22,7 +22,8 @@ jobs:
             ninja-build pkg-config glslang-tools hwdata libwayland-dev wayland-protocols libxkbcommon-dev libpixman-1-dev libdrm-dev \
             libegl-dev libgles-dev libgbm-dev libinput-dev libseat-dev libudev-dev libdisplay-info-dev foot grim fonts-dejavu-core >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: {persist-credentials: false}
+        with:
+          persist-credentials: false
       - run: bash bootstrap/browser-engine/build-cage.sh out
       - run: bash bootstrap/browser-engine/smoke/area.sh out/test out/pictures
       - run: python3 bootstrap/browser-engine/smoke/area.py out/pictures
@@ -35,7 +36,8 @@ jobs:
     container: debian:trixie
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: {persist-credentials: false}
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: {name: cage, path: out}
       - run: bash bootstrap/browser-engine/build-image.sh out/cage out/browser-engine.erofs
@@ -53,7 +55,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: {persist-credentials: false}
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: {name: browser-engine, path: out}
       - env:
