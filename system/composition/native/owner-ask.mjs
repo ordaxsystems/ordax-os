@@ -69,6 +69,20 @@ export async function openPage(windowRef, session, url, { attempts = 6, waitMs =
   if (!tabs.some((tab) => tab.id === opened)) throw new Error("The browser did not open the page");
 }
 
+/** Goes back to the tab that already shows this address; opens one only without it. */
+export async function openOnce(windowRef, session, url, { show, open, attempts = 5, waitMs = 600 }) {
+  show();
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const { tabs } = session.getSnapshot();
+    const found = tabs.find((tab) => tab.url?.startsWith(url));
+    if (found) return session.activateTab(found.id);
+    // The saved tabs come back a moment after Internet appears.
+    if (tabs.some((tab) => tab.url)) break;
+    await new Promise((resolve) => { windowRef.setTimeout(resolve, waitMs); });
+  }
+  return open(url);
+}
+
 /**
  * "Peça ao OrdaX" on the Owner Development USB. The host answers the health
  * address only in that profile, so other images keep the launcher bar as it is.
@@ -136,12 +150,9 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
     actions: {
       ask: (text) => controls?.ask(text),
       openPhotos: () => actions.openFolder("/Imagens"),
-      openForge: forge && (() => {
-        const open = browserSession.getSnapshot().tabs.find((tab) => tab.url?.startsWith(forge));
-        if (!open) return actions.openSite(forge).catch(onError);
-        appActivation.publish({ appId: "internet", target: null });
-        return browserSession.activateTab(open.id);
-      }),
+      openForge: forge && (() => openOnce(windowRef, browserSession, forge, {
+        show: () => appActivation.publish({ appId: "internet", target: null }), open: actions.openSite,
+      }).catch(onError)),
     },
     notifications,
     lastPage: title,

@@ -1,4 +1,5 @@
 import { LOOKS } from "../../services/preferences/look.mjs";
+import { SYSTEM_UPDATES_NOTIFICATION_SOURCE_ID } from "../../services/notifications/catalog.mjs";
 
 const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const GLYPHS = Object.freeze({
@@ -109,7 +110,7 @@ export function mountRingLook(root, { copy, look, actions, notifications = null,
   aside.prepend(now);
   const renderNow = () => {
     let unread = [];
-    try { unread = notifications?.getSnapshot().entries.filter((entry) => !entry.read) ?? []; } catch { /* the centre says it better */ }
+    try { unread = notifications?.getSnapshot().entries.filter((entry) => !entry.read && entry.sourceId !== SYSTEM_UPDATES_NOTIFICATION_SOURCE_ID) ?? []; } catch { /* the centre says it better */ }
     now.hidden = unread.length === 0;
     notices.replaceChildren(...unread.slice(0, MAX_NOTICES).map((entry) => {
       const item = button("ordax-ring-notice", `${entry.title}. ${entry.message ?? ""}`, () => bellSlot?.querySelector("button")?.click());

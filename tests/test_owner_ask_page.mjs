@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openPage } from "../system/composition/native/owner-ask.mjs";
+import { openOnce, openPage } from "../system/composition/native/owner-ask.mjs";
 
 function browser(tabs, { losesFirst = false } = {}) {
   let state = { tabs, activeTabId: tabs.at(-1)?.id ?? null };
@@ -38,4 +38,15 @@ test("saved tabs that return late do not lose the request", async () => {
   await run(lost);
   assert.equal(lost.calls.length, 2);
   await assert.rejects(run(browser([]), { attempts: 2 }), /did not open/);
+});
+
+test("the Forge goes back to its own tab, even one that returns late", async () => {
+  const seen = [];
+  const session = { tabs: [], getSnapshot() { return { tabs: this.tabs }; }, activateTab(id) { seen.push(id); } };
+  const go = () => openOnce(globalThis, session, "https://forge.test/app", { show: () => seen.push("show"), open: (url) => seen.push(url), waitMs: 5 });
+  setTimeout(() => { session.tabs = [{ id: "tab-4", url: "https://forge.test/app" }]; }, 8);
+  await go();
+  session.tabs = [{ id: "tab-1", url: "https://b.test/" }];
+  await go();
+  assert.deepEqual(seen, ["show", "tab-4", "show", "https://forge.test/app"]);
 });
