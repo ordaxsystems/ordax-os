@@ -36,5 +36,22 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: {name: cage, path: out}
       - run: bash bootstrap/browser-engine/build-image.sh out/cage out/browser-engine.erofs
+      - run: sha256sum out/cage out/browser-engine.erofs
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with: {name: browser-engine, path: out/browser-engine.erofs, retention-days: 14, compression-level: 0}
+  # The image is reproducible, so the pin is written before anything is
+  # published: only the exact file the system already expects leaves here.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: {name: browser-engine, path: out}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash bootstrap/browser-engine/publish.sh out/browser-engine.erofs

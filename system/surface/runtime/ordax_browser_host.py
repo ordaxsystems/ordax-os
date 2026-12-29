@@ -58,6 +58,7 @@ from owner_ai_courier import AiCourier, CourierPage
 from owner_browser import OWNER_BROWSER_TAB_ID, OwnerBrowserWindow
 from owner_files import OwnerFilesWindow
 from overlay_placement import ExactPlacement  # type: ignore  # noqa: E402
+from owner_forge import OwnerForge  # type: ignore  # noqa: E402
 from owner_panel import OwnerPanels, checked_area
 from owner_remote_access import OwnerRemoteAccessWindow
 from owner_screenshot import OwnerScreenshot
@@ -445,6 +446,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.page_tools = PageTools(self)
         self.owner_browser = OwnerBrowserWindow(self)
         self.owner_remote_access = OwnerRemoteAccessWindow(self)
+        self.owner_forge: OwnerForge | None = None
         self.account_portal_window = None
         self.find_active_tab_id: str | None = None
         self.find_query = ""
@@ -547,12 +549,27 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.start_profile_consent_listener()
             self.owner_activity = OwnerActivity(self.owner_is_playing)
             self.owner_activity.start()
+            self.owner_forge = OwnerForge(
+                self.owner_panels,
+                tell=lambda ready: self.emit_host_event({"type": "owner-forge.state", "ready": ready}),
+                on_key=self.on_forge_key, on_use=self.owner_activity.on_input,
+                later=lambda run: GLib.idle_add(lambda: run() and False))
+            self.owner_forge.start()
             self.ai_courier = AiCourier("/ordax/state", CourierPage(
                 lambda: self.external_context, lambda: self.placement, self.external_content.guard))
             self.ai_courier.start()
 
+    def on_forge_key(self, key: str) -> None:
+        """Volume, brightness and PrintScreen pressed while Forge has the keyboard."""
+        if key == "PrintScreen":
+            self.owner_screenshot.start()
+        else:
+            self.emit_host_event({"type": "owner-forge.key", "key": key})
+
     def owner_is_playing(self) -> bool:
         """Sound on any page or a download under way."""
+        if self.owner_forge is not None and self.owner_forge.playing:
+            return True
         tabs = [*self.tabs.values(), *filter(None, (self.owner_browser.tab,))]
         return (any(view.is_playing_audio() for view in (self.surface_view, *(tab.view for tab in tabs)))
                 or any(item["status"] == "downloading" for item in self.downloads.values()))
@@ -1073,6 +1090,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             raise ValueError("Surface shell ready fields are invalid")
         if self.distribution_profile == "owner-development":
             self.emit_host_event({"type": "owner-tools.available"})
+            self.emit_host_event({"type": "owner-forge.state", "ready": self.owner_forge.is_ready()})
+            self.owner_forge.desktop_works()
         if self.component_probation_started:
             return
         # This notification comes through the existing isolated, same-origin
@@ -1334,6 +1353,13 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 if set(payload) != {"type"}:
                     raise ValueError("owner browser command fields are invalid")
                 self.open_owner_browser()
+            elif command == "owner-forge.open":
+                url = payload.get("url")
+                if set(payload) not in ({"type"}, {"type", "url"}) or (url is not None and not allowed_external_uri(url)):
+                    raise ValueError("Forge command fields are invalid")
+                if self.owner_forge is None:
+                    raise PermissionError("Forge is an Owner Development tool")
+                self.owner_forge.open(url)
             elif command == "owner-panel.place":
                 self.owner_panels.place(checked_area(payload))
             elif command == "owner-panel.hide":
@@ -1722,6 +1748,8 @@ def main() -> int:
         print(f"ordax-browser-host: startup failed: {exc}", file=sys.stderr, flush=True)
         return 1
     Gtk.main()
+    if host.owner_forge is not None:
+        host.owner_forge.stop()
     if host.surface_web_process_failed:
         return 4
     return 0

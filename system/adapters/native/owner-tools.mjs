@@ -21,6 +21,9 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
   if (!hasNativeHostBridge(windowRef)) return () => {};
   const send = (message) => postNativeHostMessage(windowRef, message);
   let visible = null;
+  // Forge is the browser as soon as it is on this machine; until then the
+  // Internet app stays exactly as it was.
+  let forgeReady = false;
 
   // The tools open over the area between the sidebar and the taskbar, so the
   // clock, the volume and the other apps stay within reach.
@@ -35,9 +38,25 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     send(message);
   };
 
+  const openForge = (url = null) => openTool(url === null ? { type: "owner-forge.open" } : { type: "owner-forge.open", url });
+
   const onHostEvent = (event) => {
+    if (event?.detail?.type === "owner-forge.state") {
+      forgeReady = event.detail.ready === true;
+      if (root.dataset) root.dataset.forgeBrowser = String(forgeReady);
+      return;
+    }
+    if (event?.detail?.type === "owner-forge.key") {
+      // The machine's keys work the same with the browser in front.
+      const key = String(event.detail.key).replace(/^Mon/, "");
+      windowRef.document.dispatchEvent(new windowRef.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      return;
+    }
     if (event?.detail?.type === "owner-panel.state") {
       visible = event.detail.visible ?? null;
+      const shell = root.querySelector?.("[data-ordax-shell]");
+      if (shell?.dataset) shell.dataset.ownerFront = visible ?? "";
+      for (const button of root.querySelectorAll?.('[data-shelf="internet"]') ?? []) button.dataset.front = String(visible === "forge");
       for (const button of root.querySelectorAll?.("[data-owner-tool]") ?? []) {
         button.dataset.active = String(button.dataset.ownerTool === visible);
       }
@@ -56,6 +75,7 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
       button.setAttribute("aria-label", tool.label);
       button.innerHTML = `<span class="ordax-rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${tool.icon}</svg></span><span>${tool.label}</span>`;
       button.addEventListener("click", () => {
+        if (tool.id === "browser" && forgeReady) return openForge();
         // The full app replaces the emergency window as soon as it is here.
         if (openApp(tool.id === "browser" ? "internet" : tool.id)) {
           if (visible !== null) send({ type: "owner-panel.hide" });
@@ -75,6 +95,18 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     event.stopPropagation();
     openTool({ type: "owner-files.open", target: link.dataset.appTarget ?? "", timeZone: getTimeZone() });
   };
+  const onInternetLink = (event) => {
+    if (!forgeReady || !event.target?.closest?.('[data-launch-app="internet"]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openForge();
+  };
+  // The assistant opens sites; whoever takes this event is the browser.
+  const onOpenSite = (event) => {
+    if (!forgeReady) return;
+    event.preventDefault();
+    openForge(event.detail.url);
+  };
   // Anything else the owner opens belongs in front; a popover from the tray
   // only borrows the place and gives it back when it closes.
   const onElsewhere = (event) => {
@@ -92,7 +124,9 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     ? new windowRef.ResizeObserver(() => { if (visible !== null) place(); }) : null;
   resize?.observe(bar);
   windowRef.addEventListener("ordax-browser-host", onHostEvent);
+  windowRef.addEventListener("ordax:open-site", onOpenSite);
   root.addEventListener?.("click", onFilesLink, true);
+  root.addEventListener?.("click", onInternetLink, true);
   root.addEventListener?.("click", onElsewhere);
   root.addEventListener?.("ordax:quick-panel-open", onPopover, true);
   root.addEventListener?.("ordax:quick-panel-close", onPopover, true);
@@ -102,6 +136,8 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     root.removeEventListener?.("ordax:quick-panel-open", onPopover, true);
     root.removeEventListener?.("ordax:quick-panel-close", onPopover, true);
     windowRef.removeEventListener("ordax-browser-host", onHostEvent);
+    windowRef.removeEventListener("ordax:open-site", onOpenSite);
+    root.removeEventListener?.("click", onInternetLink, true);
     root.removeEventListener?.("click", onFilesLink, true);
   };
 }

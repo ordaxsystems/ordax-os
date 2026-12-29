@@ -90,6 +90,10 @@ class OwnerPanels:
         self.placement.add(panel)
         return panel
 
+    def add(self, name: str, panel: object) -> None:
+        """A panel that places itself: its window is not a child of this one."""
+        self.panels[name] = panel
+
     def forget(self, name: str) -> None:
         self.panels.pop(name, None)
         if self.current == name:
@@ -113,7 +117,11 @@ class OwnerPanels:
             width, height = self.window.get_size()
             whole = {"x": 0, "y": 0, "width": width, "height": height}
             self.area = self.area or whole
-        self.placement.put(panel, whole if self.full else self.area)
+        place = whole if self.full else self.area
+        if hasattr(panel, "put"):
+            panel.put(place)
+        else:
+            self.placement.put(panel, place)
 
     def show(self, name: str) -> None:
         self.current = name

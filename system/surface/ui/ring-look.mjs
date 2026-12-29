@@ -147,13 +147,14 @@ export function mountRingLook(root, { copy, look, actions, notifications = null,
   const layer = shell.querySelector("[data-window-layer]");
   const scene = () => {
     const app = [...layer.children].some((item) => !item.hidden && item.dataset.minimized !== "true")
-      || shell.querySelector("[data-central-presentation]").hidden;
+      || shell.querySelector("[data-central-presentation]").hidden || Boolean(shell.dataset.ownerFront);
     const next = app ? "app" : "home";
     if (shell.dataset.scene !== next) shell.dataset.scene = next;
   };
   const Observer = documentObject.defaultView.MutationObserver;
   const watch = new Observer(scene);
   watch.observe(layer, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "data-minimized"] });
+  watch.observe(shell, { attributes: true, attributeFilter: ["data-owner-front"] });
   watch.observe(shell.querySelector("[data-central-presentation]"), { attributes: true, attributeFilter: ["hidden"] });
   scene();
   apply();
