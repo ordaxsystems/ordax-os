@@ -6,10 +6,11 @@ compositor keeps that window in the area this module writes to AREA_FILE and
 hides it while the file is absent (bootstrap/browser-engine). Two parts live on
 the owner's disk, never in this repository: the engine, a public image pinned
 by its checksum in forge-engine.json, and the program, which belongs to the
-owner's Forge account.
+owner's Forge account and comes from it, with this computer's own key.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -19,7 +20,9 @@ import shutil
 import subprocess
 import sys
 import threading
+import urllib.error
 import urllib.request
+import zlib
 
 PIN = Path(__file__).with_name("forge-engine.json")
 LAUNCHER = Path(__file__).with_name("forge_launch.py")
@@ -32,6 +35,10 @@ AREA_VARIABLE = "ORDAX_AREA_FILE"
 SCHEMA = "ordax.forge-engine/1"
 URL_START = "https://github.com/ordaxsystems/ordax-os/releases/download/"
 RETRY_SECONDS = (60, 300, 1800)
+CHECK_SECONDS = 6 * 3600
+DEVICE_FILE = Path("/ordax/state/ordax/forge/device.json")
+MAX_APP_BYTES = 8 << 20
+MAX_APP_OPEN_BYTES = 64 << 20
 MAX_LINE = 4096
 # Keys that belong to the machine, not to the page that has the focus.
 SYSTEM_KEYS = ("AudioVolumeUp", "AudioVolumeDown", "AudioVolumeMute", "MonBrightnessUp", "MonBrightnessDown",
@@ -49,6 +56,30 @@ def read_pin(path: Path = PIN) -> dict:
     return pin
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The key of this computer goes to the account's server and nowhere else."""
+
+    def redirect_request(self, *_arguments: object) -> None:
+        return None
+
+
+def app_files(package: bytes, version: str) -> dict[str, bytes]:
+    """The program as { path: content }, whole or not at all."""
+    reader = zlib.decompressobj(wbits=31)
+    data = reader.decompress(package, MAX_APP_OPEN_BYTES)
+    if not reader.eof or hashlib.sha256(data).hexdigest() != version:
+        raise ValueError("the Forge program did not arrive whole")
+    files = {}
+    for name, content in json.loads(data).items():
+        parts = name.split("/")
+        if not name or "\\" in name or "\0" in name or any(part in ("", ".", "..") for part in parts):
+            raise ValueError("the Forge program has an invalid path")
+        files[name] = content["texto"].encode("utf-8") if "texto" in content else base64.b64decode(content["base64"], validate=True)
+    if "apps/desktop/package.json" not in files:
+        raise ValueError("the Forge package is not the desktop program")
+    return files
+
+
 def engine_name(pin: dict) -> str:
     return f"engine-{pin['sha256'][:16]}.erofs"
 
@@ -56,10 +87,13 @@ def engine_name(pin: dict) -> str:
 class Parts:
     """What Forge needs on the disk, and fetching the public half of it."""
 
-    def __init__(self, pin: dict, state: Path = STATE, fetch=urllib.request.urlopen) -> None:
+    def __init__(self, pin: dict, state: Path = STATE, fetch=urllib.request.urlopen, *, device_file: Path = DEVICE_FILE,
+                 fetch_private=None) -> None:
         self.pin = pin
         self.state = state
         self.fetch = fetch
+        self.device_file = device_file
+        self.fetch_private = fetch_private or urllib.request.build_opener(_NoRedirect).open
 
     @property
     def engine(self) -> Path:
@@ -71,6 +105,52 @@ class Parts:
 
     def has_app(self) -> bool:
         return (self.app / "apps/desktop/package.json").is_file()
+
+    def is_paired(self) -> bool:
+        return self.device_file.is_file()
+
+    def fetch_app(self) -> bool:
+        """True when a new version arrived. It is used the next time Forge opens."""
+        device = json.loads(self.device_file.read_text(encoding="utf-8"))
+        if not str(device["relayUrl"]).startswith("https://"):
+            raise ValueError("the Forge server must be https")
+        have = os.readlink(self.app) if self.app.is_symlink() and self.has_app() else ""
+        headers = {"Authorization": f"Bearer {device['key']}"}
+        if have:
+            headers["If-None-Match"] = f'"{have.removeprefix("app-")}"'
+        request = urllib.request.Request(device["relayUrl"].rstrip("/") + "/v1/navegador", headers=headers)
+        try:
+            with self.fetch_private(request, timeout=60) as answer:
+                version = str(answer.headers.get("ETag", "")).strip('"')
+                package = answer.read(MAX_APP_BYTES + 1)
+        except urllib.error.HTTPError as error:
+            if error.code == 304:
+                return False
+            raise
+        if not _SHA.fullmatch(version) or len(package) > MAX_APP_BYTES:
+            raise ValueError("the Forge program is not what the server says")
+        files = app_files(package, version)
+        folder = self.state / f"app-{version}"
+        shutil.rmtree(folder, ignore_errors=True)
+        for name, content in files.items():
+            path = folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        # The browser is an ordinary user: it reads, only root writes.
+        for path in (folder, *folder.rglob("*")):
+            path.chmod(0o755 if path.is_dir() else 0o644)
+        link = self.state / "app.new"
+        link.unlink(missing_ok=True)
+        link.symlink_to(folder.name)
+        os.replace(link, self.app)
+        return True
+
+    def drop_old_apps(self) -> None:
+        """Only while Forge is closed: an open one still reads its own version."""
+        current = os.readlink(self.app) if self.app.is_symlink() else ""
+        for folder in self.state.glob("app-*"):
+            if folder.name != current:
+                shutil.rmtree(folder, ignore_errors=True)
 
     def has_engine(self) -> bool:
         """Checked when it arrived; from then on only root can replace it."""
@@ -196,12 +276,12 @@ class OwnerForge:
         self.area_file = environ.get(AREA_VARIABLE, "")
         self.process = None
         self.playing = False
-        self.wake = threading.Event()
+        self.failures = 0
+        self.wait = threading.Event().wait
 
     def start(self) -> None:
         self.tell(self.is_ready())
-        if self.parts.has_app() and not self.parts.has_engine():
-            threading.Thread(target=self._fetch, name="ordax-forge-engine", daemon=True).start()
+        threading.Thread(target=self._keep, name="ordax-forge-parts", daemon=True).start()
 
     def is_ready(self) -> bool:
         """Without the compositor's area Forge would cover the whole desktop."""
@@ -212,16 +292,30 @@ class OwnerForge:
         if self.area_file:
             (self.parts.state / "cage.trying").unlink(missing_ok=True)
 
-    def _fetch(self) -> None:
-        attempt = 0
-        while not self.parts.has_engine():
-            try:
+    def _keep(self) -> None:
+        failures = 0
+        while True:
+            self.wait(self.keep_once(failures))
+            failures = self.failures
+
+    def keep_once(self, failures: int = 0) -> float:
+        """Brings what is missing or new; returns the seconds until the next look."""
+        self.failures = 0
+        try:
+            if self.process is None:
+                self.parts.drop_old_apps()
+            if self.parts.is_paired():
+                self.parts.fetch_app()
+            if self.parts.has_app() and not self.parts.has_engine():
+                self.parts.state.mkdir(mode=0o700, parents=True, exist_ok=True)
                 self.parts.fetch_engine()
-            except (OSError, ValueError) as error:
-                print(f"ordax-forge: engine not ready ({type(error).__name__}: {error})", file=sys.stderr, flush=True)
-                self.wake.wait(RETRY_SECONDS[min(attempt, len(RETRY_SECONDS) - 1)])
-                attempt += 1
+        except (OSError, ValueError, KeyError, TypeError, zlib.error) as error:
+            print(f"ordax-forge: not ready ({type(error).__name__}: {error})", file=sys.stderr, flush=True)
+            self.failures = failures + 1
         self.later(lambda: self.tell(self.is_ready()))
+        if self.failures:
+            return RETRY_SECONDS[min(failures, len(RETRY_SECONDS) - 1)]
+        return CHECK_SECONDS if self.parts.has_app() else RETRY_SECONDS[0]
 
     def open(self, url: str | None = None) -> None:
         if not self.is_ready():
