@@ -81,6 +81,29 @@ class OwnerDevAppsTests(unittest.TestCase):
         self.assertEqual([(app["id"], app["texts"], app["associations"]) for app in index["apps"]],
                          [("internet", False, {"extensions": ["pdf"]})])
 
+    def test_a_new_pin_arrives_while_the_host_runs(self):
+        (self.origin / "apps/internet/src/atalho.mjs").unlink()
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "y")
+        first = self.commit = self.git("rev-parse", "HEAD").strip()
+        self.write_pin()
+        self.create().fetch()
+        (self.origin / "apps/internet/src/runtime.mjs").write_text("export const next = 1;")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "z")
+        self.commit = self.git("rev-parse", "HEAD").strip()
+        self.write_pin()
+        apps = self.create()
+        index = apps.index()
+        self.assertEqual((index["ready"], index["commit"], len(index["apps"])), (False, first, 1))
+        apps.fetch()
+        self.assertEqual((apps.index()["ready"], apps.index()["commit"]), (True, self.commit))
+        for commit, body in ((first, b"export {};"), (self.commit, b"export const next = 1;")):
+            self.assertEqual(apps.file(f"{dev_apps.PREFIX}internet/{commit}/src/runtime.mjs")[1], body)
+        self.write_pin(commit=first)
+        apps.fetch = apps.stop.set
+        apps.keep_trying()
+        self.assertEqual(apps.wanted[0], first)
+
     def test_a_song_starts_after_its_label(self):
         sound = b"\xff\xfb" + bytes(998)
         label = b"ID3\x04\x00\x00" + bytes([0, 0, 1, 2]) + bytes(130)

@@ -10,6 +10,8 @@ import { createFileOpener, createOwnerDevWindows } from "./owner-dev-windows.mjs
 
 const INDEX_URL = "/__ordax/native/dev-apps";
 const RETRY_MS = 20000;
+// The host may receive newer apps while this screen is open.
+const REFRESH_MS = 30000;
 const WATCH_MS = 1000;
 const SLOT = "internet-browser";
 // Files says "Visualizar texto"; here the same button opens any file.
@@ -174,14 +176,21 @@ export function mountOwnerDevApps({
   };
 
   const seen = new Set();
+  let commit = null;
   const load = async () => {
     const response = await windowRef.fetch(INDEX_URL, { cache: "no-store", credentials: "same-origin" });
-    if (response.status === 404) return true;
+    if (response.status === 404) return null;
     if (!response.ok) return false;
     const index = await response.json();
+    commit ??= index.commit;
+    if (index.commit !== commit) {
+      // Newer apps are in place: load them at the first quiet moment.
+      if (surface.getActiveAppId() === null && !root.querySelector(".ordax-ask-input")?.value) windowRef.location.reload();
+      return false;
+    }
     let added = false;
     for (const entry of index.apps) {
-      if (destroyed) return true;
+      if (destroyed) return null;
       if (seen.has(entry.id)) continue;
       seen.add(entry.id);
       try {
@@ -207,7 +216,7 @@ export function mountOwnerDevApps({
     if (destroyed) return;
     let settled = false;
     try { settled = await load(); } catch (error) { onError("index", error); }
-    if (!settled && !destroyed) timer = windowRef.setTimeout(attempt, RETRY_MS);
+    if (settled !== null && !destroyed) timer = windowRef.setTimeout(attempt, settled ? REFRESH_MS : RETRY_MS);
   };
   void attempt();
 
