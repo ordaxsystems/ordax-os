@@ -50,10 +50,13 @@ class NativeSystemMetricsTests(unittest.TestCase):
             self.assertGreater(metrics["userStorageTotalBytes"], 0)
             self.assertGreaterEqual(metrics["userStorageFreeBytes"], 0)
             self.assertLessEqual(metrics["userStorageFreeBytes"], metrics["userStorageTotalBytes"])
-            self.assertEqual(
+            # What the machine itself reports varies; nothing beyond these names.
+            self.assertLessEqual(set(metrics) - {"machine", "processorLoadPercent", "temperatureCelsius"}, {"uptimeSeconds", "memoryTotalBytes", "memoryAvailableBytes", "userStorageTotalBytes", "userStorageFreeBytes", "userFolders"})
+            self.assertGreaterEqual(
                 set(metrics),
                 {"uptimeSeconds", "memoryTotalBytes", "memoryAvailableBytes", "userStorageTotalBytes", "userStorageFreeBytes", "userFolders"},
             )
+            self.assertLessEqual(set(metrics.get("machine") or {}), {"model", "processor"})
             # Folder names and sizes only, never what is inside them.
             self.assertTrue(all(set(folder) == {"name", "bytes"} for folder in metrics["userFolders"]))
 
