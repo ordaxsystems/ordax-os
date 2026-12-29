@@ -5,6 +5,9 @@ import { createSetup } from "../../services/ask/setup.mjs";
 import { createVoice } from "../../services/ask/voice.mjs";
 import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
 import { mountAskControls } from "../../surface/ui/ask-controls.mjs";
+import { RING_COPY } from "../../services/surface/ring-copy.mjs";
+import { LOOK_PREFERENCE_ID } from "../../services/preferences/look.mjs";
+import { mountRingLook } from "../../surface/ui/ring-look.mjs";
 
 const HEALTH_URL = "/__ordax/native/dev-health";
 const BRAIN_URL = "/__ordax/native/dev-ask";
@@ -70,12 +73,13 @@ export async function openPage(windowRef, session, url, { attempts = 6, waitMs =
  * "Peça ao OrdaX" on the Owner Development USB. The host answers the health
  * address only in that profile, so other images keep the launcher bar as it is.
  */
-export async function mountOwnerAsk(windowRef, root, { ports, appActivation, browserSession, hasInternetApp, getTimeZone, notifications, onError }) {
+export async function mountOwnerAsk(windowRef, root, { ports, appActivation, browserSession, hasInternetApp, getTimeZone, notifications, preferences, onError }) {
   const readHealth = async () => {
     const response = await windowRef.fetch(HEALTH_URL, { cache: "no-store", credentials: "same-origin" });
     return response.ok ? response.json() : null;
   };
-  if (await readHealth() === null) return null;
+  const health = await readHealth();
+  if (health === null) return null;
 
   const openTool = (id) => {
     const button = root.querySelector(`[data-owner-tool="${id}"]`);
@@ -116,6 +120,32 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
   const did = (kind) => send({ action: "did", kind }).catch(onError);
   const voice = createVoice({ setup, send: (action) => post(windowRef, VOICE_URL, { action }, action === "wait" ? RECORDING_WAIT_MS : BRAIN_WAIT_MS) });
   const controls = mountAskControls(root, createAsk({ ports: { ...ports, readHealth, now }, actions, brain, files, did, setup }), { copy: ASK_COPY, voice, onError });
+  const forge = typeof health.forge === "string" ? health.forge : null;
+  const title = () => {
+    const { tabs, activeTabId } = browserSession.getSnapshot();
+    const page = tabs.find((tab) => tab.id === activeTabId);
+    return page?.url && page.title ? page.title : null;
+  };
+  const ring = preferences ? mountRingLook(root, {
+    copy: RING_COPY,
+    look: {
+      get: () => preferences.getSnapshot()[LOOK_PREFERENCE_ID],
+      set: (value) => preferences.set(LOOK_PREFERENCE_ID, value),
+      subscribe: (listener) => preferences.subscribe(listener),
+    },
+    actions: {
+      ask: (text) => controls?.ask(text),
+      openPhotos: () => actions.openFolder("/Imagens"),
+      openForge: forge && (() => {
+        const open = browserSession.getSnapshot().tabs.find((tab) => tab.url?.startsWith(forge));
+        if (!open) return actions.openSite(forge).catch(onError);
+        appActivation.publish({ appId: "internet", target: null });
+        return browserSession.activateTab(open.id);
+      }),
+    },
+    notifications,
+    lastPage: title,
+  }) : null;
   // While the screen is locked the host answers nothing and the reminder waits.
   const reminders = createVisibilityPoll({ documentObject: root.ownerDocument, intervalMs: REMINDERS_MS, task: () => {
     send({ action: "due-reminders" }).then((due) => {
@@ -125,6 +155,7 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
   return Object.freeze({
     destroy() {
       reminders.destroy();
+      ring?.destroy();
       controls?.destroy();
     },
   });

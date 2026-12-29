@@ -6703,7 +6703,8 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             if self.client_address[0] != "127.0.0.1" or self.server.owner_dev_apps is None or urlsplit(self.path).query:
                 self._empty(404)
             else:
-                self._write_json(200, owner_health.read())
+                device = owner_ai._device(_owner_state_root(self.server))
+                self._write_json(200, owner_health.read(forge=f"{device['relay']}/app" if device else None))
             return
         if parsed_path == owner_dev_apps.INDEX_PATH or parsed_path.startswith(owner_dev_apps.PREFIX):
             apps = self.server.owner_dev_apps

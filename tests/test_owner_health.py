@@ -24,6 +24,8 @@ class OwnerHealthTests(unittest.TestCase):
             self.assertEqual((answer["temperatureC"], answer["slowedForHeat"], answer["busy"]), (86, True, True))
             (policy / "scaling_max_freq").write_text("2400000\n")
             self.assertFalse(owner_health.read(str(root), str(root / "loadavg"))["slowedForHeat"])
+            self.assertIsNone(answer["forge"])
+            self.assertEqual(owner_health.read(forge="https://forge.test/app")["forge"], "https://forge.test/app")
 
     def test_a_machine_without_sensors_says_nothing(self):
         answer = owner_health.read("/nao/existe", "/nao/existe")

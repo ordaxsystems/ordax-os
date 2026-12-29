@@ -44,6 +44,7 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
     return made;
   };
   const show = (reply) => {
+    if (hearing !== "live") area.setAttribute("data-ask-state", [copy.working, copy.understanding].includes(reply?.text) ? "working" : "");
     words.textContent = reply?.text ?? "";
     // An item is a line of text, or { text, label, run } with a button of its own.
     items.replaceChildren(...(reply?.items ?? []).map((item) => {
@@ -61,6 +62,7 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
   };
   const setHearing = (state) => {
     hearing = state;
+    area.setAttribute("data-ask-state", state === "live" ? "listening" : "");
     const live = state === "live";
     microphone.setAttribute("aria-pressed", String(live));
     microphone.title = live ? copy.stopSpeaking : copy.speak;
@@ -151,6 +153,11 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
   }, { signal: listeners.signal });
 
   return Object.freeze({
+    /** The same as typing it. */
+    ask(text) {
+      input.value = text;
+      void run(() => ask(text));
+    },
     destroy() {
       begin();
       openForm?.destroy();
