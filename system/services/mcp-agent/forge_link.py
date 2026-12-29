@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 from datetime import datetime, timezone
 import hashlib
+import importlib
 import json
 import os
 from pathlib import Path
@@ -32,6 +33,9 @@ import sys
 import threading
 import time
 from urllib.parse import urlsplit
+import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "surface/runtime"))
 
 STATE = Path(os.environ.get("ORDAX_FORGE_DIR", "/ordax/state/ordax/forge"))
 DEVICE_FILE = STATE / "device.json"
@@ -502,6 +506,42 @@ def serve(device: dict, machine: Machine, context: ssl.SSLContext | None = None)
         link.close()
 
 
+def another_copy_here(proc: Path = Path("/proc")) -> bool:
+    """A second link of this same machine, as during a desktop restart."""
+    for item in proc.glob("[0-9]*/cmdline"):
+        try:
+            words = item.read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if int(item.parent.name) != os.getpid() and any(word.endswith(b"/forge_link.py") for word in words[:3]):
+            return True
+    return False
+
+
+def split_identity(device: dict, opener=urllib.request.urlopen) -> str:
+    """Give this computer its own name and key; returns the new name.
+
+    One stick started on two computers is one key twice, and each copy drops
+    the other. The one that was dropped asks for an identity of its own. The
+    old key keeps working for the other copy, and stays here if this fails.
+    """
+    pairing = importlib.import_module("owner_remote_access")
+    request = urllib.request.Request(
+        device["relayUrl"].rstrip("/") + "/v1/devices/separar", method="POST",
+        data=json.dumps({"name": pairing.device_name()}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {device['key']}",
+                 "User-Agent": f"ordax-forge-link/{VERSION}"})
+    with opener(request, timeout=20) as response:
+        answer = json.load(response)
+    fresh = {"relayUrl": device["relayUrl"], "name": answer["device"]["name"],
+             "id": answer["device"]["id"], "key": answer["key"]["secret"]}
+    if not all(isinstance(value, str) and value for value in fresh.values()):
+        raise ValueError("resposta incompleta")
+    if load_device() == device:  # the owner may have paired or unpaired meanwhile
+        pairing.store(fresh, STATE)
+    return fresh["name"]
+
+
 def main() -> int:
     backoff = 2
     born = time.monotonic()
@@ -520,6 +560,12 @@ def main() -> int:
                 # Another copy of this same computer took over: do not fight.
                 wait = 600
                 detail = "outra cópia deste computador assumiu a conexão"
+                if not another_copy_here():
+                    try:
+                        detail = f"este computador agora se chama {split_identity(device)}"
+                        wait = 2
+                    except (OSError, ValueError, KeyError, TypeError) as exc:
+                        print(f"ordax-forge-link: sem nome próprio ainda ({type(exc).__name__})", flush=True)
         except Refused:
             wait = 600
             detail = "o Forge recusou este computador; conecte de novo com um código"
