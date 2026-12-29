@@ -42,6 +42,8 @@ jobs:
         with: {name: cage, path: out}
       - run: bash bootstrap/browser-engine/build-image.sh out/cage out/browser-engine.erofs
       - run: sha256sum out/cage out/browser-engine.erofs
+      - name: The build and the pin are the same file
+        run: grep -q "$(sha256sum out/browser-engine.erofs | cut -c1-64)" system/surface/runtime/forge-engine.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with: {name: browser-engine, path: out/browser-engine.erofs, retention-days: 14, compression-level: 0}
   # The image is reproducible, so the pin is written before anything is
