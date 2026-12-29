@@ -713,8 +713,8 @@ class NativeLocalSessionTests(unittest.TestCase):
         self.assertIn(
             'from "../../services/surface/settings-sections.mjs"', settings
         )
-        self.assertIn("for (const section of SETTINGS_SECTIONS)", settings)
-        self.assertIn("t(section.messageId)", settings)
+        self.assertIn("items: SETTINGS_SECTIONS.map(", settings)
+        self.assertIn("label: t(messageId)", settings)
         self.assertIn('activeSection === "security"', settings)
         self.assertIn('"settings.section.security": "Segurança"', settings_i18n)
         self.assertIn('"settings.security.title": "Lock this OrdaX"', settings_i18n)

@@ -14,7 +14,6 @@ class SystemUpdateDetailsLocalizationTests(unittest.TestCase):
             "\n  const renderRecovery = (view) => {", 1
         )[0]
         for message_id in (
-            "system.updates.kicker",
             "system.updates.title",
             "system.updates.unavailable",
             "system.updates.fact.delivery",
@@ -62,7 +61,6 @@ class SystemUpdateDetailsLocalizationTests(unittest.TestCase):
             "\n  const renderCapabilities = (view) => {", 1
         )[0]
         for message_id in (
-            "system.history.kicker",
             "system.history.title",
             "system.history.refresh",
             "system.history.reading",
@@ -91,7 +89,6 @@ class SystemUpdateDetailsLocalizationTests(unittest.TestCase):
             't("system.components.scope.productionBoundary")',
             'componentChannelLabel(component.updateChannel)',
             'componentTitleLabel(component.id, component.title)',
-            't("system.about.delivery.kicker")',
             't("system.components.versionsTitle")',
             't("system.capabilities.title")',
             't("system.intelligence.title")',
@@ -160,8 +157,8 @@ class SystemUpdateDetailsLocalizationTests(unittest.TestCase):
         self.assertIn('"system.history.title": "Update history"', catalog)
         self.assertIn('"system.history.result.rolledBack": "Revertida"', catalog)
         self.assertIn('"system.history.result.rolledBack": "Rolled back"', catalog)
-        self.assertIn('"system.components.scope.title": "OrdaX e aplicativos"', catalog)
-        self.assertIn('"system.components.scope.title": "OrdaX and apps"', catalog)
+        self.assertIn('"system.components.scope.title": "Lista técnica de componentes"', catalog)
+        self.assertIn('"system.components.scope.title": "Technical component list"', catalog)
         self.assertIn('"system.components.title.updateService": "Serviço de Atualização"', catalog)
         self.assertIn('"system.components.title.updateService": "Update Service"', catalog)
         self.assertIn('"system.capabilities.title": "Capacidades desta execução"', catalog)

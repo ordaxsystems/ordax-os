@@ -576,7 +576,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  
+
   .ordax-store-card {
     transition: none;
   }

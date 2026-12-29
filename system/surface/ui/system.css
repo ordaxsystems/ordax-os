@@ -390,7 +390,7 @@ summary.ordax-system-section-title { cursor: pointer; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  
+
   .ordax-system-action {
     transition: none;
   }

@@ -10,7 +10,6 @@ class SystemResourceLocalizationTests(unittest.TestCase):
     def test_memory_and_storage_views_use_shared_localization_owner(self):
         controls = CONTROLS.read_text(encoding="utf-8")
         for message_id in (
-            "system.resources.memory.kicker",
             "system.resources.memory.title",
             "system.resources.action.refresh",
             "system.resources.memory.reading",
@@ -18,7 +17,6 @@ class SystemResourceLocalizationTests(unittest.TestCase):
             "system.resources.stale",
             "system.resources.memory.used",
             "system.resources.memory.availableOf",
-            "system.resources.storage.kicker",
             "system.resources.storage.title",
             "system.resources.storage.reading",
             "system.resources.storage.unavailable",

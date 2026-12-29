@@ -13,7 +13,6 @@ class SettingsDeepLocalizationTests(unittest.TestCase):
         for marker in (
             "PREFERENCE_PRESENTATION_IDS",
             't("settings.preference.active")',
-            't("settings.keyboard.kicker")',
             't("settings.keyboard.title")',
             't("settings.keyboard.description")',
             't("settings.keyboard.marker.nextStart")',
