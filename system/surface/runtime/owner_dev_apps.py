@@ -45,6 +45,8 @@ MIME = {".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; chars
 MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 MAX_FILE_BYTES = 4 * 1024 * 1024
 RETRY_SECONDS = (15, 30, 60, 120, 300)
+# A live update swaps the pin under a running host.
+PIN_SECONDS = 15
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _APP = re.compile(r"[a-z][a-z0-9-]{0,63}")
 _PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
@@ -78,19 +80,27 @@ def read_pin(path: str | os.PathLike) -> tuple[str, tuple[str, ...]]:
 
 class OwnerDevApps:
     def __init__(self, pin: str | os.PathLike, store: str | os.PathLike, *, run=subprocess.run) -> None:
-        self.commit, self.apps = read_pin(pin)
+        self.pin = pin
+        self.commit, self.apps = self.wanted = read_pin(pin)
+        self.previous: str | None = None
         self.store = Path(store)
         self.run = run
         self.stop = threading.Event()
+        if not self.root.is_dir():
+            # The apps already here keep working until the pinned ones arrive.
+            here = [path.name for path in self.store.glob("*") if _COMMIT.fullmatch(path.name)]
+            self.commit = here[0] if here else self.commit
 
     @property
     def root(self) -> Path:
         return self.store / self.commit
 
     def ready(self) -> bool:
-        return all((self.root / app / "app.json").is_file() for app in self.apps)
+        return (self.commit, self.apps) == self.wanted and all((self.root / app / "app.json").is_file() for app in self.apps)
 
     def fetch(self) -> None:
+        commit, apps = self.wanted
+        target = self.store / commit
         self.store.mkdir(mode=0o700, parents=True, exist_ok=True)
         # The clone lives in memory; only the finished files reach the stick.
         with tempfile.TemporaryDirectory(prefix="ordax-dev-apps-") as directory:
@@ -100,32 +110,42 @@ class OwnerDevApps:
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).stdout
             git("init", "-q", ".")
-            git("fetch", "-q", "--depth", "1", REPOSITORY, self.commit)
-            if git("rev-parse", "FETCH_HEAD").decode("ascii").strip() != self.commit:
+            git("fetch", "-q", "--depth", "1", REPOSITORY, commit)
+            if git("rev-parse", "FETCH_HEAD").decode("ascii").strip() != commit:
                 raise ValueError("ordax-apps answered with another commit")
-            archive = git("archive", self.commit, *(f"apps/{app}" for app in self.apps))
+            archive = git("archive", commit, *(f"apps/{app}" for app in apps))
         if len(archive) > MAX_ARCHIVE_BYTES:
             raise ValueError("ordax-apps archive is too large")
         staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=self.store))
         try:
             with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
                 bundle.extractall(staging, filter="data")
-            for app in self.apps:
+            for app in apps:
                 if json.loads((staging / "apps" / app / "app.json").read_text())["id"] != app:
                     raise ValueError(f"unexpected app identity: {app}")
-            if self.root.exists():
-                shutil.rmtree(self.root)
-            os.replace(staging / "apps", self.root)
+            if target.exists():
+                shutil.rmtree(target)
+            os.replace(staging / "apps", target)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
+        # An open screen still reads its own commit until it is loaded again.
+        if self.commit != commit:
+            self.previous = self.commit
+        self.commit, self.apps = commit, apps
         for old in self.store.iterdir():
-            if old != self.root:
+            if old.name not in (self.commit, self.previous):
                 shutil.rmtree(old, ignore_errors=True)
 
     def keep_trying(self) -> None:
         attempt = 0
-        while not self.stop.is_set() and not self.ready():
+        while not self.stop.is_set():
             try:
+                wanted = read_pin(self.pin)
+                if wanted != self.wanted:
+                    self.wanted, attempt = wanted, 0
+                if self.ready():
+                    self.stop.wait(PIN_SECONDS)
+                    continue
                 self.fetch()
                 print(f"ordax-dev-apps: ready at {self.commit[:8]}", file=sys.stderr, flush=True)
             except (OSError, ValueError, KeyError, tarfile.TarError, subprocess.SubprocessError) as error:
@@ -165,12 +185,13 @@ class OwnerDevApps:
     def file(self, request_path: str) -> tuple[str, bytes] | None:
         parts = request_path.removeprefix(PREFIX).split("/")
         if (not request_path.startswith(PREFIX) or len(parts) < 3 or parts[0] not in self.apps
-                or parts[1] != self.commit or any(not _PART.fullmatch(part) for part in parts[2:])):
+                or parts[1] not in (self.commit, self.previous) or any(not _PART.fullmatch(part) for part in parts[2:])):
             return None
-        target = self.root.joinpath(parts[0], *parts[2:])
+        root = self.store / parts[1]
+        target = root.joinpath(parts[0], *parts[2:])
         kind = MIME.get(target.suffix)
         if kind is None or target.is_symlink() or not target.is_file() \
-                or not target.resolve().is_relative_to(self.root.resolve()) \
+                or not target.resolve().is_relative_to(root.resolve()) \
                 or target.stat().st_size > MAX_FILE_BYTES:
             return None
         return kind, target.read_bytes()
