@@ -7,9 +7,9 @@ export XDG_RUNTIME_DIR=$W WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT
 export ORDAX_AREA_APP_ID=guest ORDAX_AREA_FILE=$W/area LC_ALL=C.UTF-8
 cat >"$W/clients" <<'C'
 #!/bin/sh
-foot -a desktop -o colors.background=0000ff -o csd.preferred=none sleep 600 &
+foot -a desktop -o colors-dark.background=0000ff -o csd.preferred=none sleep 600 &
 sleep 2
-exec foot -a guest -o colors.background=00ff00 -o csd.preferred=none sleep 600
+exec foot -a guest -o colors-dark.background=00ff00 -o csd.preferred=none sleep 600
 C
 chmod +x "$W/clients"
 "$D/cage" -- "$W/clients" 2>"$W/log" & PID=$!
