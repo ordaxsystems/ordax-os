@@ -115,6 +115,16 @@ class CourierTests(unittest.TestCase):
                 self.assertEqual(failed[0]["state"], "failed")
                 self.assertIn(words, failed[0]["error"])
 
+    def test_a_fallen_screen_is_not_repeated(self) -> None:
+        marker = self.root / courier.OPENING
+        self.page.open = lambda _address: self.assertTrue(marker.exists())
+        self.queue = [self.message(), self.message()]
+        self.assertTrue(self.courier.round())
+        self.assertFalse(marker.exists())
+        marker.write_text("1")
+        self.assertFalse(self.courier.round())
+        self.assertEqual(len(self.queue), 1)
+
     def test_only_chatgpt_conversations_are_opened(self) -> None:
         for bad in ("https://evil.example/c/12345678", "https://chatgpt.com/c/local-12345678", "http://chatgpt.com/c/12345678", 3):
             self.assertIsNone(courier.conversation(bad))

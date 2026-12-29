@@ -30,6 +30,8 @@ UNIT = {"service": "chatgpt", "account": "principal", "principal": True}
 SESSION_COOKIE = "__Secure-next-auth.session-token"
 MODE = Path("ordax/forge/chamadas.json")
 FROZEN = Path("ordax/forge/frozen")
+# Left behind only when the screen fell while the page was opening.
+OPENING = Path("ordax/forge/chamada-abrindo")
 POLL_SECONDS = 10
 READY_SECONDS = 120
 SEND_SECONDS = 60
@@ -157,6 +159,9 @@ class AiCourier:
         mode = self.mode()
         if mode == "desligado" or (self.root / FROZEN).exists():
             return False
+        if (self.root / OPENING).exists():
+            self.note("off: the screen fell while opening ChatGPT; not trying again")
+            return False
         if mode == "reserva":
             others = self.ask(device, "GET", "/v1/devices")
             if any(isinstance(d, dict) and d.get("primary") and d.get("online") for d in others):
@@ -201,8 +206,18 @@ class AiCourier:
         target = conversation(asked) or (None if asked == "nova" else self.threads.get(thread))
         if asked and asked != "nova" and not conversation(asked):
             raise CourierError("O endereço pedido não é uma conversa do ChatGPT.")
-        self.page.open(target or HOME)
-        self.wait_ready()
+        # The page lives in the process that draws the whole screen. If it
+        # takes the screen down (28/12: ten times in a row), once is enough.
+        marker = self.root / OPENING
+        with open(marker, "w", encoding="ascii") as stream:
+            stream.write("1")
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            self.page.open(target or HOME)
+            self.wait_ready()
+        finally:
+            marker.unlink(missing_ok=True)
         known = set(self.images()) if target else set()
         if not self.told(device, f"{base}/phase", {"phase": "typing", "claim_token": token}):
             return None
@@ -333,11 +348,16 @@ class AiCourier:
 
 
 class CourierPage:
-    """A page with the owner's login, laid out but never on the screen."""
+    """A page with the owner's login, drawn by the same path as the tabs but
+    placed past the edge of the screen. An offscreen window has no OpenGL
+    here, and WebKit ends the whole process when it asks for it."""
 
-    def __init__(self, context) -> None:
+    AREA = {"x": 6000, "y": 0, "width": 1100, "height": 800}
+
+    def __init__(self, context, placement, guard) -> None:
         self.context = context
-        self.window = None
+        self.placement = placement
+        self.guard = guard
         self.view = None
 
     def on_main(self, work, timeout: float = 30):
@@ -379,19 +399,27 @@ class CourierPage:
     def open(self, address: str) -> None:
         def work(done) -> None:
             import gi
-            gi.require_version("Gtk", "3.0")
             gi.require_version("WebKit2", "4.1")
-            from gi.repository import Gtk, WebKit2  # type: ignore
-            if self.view is None:
-                self.view = WebKit2.WebView.new_with_context(self.context())
-                self.view.set_size_request(1100, 800)
-                self.view.set_is_muted(True)
-                self.view.connect("permission-request", lambda _view, request: (request.deny(), True)[1])
-                self.window = Gtk.OffscreenWindow()
-                self.window.add(self.view)
-                self.window.show_all()
-            self.view.load_uri(address)
-            done()
+            from gi.repository import WebKit2  # type: ignore
+            if self.view is not None:
+                self.view.load_uri(address)
+                done()
+                return
+            view = self.view = WebKit2.WebView.new_with_context(self.context())
+            view.set_is_muted(True)
+            view.set_can_focus(False)
+            view.connect("permission-request", lambda _view, request: (request.deny(), True)[1])
+            self.placement().add(view)
+            self.placement().put(view, self.AREA)
+            view.show()
+
+            def guarded(safe: bool) -> None:
+                if safe and self.view is view:
+                    view.load_uri(address)
+                    done()
+                else:
+                    done(error=RuntimeError("no network guard"))
+            self.guard(view, guarded)
         self.on_main(work)
 
     def run(self, script: str, values: dict, timeout: float = 20) -> str:
@@ -412,9 +440,9 @@ class CourierPage:
 
     def close(self) -> None:
         def work(done) -> None:
-            if self.window is not None:
-                self.window.destroy()
-            self.window = self.view = None
+            if self.view is not None:
+                self.view.destroy()
+            self.view = None
             done()
         try:
             self.on_main(work)
