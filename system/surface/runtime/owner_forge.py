@@ -115,7 +115,8 @@ class Parts:
         if not str(device["relayUrl"]).startswith("https://"):
             raise ValueError("the Forge server must be https")
         have = os.readlink(self.app) if self.app.is_symlink() and self.has_app() else ""
-        headers = {"Authorization": f"Bearer {device['key']}"}
+        # The server's front door refuses Python's own name.
+        headers = {"Authorization": f"Bearer {device['key']}", "User-Agent": "ordax-forge/1"}
         if have:
             headers["If-None-Match"] = f'"{have.removeprefix("app-")}"'
         request = urllib.request.Request(device["relayUrl"].rstrip("/") + "/v1/navegador", headers=headers)
