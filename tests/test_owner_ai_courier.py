@@ -61,6 +61,8 @@ class CourierTests(unittest.TestCase):
         value = {}
         if path == "/v1/devices":
             value = [{"primary": True, "online": self.pc}, {"primary": False, "online": True}]
+        elif path == "/v1/triggers":
+            value = {"claimed": self.message(kind=body["kind"], message=body["message"]), "claim_token": "t"}
         elif path.endswith("/claim"):
             value = {"claimed": self.queue.pop(0), "claim_token": "t"} if self.queue else {"claimed": None}
         return io.BytesIO(json.dumps(value).encode())
@@ -114,6 +116,17 @@ class CourierTests(unittest.TestCase):
                 failed = [b for p, b in self.calls if p == "/v1/triggers/trg_1"]
                 self.assertEqual(failed[0]["state"], "failed")
                 self.assertIn(words, failed[0]["error"])
+
+    def test_a_request_made_here_goes_out_once_even_with_the_pc_on(self) -> None:
+        self.pc = True
+        (self.root / courier.OWN).write_text('{"mensagem": "Uma ideia"}')
+        self.assertTrue(self.courier.round())
+        self.assertEqual(self.page.wrote, ["Uma ideia"])
+        self.assertFalse(self.courier.round())
+        self.assertFalse(self.sent("/claim"))
+        for bad in ("[]", "{", '{"mensagem": 3}'):
+            (self.root / courier.OWN).write_text(bad)
+            self.assertFalse(self.courier.round())
 
     def test_a_fallen_screen_is_not_repeated(self) -> None:
         marker = self.root / courier.OPENING

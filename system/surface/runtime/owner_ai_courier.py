@@ -32,6 +32,9 @@ MODE = Path("ordax/forge/chamadas.json")
 FROZEN = Path("ordax/forge/frozen")
 # Left behind only when the screen fell while the page was opening.
 OPENING = Path("ordax/forge/chamada-abrindo")
+# A request made on this very computer: this computer delivers it, PC on or off.
+OWN = Path("ordax/forge/pedido.json")
+MAX_OWN = 20_000
 POLL_SECONDS = 10
 READY_SECONDS = 120
 SEND_SECONDS = 60
@@ -155,14 +158,26 @@ class AiCourier:
             value = None
         return value if value in {"reserva", "sempre", "desligado"} else "reserva"
 
-    def on_duty(self, device: dict) -> bool:
+    def own_request(self) -> str | None:
+        """Taken once: a request that brought trouble is not found again."""
+        path = self.root / OWN
+        try:
+            with open(path, "rb") as stream:
+                raw = stream.read(MAX_OWN + 1)
+            path.unlink()
+            text = json.loads(raw).get("mensagem") if len(raw) <= MAX_OWN else None
+        except (OSError, ValueError, AttributeError):
+            return None
+        return text.strip() if isinstance(text, str) and text.strip() else None
+
+    def on_duty(self, device: dict, own: bool = False) -> bool:
         mode = self.mode()
         if mode == "desligado" or (self.root / FROZEN).exists():
             return False
         if (self.root / OPENING).exists():
             self.note("off: the screen fell while opening ChatGPT; not trying again")
             return False
-        if mode == "reserva":
+        if mode == "reserva" and not own:
             others = self.ask(device, "GET", "/v1/devices")
             if any(isinstance(d, dict) and d.get("primary") and d.get("online") for d in others):
                 self.note("standing by: the main computer is on the air")
@@ -251,7 +266,7 @@ class AiCourier:
 
     def follow(self, device: dict, message: dict, base: str, known: set, thread: str) -> None:
         """Until the AI stops writing: keep the address and the pictures it made."""
-        step = message.get("kind") in {"etapa", "retomar"}
+        step = message.get("kind") in {"etapa", "retomar", "conversa"}
         limit = self.clock() + TURN_SECONDS
         address, quiet, saw = None, 0, False
         waiting: dict[str, int] = {}
@@ -314,10 +329,17 @@ class AiCourier:
     def round(self) -> bool:
         """One look at the queue. True when a message was handled."""
         device = _device(self.root)
-        if device is None or not self.on_duty(device):
+        own = (self.root / OWN).exists()
+        if device is None or not self.on_duty(device, own):
             return False
-        self.note("on duty: the main computer is off the air" if self.mode() == "reserva" else "on duty")
-        if self.held is not None:
+        self.note("on duty: a request made here" if own
+                  else "on duty: the main computer is off the air" if self.mode() == "reserva" else "on duty")
+        if own:
+            text = self.own_request()
+            answer = {} if text is None else self.ask(device, "POST", "/v1/triggers", {
+                "kind": "conversa", "service": UNIT["service"], "account": UNIT["account"], "message": text, "conversation_url": "nova"})
+            message, token = answer.get("claimed"), answer.get("claim_token")
+        elif self.held is not None:
             (message, token), self.held = self.held, None
         else:
             answer = self.ask(device, "POST", "/v1/triggers/claim", {"contas": [UNIT], "fazendo": []})
