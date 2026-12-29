@@ -1,17 +1,16 @@
-// How the owner's Central looks. "classic" is the earlier one, kept whole.
+// What lies behind the ring on the owner's Central.
 export const LOOK_PREFERENCE_ID = 'surface.look';
-export const LOOKS = Object.freeze([
-  Object.freeze({ value: 'ring', label: 'Novo, fundo de luz' }),
-  Object.freeze({ value: 'ring-photo', label: 'Novo, foto da baía' }),
-  Object.freeze({ value: 'classic', label: 'Visual anterior' }),
-]);
+export const LOOKS = Object.freeze(['ring', 'ring-photo']);
+// Saved by an earlier delivery, when the previous Central was still a choice.
+const RETIRED_LOOK = 'classic';
 
 export const lookPreference = Object.freeze({
   id: LOOK_PREFERENCE_ID, sectionId: 'workspace', label: 'Central',
-  title: 'Visual da tela inicial', description: 'Escolha a tela inicial; os aplicativos não mudam.',
+  title: 'Fundo da tela inicial', description: 'Luz ou a foto da baía.',
   defaultValue: 'ring',
   validate(value) {
-    if (!LOOKS.some((look) => look.value === value)) throw new TypeError('Unsupported look: ' + String(value));
+    if (value === RETIRED_LOOK) return 'ring';
+    if (!LOOKS.includes(value)) throw new TypeError('Unsupported look: ' + String(value));
     return value;
   },
 });

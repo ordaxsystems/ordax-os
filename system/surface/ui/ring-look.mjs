@@ -1,13 +1,11 @@
 import { getNativeAppGlyphMarkup } from "./desktop-shell.mjs";
-import { LOOKS } from "../../services/preferences/look.mjs";
 import { SYSTEM_UPDATES_NOTIFICATION_SOURCE_ID } from "../../services/notifications/catalog.mjs";
 
 const MAX_NOTICES = 3;
 
 /**
  * The Central around one ring: the owner asks, and the apps are one shelf.
- * It only moves and dresses what the shell already mounted, so "classic" is
- * the same screen as before. actions: { ask, openPhotos, openForge (or null) }.
+ * actions: { ask, openPhotos, openForge (or null) }.
  * look: { get, set, subscribe }; notifications: the Surface port;
  * lastPage(): the title of the page left open, or null.
  */
@@ -113,28 +111,14 @@ export function mountRingLook(root, { copy, look, actions, notifications = null,
   // What lived only in the sidebar moves to the top line and to the tray.
   const top = keep(node("div", "ordax-ring-top"));
   const brand = node("span", "ordax-ring-brand", { textContent: "OrdaX" });
-  const menu = node("div", "ordax-ring-looks", { hidden: true });
-  menu.setAttribute("role", "group");
-  menu.setAttribute("aria-label", copy.looks);
-  const opener = button("ordax-ring-look-button", copy.changeLook, () => {
-    menu.hidden = !menu.hidden;
-    opener.setAttribute("aria-expanded", String(!menu.hidden));
-  });
-  opener.innerHTML = getNativeAppGlyphMarkup("look");
-  opener.setAttribute("aria-expanded", "false");
-  for (const choice of LOOKS) {
-    const item = button("", choice.label, () => { look.set(choice.value); opener.click(); });
-    item.textContent = choice.label;
-    item.dataset.look = choice.value;
-    menu.append(item);
-  }
+  // Behind the ring: light, or the bay.
+  const backdrop = keep(button("ordax-ring-look-button", copy.changeBackdrop, () => look.set(look.get() === "ring-photo" ? "ring" : "ring-photo")));
+  backdrop.innerHTML = getNativeAppGlyphMarkup("look");
   const spaceHome = node("div", "ordax-ring-space");
   top.append(brand, spaceHome);
   shell.append(top);
-  const switcher = keep(node("div", "ordax-ring-switcher"));
-  switcher.append(opener, menu);
   const tray = bar.querySelector(".meridian-taskbar-end");
-  tray.prepend(switcher);
+  tray.prepend(backdrop);
 
   const slot = (selector) => shell.querySelector(selector);
   const bellSlot = slot("[data-sidebar-notification-slot]");
@@ -147,19 +131,9 @@ export function mountRingLook(root, { copy, look, actions, notifications = null,
   const homes = new Map(moves.map(([item]) => [item, documentObject.createComment("")]));
   for (const [item, mark] of homes) item.before(mark);
 
-  let current = null;
-  const apply = () => {
-    const chosen = look.get();
-    for (const item of menu.querySelectorAll("button")) item.setAttribute("aria-pressed", String(item.dataset.look === chosen));
-    if (chosen === current) return;
-    const ringed = chosen !== "classic";
-    if (ringed) for (const [item, move] of moves) move(item);
-    else for (const [item, mark] of homes) mark.after(item);
-    if (ringed) shell.dataset.look = "ring";
-    else delete shell.dataset.look;
-    shell.dataset.backdrop = chosen === "ring-photo" ? "photo" : "light";
-    current = chosen;
-  };
+  for (const [item, move] of moves) move(item);
+  shell.dataset.look = "ring";
+  const apply = () => { shell.dataset.backdrop = look.get() === "ring-photo" ? "photo" : "light"; };
   // Home, or an app in front: the shelf and the tray follow.
   const layer = shell.querySelector("[data-window-layer]");
   const scene = () => {
@@ -178,9 +152,6 @@ export function mountRingLook(root, { copy, look, actions, notifications = null,
   renderNow();
   const unsubscribeLook = look.subscribe(apply);
   const unsubscribeNotices = notifications?.subscribe(renderNow);
-  documentObject.addEventListener("pointerdown", (event) => {
-    if (!menu.hidden && !switcher.contains(event.target)) opener.click();
-  }, { signal: events.signal });
   root.addEventListener("click", (event) => {
     if (event.target.closest?.("[data-show-desktop]")) renderChips();
   }, { signal: events.signal });
