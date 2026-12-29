@@ -29,7 +29,8 @@
       "perl",
       "pkg-config",
       "python3",
-      "xz-utils"
+      "xz-utils",
+      "zstd"
     ],
     "expected_versions": {
       "bc": "1.07.1-3ubuntu4",
@@ -50,7 +51,8 @@
       "perl": "5.38.2-3.2ubuntu0.4",
       "pkg-config": "1.8.1-2build1",
       "python3": "3.12.3-0ubuntu2.1",
-      "xz-utils": "5.6.1+really5.4.5-1ubuntu0.3"
+      "xz-utils": "5.6.1+really5.4.5-1ubuntu0.3",
+      "zstd": "1.5.5+dfsg2-2ubuntu0.1"
     }
   },
   "reference_observation": {
