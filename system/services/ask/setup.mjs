@@ -101,6 +101,7 @@ export function createSetup({ send, openPage, orders = null }) {
     if (now.state === "broken") return { text: "A configuração da IA está com defeito.", choices: [{ label: "Fazer de novo", run: form }, remove] };
     return form();
   }
+  const devices = { label: "Meus aparelhos", run: () => orders.devices() };
   async function setup() {
     if (!orders) return api();
     await orders.look().catch(() => {});
@@ -109,11 +110,11 @@ export function createSetup({ send, openPage, orders = null }) {
     if (on) {
       return {
         text: `Quem responde é ${name}, pela sua conta do Forge.`,
-        choices: [{ label: "Trocar de IA", run: orders.pick }, { label: "Usar a API", run: orders.useApi }, { label: "Ver a IA da API", run: api }],
+        choices: [{ label: "Trocar de IA", run: orders.pick }, { label: "Usar a API", run: orders.useApi }, { label: "Ver a IA da API", run: api }, devices],
       };
     }
     const now = await api();
-    return { ...now, choices: [{ label: "Usar minha IA do Forge", run: orders.pick }, ...(now.choices ?? [])] };
+    return { ...now, choices: [{ label: "Usar minha IA do Forge", run: orders.pick }, ...(now.choices ?? []), devices] };
   }
   return Object.assign(setup, { api });
 }

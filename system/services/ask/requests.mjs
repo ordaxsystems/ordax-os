@@ -3,6 +3,7 @@
 // understand goes to the AI the owner configured; without one it says so and
 // offers the web instead of guessing.
 import { ACTIONS, APPS, SITES, checkAction, checkPlan, searchUrl } from "./actions.mjs";
+import { isRisky } from "./devices.mjs";
 
 /** This first version speaks only Portuguese, like the requests it reads. */
 export const ASK_COPY = Object.freeze({
@@ -47,6 +48,11 @@ const MAX_REPLY = 700;
 // What the rules did, and the AI may need to follow "e agora mais baixo". File
 // names, networks and the state of the device stay here.
 const SHARED = new Set(["open-app", "open-site", "volume", "volume-step", "mute"]);
+// An order that comes from another device of the owner. These run at once; the
+// next ones have their answer, or the button they wait for, on this screen.
+const FROM_AFAR = new Set([...SHARED, "volume-status", "status", "wifi-status", "wifi-list", "wifi-on"]);
+const ON_THIS_SCREEN = new Set(["wifi-off", "organize-downloads", "undo-last", "find-file", "list-folder", "history", "ai-setup"]);
+const HERE_ONLY = new Set(["volume", "volume-step", "mute"]);
 const MAX_HISTORY = 3;
 const MAX_REMEMBERED = 1500;
 
@@ -226,7 +232,7 @@ export function createAsk({ ports, actions, brain = null, files = null, did = nu
   const handlers = {
     empty: async () => ({ text: "" }),
     "open-app": async ({ appId, label }) => (actions.openApp(appId) === false
-      ? { text: `${label} não está disponível agora.` } : { text: `Abrindo ${label}.` }),
+      ? { text: `${label} não está disponível agora.`, failed: true } : { text: `Abrindo ${label}.` }),
     "open-site": async ({ url, label }) => { await actions.openSite(url); return { text: `Abrindo ${label}.` }; },
     volume: async ({ percent }) => setVolume(await output(), percent),
     "volume-step": async ({ step }) => {
@@ -372,26 +378,65 @@ export function createAsk({ ports, actions, brain = null, files = null, did = nu
   };
 
   /** The owner's AI of the Forge; null while the choice is the API. */
-  const order = async (query) => {
+  const order = async (query, options) => {
     try {
-      return await orders.send(query);
+      return await orders.send(query, options);
     } catch (error) {
+      if (options) return { text: explainFailure(error), error };
       const api = brain ? [{ label: "Pedir à IA da API", run: async () => await consult(query) ?? perform({ kind: "unknown", query }) }] : [];
       return { text: explainFailure(error), choices: [...api, ...adjust("Trocar quem responde")], error };
     }
   };
 
-  const ask = async (text) => {
+  const isOrder = (text) => { const { kind } = understand(text); return FROM_AFAR.has(kind) || ["wifi-off", "not-yet-safe"].includes(kind); };
+
+  /**
+   * The same rules, for an order the owner gave on another device: never an AI
+   * of this side, never more than the click asks here. at: "no Notebook".
+   * { understood, done, text }, plus the reply to show on this screen, if any.
+   */
+  const fromDevice = async ({ text, at = "" }) => {
+    const request = understand(text);
+    const { kind } = request;
+    if (kind === "ai-setup" && !setup) return { understood: false };
+    if (FROM_AFAR.has(kind)) {
+      const { text: said, error, failed } = await perform(request);
+      const words = said.replace(/^Abrindo (.+)\.$/, `Abri $1${at && ` ${at}`}.`);
+      return { understood: true, done: !error && !failed, text: HERE_ONLY.has(kind) && at ? words.replace(/\.$/, ` ${at}.`) : words };
+    }
+    const confirm = `Falta confirmar na tela${at ? ` (${at})` : ""}.`;
+    if (ON_THIS_SCREEN.has(kind) && handlers[kind]) {
+      const reply = await perform(request);
+      if (reply.error) return { understood: true, done: false, text: reply.text };
+      const shown = kind === "find-file" || kind === "list-folder" || kind === "history";
+      if (shown) return { understood: true, done: true, text: `${reply.text} A resposta está na tela${at ? ` (${at})` : ""}.`, reply };
+      return reply.choices?.length || reply.form ? { understood: true, done: false, text: confirm, reply } : { understood: true, done: false, text: reply.text };
+    }
+    if (kind === "not-yet-safe" || isRisky(text)) {
+      const query = request.query ?? null;
+      if (!orders || !query) return { understood: true, done: false, text: (await perform({ kind: "not-yet-safe" })).text };
+      return { understood: true, done: false, text: confirm, reply: {
+        text: `Pediram de outro aparelho seu: “${query}”. Quer mesmo que a sua IA faça isso aqui?`,
+        choices: [{ label: "Sim, pode fazer", run: () => order(query, { here: true }) }, { label: "Não", run: async () => ({ text: "Certo, não fiz nada." }) }],
+      } };
+    }
+    return { understood: false };
+  };
+
+  const ask = async (written) => {
+    const place = orders?.where?.(written, isOrder) ?? null;
+    if (place?.device) return order(String(written).trim(), { device: place.device });
+    const text = place?.text ?? written;
     let request = understand(text);
     if (request.kind === "ai-setup" && !setup) request = { kind: "unknown", query: request.query };
     if (orders && request.kind === "unknown") {
-      const sent = await order(request.query);
+      const sent = await order(place ? String(written).trim() : request.query);
       if (sent) return sent;
     }
     // That AI may reach this computer by its own tools: erasing waits for a click.
     if (orders?.state.on && request.kind === "not-yet-safe" && request.query) {
       const { text: safe } = await perform(request);
-      return { text: safe, choices: [{ label: `Pedir para ${orders.state.name}`, run: async () => await order(request.query) ?? { text: safe } }] };
+      return { text: safe, choices: [{ label: `Pedir para ${orders.state.name}`, run: async () => await order(request.query, place ? { here: true } : undefined) ?? { text: safe } }] };
     }
     const answer = brain && (request.kind === "unknown" || (request.kind === "not-yet-safe" && request.query)) ? await consult(request.query) : null;
     if (answer) return answer;
@@ -403,5 +448,5 @@ export function createAsk({ ports, actions, brain = null, files = null, did = nu
     }
     return done;
   };
-  return Object.assign(ask, { setup, orders, history: files?.history, forget() { history = []; readFile = false; } });
+  return Object.assign(ask, { fromDevice, setup, orders, history: files?.history, forget() { history = []; readFile = false; } });
 }

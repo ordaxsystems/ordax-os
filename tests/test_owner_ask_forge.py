@@ -35,6 +35,9 @@ class Relay:
         self.orders = []
         self.requests = []
         self.fail = None
+        self.devices = {"padrao": None, "aparelhos": [
+            {"id": "dev_pc", "nome": "OrdaX PC", "tipo": "computador", "apelidos": ["escritório"], "ligado": True, "este": False},
+            {"id": "dev_x", "nome": "Coisa", "tipo": "geladeira"}, 3]}
 
     def __call__(self, request, timeout):
         self.requests.append(request)
@@ -52,7 +55,12 @@ class Relay:
             answer = {"principal": self.main}
         elif (method, path) == ("POST", "/v1/pedidos"):
             answer = pedido(id=f"p{len(self.orders) + 1}", texto=body["texto"])
+            if body.get("aparelho") == "dev_pc":
+                answer.update(conta="aparelho", nome="Computador", aparelho="Computador", estado="respondido", resposta="Abri o Youtube no Computador.")
             self.orders.insert(0, answer)
+        elif path == "/v1/aparelhos":
+            self.devices.update({} if body is None else {"padrao": body["padrao"]})
+            answer = self.devices
         else:
             raise AssertionError((method, path))
         return io.BytesIO(json.dumps(answer).encode())
@@ -112,7 +120,7 @@ class AskForgeTests(unittest.TestCase):
         self.assertEqual((order["state"], order["name"], order["finished"]), ("esperando", "ChatGPT", False))
         sent = self.relay.requests[-1]
         self.assertEqual((sent.get_method(), sent.get_header("Authorization"), sent.get_header("User-agent"), json.loads(sent.data)),
-                         ("POST", f"Bearer {KEY}", "ordax-forge-link/1", {"texto": "um app de calculadora"}))
+                         ("POST", f"Bearer {KEY}", "ordax-forge-link/1", {"texto": "um app de calculadora", "tentou": True}))
         self.relay.orders[0].update(erro="Nenhum aparelho pode entregar agora.")
         news = self.do("news")
         self.assertEqual((news["waiting"], news["orders"][0]["error"]), (1, "Nenhum aparelho pode entregar agora."))
@@ -190,6 +198,34 @@ class AskForgeTests(unittest.TestCase):
         with mock.patch.object(host, "_owner_state_root", return_value=self.state):
             serve(handler)
         handler._write_json.assert_called_once_with(502, {"reason": "forge-says", "message": "Nenhuma IA ligada."})
+
+    # -- other devices of the owner -----------------------------------------------
+
+    def test_an_order_for_a_device_goes_even_with_the_api_as_the_choice(self):
+        self.pair()
+        self.assertIsNone(self.do("send", text="oi"))
+        order = self.do("send", text="abre o youtube", device="dev_pc")
+        self.assertEqual((order["direct"], order["device"], order["reply"], order["finished"]), (True, "Computador", "Abri o Youtube no Computador.", True))
+        self.assertEqual(json.loads(self.relay.requests[-1].data), {"texto": "abre o youtube", "tentou": True, "aparelho": "dev_pc"})
+        self.do("send", text="no pc, abre o youtube", device=True)
+        self.assertNotIn("aparelho", json.loads(self.relay.requests[-1].data))
+        for device in (False, "", 3, None):
+            with self.assertRaises(ValueError):
+                self.do("send", text="oi", device=device)
+
+    def test_the_devices_and_the_usual_one(self):
+        self.assertEqual(self.do("devices"), {"devices": [], "main": None})
+        self.assertEqual(self.refused("send", text="oi", device=True)[0], "forge-unpaired")
+        self.assertFalse(self.do("take")["paired"])
+        self.pair()
+        now = self.do("devices")
+        self.assertEqual(now, {"main": None, "devices": [{"id": "dev_pc", "name": "OrdaX PC", "kind": "computador", "nicknames": ["escritório"], "on": True, "here": False}]})
+        saved = self.do("devices-save", main="dev_pc", names=[{"id": "dev_pc", "kind": "notebook", "nicknames": ["mesa"]}])
+        self.assertEqual(saved["main"], "dev_pc")
+        self.assertEqual(json.loads(self.relay.requests[-1].data), {"padrao": "dev_pc", "aparelhos": [{"id": "dev_pc", "tipo": "notebook", "apelidos": ["mesa"]}]})
+        for names in ("x", [{"id": "a"}], [{"id": "a", "kind": "outro", "nicknames": []}]):
+            with self.assertRaises(ValueError):
+                self.do("devices-save", main=None, names=names)
 
 
 if __name__ == "__main__":

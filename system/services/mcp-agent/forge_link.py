@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "surface/runtime"))
+import owner_ask_remote  # noqa: E402
 
 STATE = Path(os.environ.get("ORDAX_FORGE_DIR", "/ordax/state/ordax/forge"))
 DEVICE_FILE = STATE / "device.json"
@@ -101,6 +102,7 @@ class Machine:
             "process.list": self.process_list, "process.logs": self.process_logs,
             "process.list_all": self.process_list_all,
             "git.status": self.git_status, "git.log": self.git_log, "git.diff": self.git_diff,
+            owner_ask_remote.TOOL: self.order_from_afar,
         }
 
     def run(self, tool: str, args: dict, timeout_ms: int | None = None) -> object:
@@ -114,6 +116,14 @@ class Machine:
         if tool == "shell.run":
             return handler(args, timeout_ms)
         return handler(args)
+
+    @staticmethod
+    def order_from_afar(args: dict) -> dict:
+        """What the owner asked on another device; the desktop's own rules decide."""
+        try:
+            return owner_ask_remote.deliver(args)
+        except owner_ask_remote.RemoteRefused as exc:
+            raise ToolError("invalid_argument", str(exc)) from None
 
     def clean(self, data: bytes) -> str:
         text = data.decode("utf-8", "replace")
@@ -346,6 +356,7 @@ class Machine:
                            "roots": ["/"], "rootsConfigured": True, "approval": "always",
                            "approvalWaitMs": 120_000, "approvalsPending": 0},
                 "permissions": {"general": True, "destructive": False, "git": True, "publish": False},
+                "pedido": 1,  # takes the owner's orders from other devices (owner_ask_remote.py)
                 "info": {"hostname": socket.gethostname(), "platform": "linux"}}
 
 
@@ -467,6 +478,8 @@ def serve(device: dict, machine: Machine, context: ssl.SSLContext | None = None)
         reply = {"type": "result", "id": call.get("id")}
         try:
             arguments = call.get("args") or {}
+            if call.get("tool") == owner_ask_remote.TOOL and (call.get("caller") or {}).get("role") != "owner":
+                raise ToolError("forbidden", "Só a pessoa dona da conta pede isto, nunca uma IA.")
             result = machine.run(call.get("tool"), arguments, call.get("timeoutMs"))
             reply.update(ok=True, result=result)
         except ToolError as exc:

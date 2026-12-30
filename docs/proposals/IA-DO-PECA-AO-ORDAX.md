@@ -50,6 +50,17 @@ Criar nota e acrescentar no fim de uma nota gravam nos dados do app Notas, no fo
 dele; a janela das Notas precisa estar fechada. Lembrete é um evento do calendário
 local e aparece no sino. Os três mostram o texto exato antes e usam o mesmo bilhete.
 
+## Em outro aparelho do dono
+
+“No notebook, abre o bloco de notas” age no aparelho citado: notebook, computador ou celular da
+mesma conta do Forge. `system/services/ask/devices.mjs` reconhece o aparelho no começo ou no fim da frase,
+sem IA. Para este mesmo, as regras daqui resolvem sem rede; para outro, o pedido vai ao Forge, que o
+entrega e devolve uma frase. “Meus aparelhos” guarda o aparelho padrão e os apelidos.
+
+O que chega de fora entra por `owner_ask_remote.py` (o contrato está lá) e passa pela mesma lista de
+ações. O que não se desfaz espera um botão nesta tela; tela bloqueada, PARAR ou demora de alguns
+segundos encerram o pedido, que nunca roda depois. Só o dono manda, nunca uma IA.
+
 ## Vários passos
 
 A IA pode devolver `{"steps": [...]}` com até 5 ações da mesma lista. Um passo inválido

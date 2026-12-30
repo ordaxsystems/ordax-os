@@ -9,6 +9,7 @@ export const APPS = Object.freeze([
   ["account", "Conta", ["conta", "minha conta"]],
   ["files", "Arquivos", ["arquivo", "arquivos", "meus arquivos", "pastas"]],
   ["internet", "Internet", ["internet", "navegador", "browser"]],
+  ["notes", "Bloco de notas", ["bloco de notas", "bloco de nota", "notas", "minhas notas", "app notas"]],
   ["remote-access", "Acesso remoto", ["acesso remoto"]],
 ]);
 

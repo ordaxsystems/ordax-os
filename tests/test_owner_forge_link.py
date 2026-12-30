@@ -145,6 +145,31 @@ class ForgeLinkTests(unittest.TestCase):
         relay.call(type="call", id="2", tool="shell.run", args={"command": "true"})
         self.assertEqual(relay.result()["error"]["code"], "agent_frozen")
 
+    def test_the_owners_order_from_another_device_runs_once_and_no_ai_may_send_it(self):
+        relay = self.connect()
+        self.assertEqual(json.loads(relay.receive()[1])["state"]["pedido"], 1)
+        remote = link.owner_ask_remote
+        room = self.root / "room"
+        order = {"id": "pap_1", "texto": "abre o youtube", "de": "Celular", "aqui": "no Notebook"}
+        real = remote.deliver
+        with mock.patch.object(remote, "deliver", lambda args: real(args, room=room, take_seconds=2, total_seconds=4)):
+            for caller in (None, {"role": "client"}, {"role": "manager"}):
+                relay.call(type="call", id="0", tool="pedido.local", args=order, caller=caller)
+                self.assertEqual(relay.result()["error"]["code"], "forbidden")
+            owner = {"role": "owner"}
+            relay.call(type="call", id="1", tool="pedido.local", args=order, caller=owner)
+            got = remote.take(room=room, wait_seconds=5)
+            self.assertEqual(got, {"id": "pap_1", "text": "abre o youtube", "from": "Celular", "at": "no Notebook"})
+            self.assertTrue(remote.answer("pap_1", True, True, "Abri youtube no Notebook.", room=room))
+            self.assertEqual(relay.result()["result"], {"entendeu": True, "feito": True, "texto": "Abri youtube no Notebook."})
+            relay.call(type="call", id="2", tool="pedido.local", args=order, caller=owner)
+            self.assertIn("não é repetido", relay.result()["error"]["message"])
+            relay.call(type="control", action="freeze", by="dono")
+            relay.receive()
+            relay.call(type="call", id="3", tool="pedido.local", args={**order, "id": "pap_2"}, caller=owner)
+            self.assertEqual(relay.result()["error"]["code"], "agent_frozen")
+            self.assertIsNone(remote.take(room=room, wait_seconds=0))
+
     def test_a_revoked_key_is_told_apart_from_a_network_failure(self):
         for status, error in (("401 Unauthorized", link.Refused), ("503 Busy", ConnectionError)):
             relay = Relay()

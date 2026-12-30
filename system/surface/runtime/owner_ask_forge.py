@@ -6,6 +6,10 @@ owner's Forge server with the credential this computer already uses for the
 Forge link; the AI answers there, in minutes, and the answer comes back as
 text. Text only: nothing here turns it into an action of this computer. The
 key never leaves this process, and the requests are never logged.
+
+An order may also name another device of the owner ("no notebook, abre…"): the
+server hands it over and the answer says what that device did. The orders that
+arrive here from the others come through owner_ask_remote.
 """
 from __future__ import annotations
 
@@ -19,6 +23,7 @@ import urllib.error
 import urllib.request
 
 import owner_ai
+import owner_ask_remote
 import owner_brain
 
 PATH = "/__ordax/native/dev-ask-forge"
@@ -33,6 +38,9 @@ MAX_LISTED = 20
 MAX_WAITING = 20
 WAIT_SECONDS = 24 * 3600  # after this the answer is still in the list, just not announced
 STATES = ("esperando", "trabalhando", "respondido", "falhou")
+KINDS = ("computador", "notebook", "celular")
+BY_DEVICE = "aparelho"  # the account of an order that a device carried out, without an AI
+MAX_NICKNAMES = 8
 JOB_STATES = ("andando", "pronta", "parada")
 OFF = {"on": False, "name": None, "account": None, "waiting": {}}
 
@@ -71,7 +79,19 @@ def order_of(value: object) -> dict | None:
         return None
     return {"id": str(value["id"])[:100], "text": _text(value.get("texto"), 300) or "", "name": _text(value.get("nome"), 60) or "IA",
             "state": value["estado"], "reply": _text(value.get("resposta"), MAX_REPLY), "error": _text(value.get("erro"), 500),
-            "job": job_of(value.get("tarefa"))}
+            "job": job_of(value.get("tarefa")), "device": _text(value.get("aparelho"), 100), "direct": value.get("conta") == BY_DEVICE}
+
+
+def devices_of(value: object) -> list[dict]:
+    found = []
+    for item in value if isinstance(value, list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not _text(item.get("nome"), 100) or item.get("tipo") not in KINDS:
+            continue
+        nicknames = item.get("apelidos") if isinstance(item.get("apelidos"), list) else []
+        found.append({"id": item["id"][:100], "name": _text(item["nome"], 100), "kind": item["tipo"],
+                      "nicknames": [name for name in (_text(name, 40) for name in nicknames[:MAX_NICKNAMES]) if name],
+                      "on": item.get("ligado") is True, "here": item.get("este") is True})
+    return found[:30]
 
 
 def finished(order: dict) -> bool:
@@ -90,7 +110,9 @@ def accounts_of(value: object) -> list[dict]:
 
 
 class AskForge:
-    def __init__(self, opener=None, clock=time.time) -> None:
+    def __init__(self, opener=None, clock=time.time, locked=lambda: False) -> None:
+        self.locked = locked
+        self.window = 0  # a reloaded page waits again: the wait it left behind must not take the order
         self.opener = opener or owner_brain._open  # follows no redirect: the key goes nowhere else
         self.clock = clock
         self.lock = threading.Lock()
@@ -205,12 +227,19 @@ class AskForge:
         self._change(state_root, lambda state: state.update(on=False))
         return {"on": False}
 
-    def send(self, state_root: str | os.PathLike, text: str) -> dict | None:
-        """None while the owner's choice is the API."""
+    def send(self, state_root: str | os.PathLike, text: str, device: str | bool | None = None) -> dict | None:
+        """None while the owner's choice is the API, unless it is for a device: that is
+        True (the text names it), an id, or "este" (this one, by the owner's AI)."""
         kept = self._load(state_root)
-        if not kept["on"] or owner_ai._device(state_root) is None:
+        if owner_ai._device(state_root) is None:
+            if device is None:
+                return None
+            raise ForgeRefused("forge-unpaired")
+        if not kept["on"] and device is None:
             return None
-        order = order_of(self._call(state_root, "POST", "/v1/pedidos", {"texto": text}))
+        # "tentou": the rules of this computer already saw it, so it is not handed back.
+        body = {"texto": text, "tentou": True, **({"aparelho": device} if isinstance(device, str) else {})}
+        order = order_of(self._call(state_root, "POST", "/v1/pedidos", body))
         if order is None:
             raise ForgeRefused("forge-silent")
 
@@ -219,7 +248,8 @@ class AskForge:
             for old in sorted(state["waiting"], key=state["waiting"].get)[:-MAX_WAITING]:
                 del state["waiting"][old]
         try:
-            self._change(state_root, wait)
+            if not finished(order):
+                self._change(state_root, wait)
         except OSError:
             pass  # it was sent: a full stick only loses the notice
         return {**order, "finished": finished(order)}
@@ -229,13 +259,46 @@ class AskForge:
         found = [order for order in map(order_of, answer.get("pedidos") or []) if order]
         return {"orders": [{**order, "finished": finished(order)} for order in found[:MAX_LISTED]]}
 
+    def _devices(self, answer: dict) -> dict:
+        devices = devices_of(answer.get("aparelhos"))
+        main = answer.get("padrao")
+        return {"devices": devices, "main": main if any(item["id"] == main for item in devices) else None}
+
+    def devices(self, state_root: str | os.PathLike) -> dict:
+        if owner_ai._device(state_root) is None:
+            return {"devices": [], "main": None}
+        return self._devices(self._call(state_root, "GET", "/v1/aparelhos"))
+
+    def save_devices(self, state_root: str | os.PathLike, main: str | None, names: list) -> dict:
+        body = {"padrao": main, "aparelhos": [{"id": item["id"], "tipo": item["kind"], "apelidos": item["nicknames"]} for item in names]}
+        return self._devices(self._call(state_root, "PUT", "/v1/aparelhos", body))
+
+    def take(self, state_root: str | os.PathLike) -> dict:
+        """Waits a while for an order from another device; empty when none came."""
+        if owner_ai._device(state_root) is None:
+            return {"paired": False, "request": None, "waited": False}
+        with self.lock:
+            self.window += 1
+            mine = self.window
+        return {"paired": True, "request": owner_ask_remote.take(stop=lambda: self.locked() or self.window != mine), "waited": True}
+
     def serve(self, state_root: str | os.PathLike, payload: dict) -> dict | None:
         action = payload.get("action")
         fields = set(payload) - {"action"}
-        if action in ("news", "status", "orders", "use-api") and not fields:
+        if action in ("news", "status", "orders", "use-api", "devices", "take") and not fields:
             return getattr(self, action.replace("-", "_"))(state_root)
         if action == "choose" and fields == {"account"} and isinstance(payload["account"], str):
             return self.choose(state_root, payload["account"])
-        if action == "send" and fields == {"text"} and isinstance(payload["text"], str) and 0 < len(payload["text"].strip()) <= MAX_TEXT:
-            return self.send(state_root, payload["text"].strip())
+        if action == "send" and {"text"} <= fields <= {"text", "device"} and isinstance(payload["text"], str) and 0 < len(payload["text"].strip()) <= MAX_TEXT:
+            device = payload.get("device")
+            if "device" not in fields or device is True or (isinstance(device, str) and 0 < len(device) <= 100):
+                return self.send(state_root, payload["text"].strip(), device)
+        if action == "answer" and fields == {"id", "understood", "done", "text"} and type(payload["understood"]) is type(payload["done"]) is bool \
+                and isinstance(payload["text"], str):
+            return {"kept": owner_ask_remote.answer(payload["id"], payload["understood"], payload["done"], payload["text"])}
+        if action == "devices-save" and fields == {"main", "names"} and (payload["main"] is None or isinstance(payload["main"], str)) \
+                and isinstance(payload["names"], list) and all(
+                    isinstance(item, dict) and set(item) == {"id", "kind", "nicknames"} and isinstance(item["id"], str) and item["kind"] in KINDS
+                    and isinstance(item["nicknames"], list) and all(isinstance(name, str) for name in item["nicknames"]) for item in payload["names"]):
+            return self.save_devices(state_root, payload["main"], payload["names"])
         raise ValueError("unknown request")
