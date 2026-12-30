@@ -899,10 +899,6 @@ prepare_dev_base_owner_boot() {
 
     helper=/srv/ordax-system/services/base-update/dev_owner_boot.py
     [ -n "$PHYSICAL_ROOT_SOURCE" ] && [ -n "$OWNER_STATE_CHROOT" ] && [ -f "$RUNTIME_ROOT$helper" ] || return 0
-    # A read-only preflight cut short leaves the ESP mounted for the whole
-    # boot, and the kernel then refuses the same partition read-write.
-    [ -z "$(mount_record_for "$RUNTIME_ROOT$ESP_READONLY_MOUNT_ROOT")" ] ||
-        /bin/busybox umount "$RUNTIME_ROOT$ESP_READONLY_MOUNT_ROOT" >/dev/null 2>&1 || true
     temporary=$(/bin/busybox mktemp "$HOST_STATE_ROOT/base-update/.owner-boot.XXXXXX") || return 0
     if /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 "$helper" "$action" \
         --root-source "$PHYSICAL_ROOT_SOURCE" \
