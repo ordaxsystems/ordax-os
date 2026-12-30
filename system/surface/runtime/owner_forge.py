@@ -109,6 +109,16 @@ class Parts:
     def is_paired(self) -> bool:
         return self.device_file.is_file()
 
+    def account(self) -> dict | None:
+        """This computer's link to the owner's account. It goes through a private
+        pipe and stays in Forge's memory: no file of the browser holds it."""
+        try:
+            device = json.loads(self.device_file.read_text(encoding="utf-8"))
+            link = {"endereco": device["relayUrl"], "chave": device["key"], "nome": device["name"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return link if all(isinstance(value, str) for value in link.values()) and link["endereco"].startswith("https://") else None
+
     def fetch_app(self) -> bool:
         """True when a new version arrived. It is used the next time Forge opens."""
         device = json.loads(self.device_file.read_text(encoding="utf-8"))
@@ -337,6 +347,9 @@ class OwnerForge:
             self.process = self.spawn(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
                                       start_new_session=True)
         threading.Thread(target=self._listen, args=(self.process,), name="ordax-forge", daemon=True).start()
+        account = self.parts.account()
+        if account:
+            self._send({"conta": account})
 
     def _send(self, message: dict) -> None:
         try:

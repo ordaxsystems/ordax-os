@@ -189,7 +189,7 @@ class ForgeTests(unittest.TestCase):
         self.panels = OwnerPanels(None, Window(), lambda name: self.facts.append(("front", name)))
         self.panels.place({"x": 0, "y": 0, "width": 1366, "height": 726})
         self.process = Pipe()
-        parts = owner_forge.Parts(pin(), self.state)
+        parts = owner_forge.Parts(pin(), self.state, device_file=self.state / "device.json")
         (self.state / "app/apps/desktop").mkdir(parents=True)
         (self.state / "app/apps/desktop/package.json").write_text("{}")
         parts.engine.write_bytes(DATA)
@@ -226,6 +226,17 @@ class ForgeTests(unittest.TestCase):
         self.assertEqual(self.area.read_text(), "0 0 1366 660\n")
         self.panels.hide()
         self.assertFalse(self.area.exists())
+        self.process.say(b"")
+
+    def test_a_computer_already_linked_hands_its_account_over_the_pipe_only(self):
+        device = {"relayUrl": "https://relay.test", "key": "chave", "name": "OrdaX PC", "id": "d"}
+        (self.state / "device.json").write_text(json.dumps(device))
+        self.forge.open("https://ordax.com.br/")
+        self.assertEqual(self.process.sent, [{"conta": {"endereco": "https://relay.test", "chave": "chave", "nome": "OrdaX PC"}},
+                                             {"abrir": "https://ordax.com.br/"}])
+        self.assertNotIn("chave", " ".join(map(str, self.command)))
+        (self.state / "device.json").write_text(json.dumps({**device, "relayUrl": "http://relay.test"}))
+        self.assertIsNone(self.forge.parts.account())
         self.process.say(b"")
 
     def test_its_messages_are_few_and_the_rest_is_ignored(self):
