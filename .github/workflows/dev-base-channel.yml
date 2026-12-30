@@ -36,6 +36,9 @@ on:
       - 'bootstrap/dev-base/ordax-diagnose'
       - 'docs/USB-DEV-IMAGE.md'
       - '.github/workflows/dev-base-channel.yml'
+      - '.github/workflows/surface-compile-attempt.yml'
+      - 'tools/ci/dev_base_publication_debt.py'
+      - 'tests/test_dev_base_publication_debt.py'
   pull_request:
     paths:
       - 'bootstrap/kernel/**'
@@ -70,6 +73,9 @@ on:
       - 'bootstrap/dev-base/ordax-diagnose'
       - 'docs/USB-DEV-IMAGE.md'
       - '.github/workflows/dev-base-channel.yml'
+      - '.github/workflows/surface-compile-attempt.yml'
+      - 'tools/ci/dev_base_publication_debt.py'
+      - 'tests/test_dev_base_publication_debt.py'
   workflow_dispatch:
     inputs:
       publish_owner_candidate:
@@ -167,7 +173,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
-      publish: ${{ steps.scope.outputs.publish }}
+      publish: ${{ steps.scope.outputs.publish == 'true' || steps.debt.outputs.publish == 'true' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -186,7 +192,7 @@ jobs:
         run: |
           set -euo pipefail
           python tools/dev-base-channel/build.py check
-          python -m unittest tests.test_dev_base_channel -v
+          python -m unittest tests.test_dev_base_channel tests.test_dev_base_publication_debt -v
 
       - name: Install disposable rootfs selector proof dependency
         run: |
@@ -297,21 +303,88 @@ jobs:
           print("DEV_BASE_BYTES_CHANGED=" + str(publish).upper())
           PY
 
-  publish:
+      # A publish that failed, or a queued one replaced by a newer push, left
+      # its Base unpublished and no later push noticed. Ask the devices' own
+      # resolver whether this commit already has a compatible published Base.
+      - name: Detect a development Base still owed by an earlier push
+        id: debt
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.scope.outputs.publish != 'true'
+        run: |
+          set -euo pipefail
+          git remote set-url origin "https://github.com/$GITHUB_REPOSITORY.git"
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            # Incomplete history can only answer "owed", never hide a debt.
+            git fetch --no-tags --filter=blob:none --unshallow origin "$GITHUB_SHA" ||
+              echo '::warning::Full history unavailable; the Base will be published.'
+          fi
+          python3 tools/ci/dev_base_publication_debt.py \
+            --head "$GITHUB_SHA" --github-output "$GITHUB_OUTPUT"
+
+  # The Surface is ready before the Base starts. With a verified Surface for
+  # this source (every kernel-only change) the first job is a lookup and the
+  # others are skipped; a cold Surface continues from one job to the next.
+  surface-1:
+    needs: verify
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify.outputs.publish == 'true') ||
       github.event_name == 'workflow_dispatch'
-    needs: verify
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/surface-compile-attempt.yml
+    with:
+      attempt: 1
+      symbol_sidecar: ${{ inputs.symbol_sidecar || false }}
+    secrets:
+      ORDAX_R2_ACCESS_KEY_ID: ${{ secrets.ORDAX_R2_ACCESS_KEY_ID }}
+      ORDAX_R2_SECRET_ACCESS_KEY: ${{ secrets.ORDAX_R2_SECRET_ACCESS_KEY }}
+
+  surface-2:
+    needs: surface-1
+    if: needs.surface-1.outputs.ready == 'false'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/surface-compile-attempt.yml
+    with:
+      attempt: 2
+      symbol_sidecar: ${{ inputs.symbol_sidecar || false }}
+    secrets:
+      ORDAX_R2_ACCESS_KEY_ID: ${{ secrets.ORDAX_R2_ACCESS_KEY_ID }}
+      ORDAX_R2_SECRET_ACCESS_KEY: ${{ secrets.ORDAX_R2_SECRET_ACCESS_KEY }}
+
+  surface-3:
+    needs: surface-2
+    if: needs.surface-2.outputs.ready == 'false'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/surface-compile-attempt.yml
+    with:
+      attempt: 3
+      last: true
+      symbol_sidecar: ${{ inputs.symbol_sidecar || false }}
+    secrets:
+      ORDAX_R2_ACCESS_KEY_ID: ${{ secrets.ORDAX_R2_ACCESS_KEY_ID }}
+      ORDAX_R2_SECRET_ACCESS_KEY: ${{ secrets.ORDAX_R2_SECRET_ACCESS_KEY }}
+
+  publish:
+    # !cancelled(): the attempts that were not needed are skipped, which
+    # would otherwise skip this job as well.
+    if: >-
+      !cancelled() && needs.verify.result == 'success' &&
+      (needs.surface-1.outputs.ready == 'true' ||
+       needs.surface-2.outputs.ready == 'true' ||
+       needs.surface-3.outputs.ready == 'true')
+    needs: [verify, surface-1, surface-2, surface-3]
     runs-on: ubuntu-24.04
     outputs:
       superseded: ${{ steps.changes.outputs.superseded }}
-    # 360: a cold Surface EROFS Buildroot miss shares this job.
-    timeout-minutes: 360
-    # One producer queue shared with independent-surface-runtime.yml (same
-    # group string): on main both resolve to refs/heads/main, so the Surface
-    # EROFS is never compiled twice in parallel; the queued run then hits
-    # the verified cache. queue: max keeps pending runs instead of letting
-    # a newer one evict them, and nothing here cancels a running publish.
+    # Kernel, Owner Buildroot and assembly only; no Surface compilation here.
+    timeout-minutes: 180
+    # One queue shared with the Surface producers (same group string): queue:
+    # max keeps pending runs instead of letting a newer one evict them, and
+    # nothing here cancels a running publish.
     concurrency:
       group: ordax-surface-producer-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: false
@@ -708,76 +781,11 @@ jobs:
             "$RUNNER_TEMP/ordax-independent-surface" "$ORDAX_SOURCE_COMMIT" \
             "$ORDAX_PRODUCER_BRANCH" "$GITHUB_OUTPUT"
 
-      # Same seed-cache keys as independent-surface-runtime.yml: whichever
-      # workflow compiled last warms the other. Prefix restore-keys make a
-      # defconfig change fall back to the nearest compiler/download cache
-      # instead of a cold Buildroot.
-      - name: Restore Surface compiler cache on durable artifact miss
+      - name: Require the verified Surface prepared by the attempts
         if: steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true'
-        id: surface-ccache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ordax-independent-surface-ccache
-          key: ordax-independent-surface-ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            ordax-independent-surface-ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}-
-            ordax-independent-surface-ccache-v2-${{ runner.os }}-${{ runner.arch }}-
-            ordax-independent-surface-ccache-v1-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Restore Surface Buildroot source downloads on durable artifact miss
-        if: steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true'
-        id: surface-download-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ordax-independent-surface-dl
-          key: ordax-independent-surface-dl-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}
-          restore-keys: |
-            ordax-independent-surface-dl-v1-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Build Surface runtime on durable artifact miss
-        if: steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true'
-        env:
-          ORDAX_SOURCE_COMMIT: ${{ github.sha }}
         run: |
-          set -euo pipefail
-          # The runner image ships an unused Microsoft apt repo; its 403 breaks apt-get update.
-          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
-          for attempt in 1 2 3; do
-            # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
-            sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
-            if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends \
-              build-essential ccache erofs-utils; then break; fi
-            [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
-          done
-          export BR2_CCACHE_DIR="$RUNNER_TEMP/ordax-independent-surface-ccache"
-          export BR2_DL_DIR="$RUNNER_TEMP/ordax-independent-surface-dl"
-          mkdir -p "$BR2_CCACHE_DIR" "$BR2_DL_DIR"
-          # Same cache key and same 3 GiB budget as
-          # independent-surface-runtime.yml: without a cap ccache defaults
-          # to 5 GiB, and each per-run save evicts sibling caches from the
-          # 10 GiB repository actions/cache quota. Cleanup shrinks a
-          # restored oversized cache before it is saved again.
-          export CCACHE_MAXSIZE="3072M"
-          CCACHE_DIR="$BR2_CCACHE_DIR" ccache --max-size "$CCACHE_MAXSIZE"
-          CCACHE_DIR="$BR2_CCACHE_DIR" ccache --cleanup
-          python3 bootstrap/surface-runtime/prepare_config.py materialize \
-            --out bootstrap/surface-runtime/configs/ordax_surface_defconfig
-          python3 bootstrap/surface-runtime/prepare_config.py preflight \
-            --cache "$BR2_DL_DIR"
-          jobs="$(nproc)"
-          if [ "$jobs" -gt 4 ]; then jobs=4; fi
-          sidecar_args=()
-          if [ "${{ inputs.symbol_sidecar }}" = 'true' ]; then
-            sidecar_args=(--symbol-sidecar)
-          fi
-          python3 bootstrap/surface-runtime/build.py build \
-            --out "$RUNNER_TEMP/ordax-independent-surface" \
-            --cache "$BR2_DL_DIR" --jobs "$jobs" "${sidecar_args[@]}"
-          git checkout -- bootstrap/surface-runtime/configs/ordax_surface_defconfig
-          git diff --exit-code -- bootstrap/surface-runtime/configs/ordax_surface_defconfig
-          python3 tools/ci/independent_surface_component_cache.py record \
-            --out "$RUNNER_TEMP/ordax-independent-surface" \
-            --source-commit "$ORDAX_SOURCE_COMMIT"
+          echo '::error::The verified Surface for this source can no longer be restored; run the workflow again to rebuild it from the saved compiler cache.' >&2
+          exit 1
 
       - name: Verify Surface reuse against current integration commit
         if: steps.changes.outputs.publish == 'true'
@@ -827,28 +835,6 @@ jobs:
           ORDAX_R2_SECRET_ACCESS_KEY: ${{ secrets.ORDAX_R2_SECRET_ACCESS_KEY }}
           ORDAX_SURFACE_FINGERPRINT: ${{ steps.verified-surface.outputs.fingerprint }}
         run: bash tools/ci/independent_surface_r2.sh publish
-
-      - name: Sanitize reusable Surface download cache
-        if: always() && steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true'
-        run: |
-          if [ -d "$RUNNER_TEMP/ordax-independent-surface-dl" ]; then
-            find "$RUNNER_TEMP/ordax-independent-surface-dl" -type f \
-              \( -name '*.tmp' -o -name '*.part' -o -name '*.lock' \) -delete
-          fi
-
-      - name: Save Surface Buildroot source download cache
-        if: always() && steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true' && steps.surface-download-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ordax-independent-surface-dl
-          key: ${{ steps.surface-download-cache.outputs.cache-primary-key }}
-
-      - name: Save Surface compiler cache
-        if: always() && steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true' && steps.surface-ccache.outputs.cache-hit != 'true' && !startsWith(steps.surface-ccache.outputs.cache-matched-key, format('ordax-independent-surface-ccache-v2-{0}-{1}-{2}-', runner.os, runner.arch, hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json')))
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ordax-independent-surface-ccache
-          key: ${{ steps.surface-ccache.outputs.cache-primary-key }}
 
       - name: Prove and assemble exact-commit development Base
         if: steps.changes.outputs.publish == 'true'
@@ -934,7 +920,7 @@ jobs:
 
   owner-usb-dev-image:
     if: >-
-      github.event_name == 'workflow_dispatch' &&
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
       needs.publish.result == 'success' &&
       needs.publish.outputs.superseded != 'true'
     needs: publish

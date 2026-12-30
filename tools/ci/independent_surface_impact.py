@@ -47,6 +47,15 @@ LIGHT_EXACT = {
     "tests/test_owner_surface_cache_contract.py",
     ".github/workflows/independent-surface-runtime.yml",
     ".github/workflows/portable-v2-qemu-boot-proof.yml",
+    # Orchestration of the same builder: how many jobs a build may span, which
+    # caches it reads and when a Base is owed never change the EROFS bytes.
+    ".github/workflows/surface-compile-attempt.yml",
+    "tests/test_area_tests_matrix.py",
+    "tests/test_ci_cache_budget.py",
+    "tests/test_dev_base_publication_debt.py",
+    "tests/test_surface_compile_attempts.py",
+    "tests/test_surface_runtime_source_contract.py",
+    "tools/ci/dev_base_publication_debt.py",
     "bootstrap/surface-runtime/README.md",
     "bootstrap/surface-runtime/CUTOVER-CHECKLIST.md",
     "tests/test_independent_surface_runtime.py",

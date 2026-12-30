@@ -1,0 +1,287 @@
+name: Surface Compile Attempt
+
+# One bounded attempt at the Independent Surface EROFS. A cold Buildroot
+# (two LLVMs plus WebKitGTK) needs more than the six hours of one hosted job,
+# so callers chain attempts: an attempt that runs out of time saves its
+# compiler cache and reports ready=false, and the next one resumes from it.
+# The trust gates are the producer's own: exact input fingerprint, SHA-256
+# manifest and provenance. No attempt ever accepts a near match.
+on:
+  workflow_call:
+    inputs:
+      attempt:
+        description: 'Position in the chain; part of the compiler cache key'
+        required: true
+        type: number
+      last:
+        description: 'Fail instead of reporting ready=false when time runs out'
+        required: false
+        default: false
+        type: boolean
+      symbol_sidecar:
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      ORDAX_R2_ACCESS_KEY_ID:
+        required: false
+      ORDAX_R2_SECRET_ACCESS_KEY:
+        required: false
+    outputs:
+      ready:
+        description: 'true when a verified Surface for this exact source can be restored'
+        value: ${{ jobs.compile.outputs.ready }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    # The builder stops make after 330 minutes, which leaves time to save.
+    timeout-minutes: 360
+    # The one producer queue: the same Surface is never compiled in parallel.
+    concurrency:
+      group: ordax-surface-producer-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: false
+      queue: max
+    outputs:
+      ready: ${{ steps.result.outputs.ready }}
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Resolve exact Surface artifact fingerprint
+        id: surface-fingerprint
+        env:
+          ORDAX_SURFACE_PRODUCER_ENVIRONMENT: ${{ vars.ORDAX_SURFACE_PRODUCER_ENVIRONMENT }}
+        run: |
+          set -euo pipefail
+          test -n "${ImageOS:-}"
+          environment="${ORDAX_SURFACE_PRODUCER_ENVIRONMENT:-${RUNNER_OS:?}/${RUNNER_ARCH:?}/${ImageOS}}"
+          export ORDAX_COMPONENT_CACHE_ENVIRONMENT="$environment"
+          printf 'ORDAX_COMPONENT_CACHE_ENVIRONMENT=%s\n' "$environment" >> "$GITHUB_ENV"
+          python3 tools/ci/independent_surface_component_cache.py fingerprint \
+            --github-output "$GITHUB_OUTPUT"
+
+      # Lookup only: the consumer job restores and verifies the bytes itself.
+      - name: Look up verified Independent Surface EROFS component
+        id: surface-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordax-independent-surface
+          key: ordax-independent-surface-artifact-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.surface-fingerprint.outputs.fingerprint }}
+          lookup-only: true
+
+      - name: Restore verified Independent Surface EROFS from durable R2 store
+        if: steps.surface-cache.outputs.cache-hit != 'true'
+        id: surface-r2
+        env:
+          ORDAX_R2_ACCOUNT_ID: '42586bf13b61436219d21def299833e4'
+          ORDAX_R2_BUCKET: 'ordax-device-artifacts'
+          ORDAX_R2_ACCESS_KEY_ID: ${{ secrets.ORDAX_R2_ACCESS_KEY_ID }}
+          ORDAX_R2_SECRET_ACCESS_KEY: ${{ secrets.ORDAX_R2_SECRET_ACCESS_KEY }}
+          ORDAX_SURFACE_FINGERPRINT: ${{ steps.surface-fingerprint.outputs.fingerprint }}
+          ORDAX_SOURCE_COMMIT: ${{ github.sha }}
+        run: bash tools/ci/independent_surface_r2.sh restore
+
+      - name: Restore verified Independent Surface from canonical GitHub producer artifact
+        if: steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true'
+        id: surface-github-artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORDAX_SOURCE_COMMIT: ${{ github.sha }}
+          ORDAX_PRODUCER_BRANCH: ${{ github.ref_name }}
+        run: |
+          bash tools/ci/independent_surface_github_artifact.sh \
+            "$RUNNER_TEMP/ordax-independent-surface" "$ORDAX_SOURCE_COMMIT" \
+            "$ORDAX_PRODUCER_BRANCH" "$GITHUB_OUTPUT"
+
+      - name: Decide whether this source still needs a Surface build
+        id: need
+        run: |
+          set -euo pipefail
+          if [ '${{ steps.surface-cache.outputs.cache-hit }}' = true ] || [ '${{ steps.surface-r2.outputs.hit }}' = true ] || [ '${{ steps.surface-github-artifact.outputs.hit }}' = true ]; then
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+            echo 'ORDAX_SURFACE=ALREADY_VERIFIED'
+          else
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+            echo 'ORDAX_SURFACE=BUILD_REQUIRED'
+          fi
+          # Resolved once, from committed files: the build materializes the
+          # defconfig in place, so a later hashFiles() would differ.
+          echo 'ccache_prefix=ordax-independent-surface-ccache-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}-' >> "$GITHUB_OUTPUT"
+
+      # v3 = objects compiled at the one stable workspace path below. v2 also
+      # holds objects from random /tmp workspaces, which can never hit again.
+      # The last two keys are the only v2 entries with stable-path objects for
+      # the 2026-12-28 profile; they stop matching when that profile changes.
+      - name: Restore Surface compiler cache
+        if: steps.need.outputs.build == 'true'
+        id: surface-ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordax-independent-surface-ccache
+          key: ${{ steps.need.outputs.ccache_prefix }}${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}
+          restore-keys: |
+            ${{ steps.need.outputs.ccache_prefix }}
+            ordax-independent-surface-ccache-v3-${{ runner.os }}-${{ runner.arch }}-
+            ordax-independent-surface-ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}-52333062375-
+            ordax-independent-surface-ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}-52386839912-
+
+      - name: Restore Surface Buildroot source downloads
+        if: steps.need.outputs.build == 'true'
+        id: surface-download-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordax-independent-surface-dl
+          key: ordax-independent-surface-dl-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}
+          restore-keys: |
+            ordax-independent-surface-dl-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install Surface Buildroot host dependencies
+        if: steps.need.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
+            sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
+            if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends \
+              build-essential bc perl bison flex gawk cpio unzip rsync file ccache \
+              wget curl patch git xz-utils erofs-utils util-linux; then break; fi
+            [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
+          done
+
+      - name: Build Surface runtime
+        if: steps.need.outputs.build == 'true'
+        id: surface-build
+        env:
+          ORDAX_SOURCE_COMMIT: ${{ github.sha }}
+          ORDAX_SYMBOL_SIDECAR: ${{ inputs.symbol_sidecar }}
+          # Absolute paths reach the compiler command lines. A random
+          # workspace per run makes every restored object a miss: run
+          # 52386839912 spent 40 minutes on host-llvm with a cache that
+          # already held it; at this fixed path it takes under two.
+          ORDAX_SURFACE_TRANSIENT_WORK_DIR: ${{ runner.temp }}/ordax-independent-surface-build
+        run: |
+          set -euo pipefail
+          export BR2_CCACHE_DIR="$RUNNER_TEMP/ordax-independent-surface-ccache"
+          export BR2_DL_DIR="$RUNNER_TEMP/ordax-independent-surface-dl"
+          mkdir -p "$BR2_CCACHE_DIR" "$BR2_DL_DIR"
+          # 3 GiB share of the 10 GiB repository actions/cache quota, the
+          # same budget as independent-surface-runtime.yml.
+          export CCACHE_MAXSIZE="3072M"
+          CCACHE_DIR="$BR2_CCACHE_DIR" ccache --max-size "$CCACHE_MAXSIZE"
+          CCACHE_DIR="$BR2_CCACHE_DIR" ccache --cleanup
+          CCACHE_DIR="$BR2_CCACHE_DIR" ccache --zero-stats
+          python3 bootstrap/surface-runtime/prepare_config.py materialize \
+            --out bootstrap/surface-runtime/configs/ordax_surface_defconfig
+          python3 bootstrap/surface-runtime/prepare_config.py preflight --cache "$BR2_DL_DIR"
+          # Budget 2.5 GiB per C++ job and keep 2 GiB for the host.
+          jobs="$(nproc)"
+          mem_kib="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
+          mem_jobs=$(( (mem_kib - 2097152) / 2621440 ))
+          if [ "$mem_jobs" -lt "$jobs" ]; then jobs="$mem_jobs"; fi
+          if [ "$jobs" -lt 1 ]; then jobs=1; fi
+          export MAKEFLAGS="BR2_JLEVEL=$jobs"
+          sidecar_args=()
+          if [ "$ORDAX_SYMBOL_SIDECAR" = true ]; then sidecar_args=(--symbol-sidecar); fi
+          errors="$RUNNER_TEMP/ordax-surface-build.err"
+          rc=0
+          python3 bootstrap/surface-runtime/build.py build \
+            --out "$RUNNER_TEMP/ordax-independent-surface" \
+            --cache "$BR2_DL_DIR" --jobs "$jobs" "${sidecar_args[@]}" 2> "$errors" || rc=$?
+          cat "$errors" >&2
+          CCACHE_DIR="$BR2_CCACHE_DIR" ccache --show-stats || true
+          git checkout -- bootstrap/surface-runtime/configs/ordax_surface_defconfig
+          if [ "$rc" -eq 0 ]; then
+            echo 'state=complete' >> "$GITHUB_OUTPUT"
+          elif grep -Eq '^ERROR: timeout --signal=TERM .* failed \(124\):' "$errors"; then
+            # Only the builder's own time budget is resumable. Any other
+            # failure is a real one and must not burn the next attempts.
+            echo 'state=incomplete' >> "$GITHUB_OUTPUT"
+            echo '::warning::Surface build ran out of time; its compiler cache is saved for the next attempt.'
+          else
+            exit "$rc"
+          fi
+
+      # Saved for interrupted, failed and killed builds alike. A finished
+      # build is saved once per profile, so repeats do not spend the quota.
+      - name: Save Surface compiler cache
+        if: >-
+          always() && steps.surface-build.outcome != '' && steps.surface-build.outcome != 'skipped' &&
+          !(steps.surface-build.outputs.state == 'complete' &&
+            startsWith(steps.surface-ccache.outputs.cache-matched-key, steps.need.outputs.ccache_prefix) &&
+            endsWith(steps.surface-ccache.outputs.cache-matched-key, '-complete'))
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordax-independent-surface-ccache
+          key: ${{ steps.need.outputs.ccache_prefix }}${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.attempt }}${{ steps.surface-build.outputs.state == 'complete' && '-complete' || '' }}
+
+      - name: Sanitize reusable Surface download cache
+        if: always() && steps.surface-build.outcome != '' && steps.surface-build.outcome != 'skipped'
+        run: |
+          if [ -d "$RUNNER_TEMP/ordax-independent-surface-dl" ]; then
+            find "$RUNNER_TEMP/ordax-independent-surface-dl" -type f \
+              \( -name '*.tmp' -o -name '*.part' -o -name '*.lock' \) -delete
+          fi
+
+      - name: Save Surface Buildroot source download cache
+        if: always() && steps.surface-build.outcome != '' && steps.surface-build.outcome != 'skipped' && steps.surface-download-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordax-independent-surface-dl
+          key: ${{ steps.surface-download-cache.outputs.cache-primary-key }}
+
+      - name: Record and verify fresh Surface against this exact commit
+        if: steps.surface-build.outputs.state == 'complete'
+        env:
+          ORDAX_SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git diff --exit-code -- bootstrap/surface-runtime
+          python3 bootstrap/surface-runtime/build.py verify \
+            --out "$RUNNER_TEMP/ordax-independent-surface"
+          python3 tools/ci/independent_surface_component_cache.py record \
+            --out "$RUNNER_TEMP/ordax-independent-surface" \
+            --source-commit "$ORDAX_SOURCE_COMMIT"
+          python3 tools/ci/independent_surface_component_cache.py verify \
+            --out "$RUNNER_TEMP/ordax-independent-surface" \
+            --integration-commit "$ORDAX_SOURCE_COMMIT" --cache-hit false \
+            --receipt "$RUNNER_TEMP/independent-surface-component-reuse.json"
+
+      - name: Save verified Independent Surface EROFS component
+        if: steps.surface-build.outputs.state == 'complete'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordax-independent-surface
+          key: ordax-independent-surface-artifact-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.surface-fingerprint.outputs.fingerprint }}
+
+      - name: Ensure verified Surface exists in durable R2 store
+        if: steps.surface-build.outputs.state == 'complete'
+        env:
+          ORDAX_R2_ACCOUNT_ID: '42586bf13b61436219d21def299833e4'
+          ORDAX_R2_BUCKET: 'ordax-device-artifacts'
+          ORDAX_R2_ACCESS_KEY_ID: ${{ secrets.ORDAX_R2_ACCESS_KEY_ID }}
+          ORDAX_R2_SECRET_ACCESS_KEY: ${{ secrets.ORDAX_R2_SECRET_ACCESS_KEY }}
+          ORDAX_SURFACE_FINGERPRINT: ${{ steps.surface-fingerprint.outputs.fingerprint }}
+        run: bash tools/ci/independent_surface_r2.sh publish
+
+      - name: Report whether a verified Surface is ready
+        id: result
+        run: |
+          set -euo pipefail
+          if [ '${{ steps.need.outputs.build }}' = false ] || [ '${{ steps.surface-build.outputs.state }}' = complete ]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo 'ready=false' >> "$GITHUB_OUTPUT"
+          if [ '${{ inputs.last }}' = true ]; then
+            echo '::error::Surface did not finish within the chained attempts; its compiler cache was saved, so a new run continues from here.' >&2
+            exit 1
+          fi

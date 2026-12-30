@@ -1089,7 +1089,7 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
         text = WORKFLOW_PATH.read_text(encoding="utf-8")
         for marker in (
             "Restore exact Surface compiler cache on durable artifact miss",
-            "ordax-independent-surface-ccache-v1-",
+            "ordax-independent-surface-ccache-v3-",
             "Restore Surface Buildroot source downloads on durable artifact miss",
             "ordax-independent-surface-dl-v1-",
             'echo "BR2_CCACHE_DIR=$cache_root/ccache"',
