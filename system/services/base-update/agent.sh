@@ -44,6 +44,10 @@ DEV_BASE_CONFIRMATION_RESULT_FILE=$HOST_STATE_ROOT/base-update/dev-base-confirma
 DEV_BASE_CONFIRMATION_LOG=$HOST_STATE_ROOT/base-update/dev-postboot-confirmation.log
 ESP_CONFIRMATION_MOUNT_ROOT=${ORDAX_BASE_ESP_CONFIRMATION_MOUNT_ROOT:-/run/ordax-base-owner/esp-confirmation}
 DEV_BASE_LOG=$HOST_STATE_ROOT/base-update/dev-channel.log
+OWNER_BOOT_ARMED_FILE=$HOST_STATE_ROOT/base-update/owner-boot-armed-sha
+OWNER_BOOT_RETRY_FILE=$HOST_STATE_ROOT/base-update/owner-boot-retry
+OWNER_BOOT_LOG=$HOST_STATE_ROOT/base-update/owner-boot.log
+OWNER_BOOT_MOUNT_ROOT=/run/ordax-base-owner/esp-owner-boot
 DEV_BASE_SURFACE_RUNTIME_FILE=$HOST_STATE_ROOT/base-update/dev-base-surface-runtime-sha
 DEV_BASE_SURFACE_RUNTIME_LOG=$HOST_STATE_ROOT/base-update/dev-surface-runtime-install.log
 AURA_WORKER_PID=
@@ -870,6 +874,62 @@ install_dev_surface_runtime() {
     return 0
 }
 
+# The Owner image boots ordax-dev.conf, which the A/B helpers above refuse
+# ("current entry is missing"): the new kernel became ready and never ran.
+# Here it is asked for on the next start only, once per Base, and becomes the
+# default after that start reached a healthy desktop. See dev_owner_boot.py.
+prepare_dev_base_owner_boot() {
+    [ ! -s "$ESP_READONLY_PREFLIGHT_FILE" ] || return 0
+    ready_sha=$(read_state_value "$DEV_BASE_READY_FILE")
+    ready_request_sha=$(/bin/busybox sed -n '2p' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
+    is_sha "$ready_sha" && is_sha "$ready_request_sha" || return 0
+    [ "$(read_state_value "$HOST_STATE_ROOT/boot-refresh-required")" = "$ready_request_sha" ] || return 0
+
+    if /bin/busybox grep -q "ordax.base_candidate=$ready_sha" /proc/cmdline 2>/dev/null; then
+        action=promote
+        is_sha "$(read_state_value /run/ordax-update/healthy-sha)" && [ -s /run/ordax-update/surface-heartbeat.json ] || return 0
+    elif /bin/busybox grep -q 'ordax.base_candidate=' /proc/cmdline 2>/dev/null; then
+        return 0
+    else
+        action=stage
+        # One trial per Base: if it did not hold, the device stays as it was.
+        [ "$(read_state_value "$OWNER_BOOT_ARMED_FILE")" != "$ready_sha" ] || return 0
+    fi
+    [ -z "$(/bin/busybox find "$OWNER_BOOT_RETRY_FILE" -mmin -30 2>/dev/null)" ] || return 0
+
+    helper=/srv/ordax-system/services/base-update/dev_owner_boot.py
+    [ -n "$PHYSICAL_ROOT_SOURCE" ] && [ -n "$OWNER_STATE_CHROOT" ] && [ -f "$RUNTIME_ROOT$helper" ] || return 0
+    temporary=$(/bin/busybox mktemp "$HOST_STATE_ROOT/base-update/.owner-boot.XXXXXX") || return 0
+    if /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 "$helper" "$action" \
+        --root-source "$PHYSICAL_ROOT_SOURCE" \
+        --candidate-root "$OWNER_STATE_CHROOT/base-update/dev-candidates" \
+        --source-commit "$ready_sha" \
+        --requested-source-commit "$ready_request_sha" \
+        --mount-root "$OWNER_BOOT_MOUNT_ROOT" \
+        >"$temporary" 2>>"$OWNER_BOOT_LOG"
+    then
+        /bin/busybox rm -f "$OWNER_BOOT_RETRY_FILE"
+        if [ "$action" = stage ]; then
+            write_state_value "$OWNER_BOOT_ARMED_FILE" "$ready_sha" &&
+                log "development Base will be tried once on the next start: $ready_sha"
+        else
+            /bin/busybox chmod 600 "$temporary" >/dev/null 2>&1 || true
+            receipt=$DEV_BASE_PROMOTED_FILE.tmp.$$
+            if /bin/busybox mv -f "$temporary" "$DEV_BASE_PROMOTION_RESULT_FILE" &&
+               printf '%s\n%s\n' "$ready_sha" "$ready_request_sha" >"$receipt" &&
+               /bin/busybox mv -f "$receipt" "$DEV_BASE_PROMOTED_FILE"; then
+                log "development Base started well and is now the default: $ready_sha"
+                install_dev_surface_runtime "$ready_sha"
+            fi
+        fi
+    else
+        write_state_value "$OWNER_BOOT_RETRY_FILE" "$ready_sha" || true
+        log "development Base owner boot $action failed for $ready_sha; the default start is unchanged (see owner-boot.log)"
+    fi
+    /bin/busybox rm -f "$temporary" >/dev/null 2>&1 || true
+    return 0
+}
+
 prepare_dev_base_postboot_promotion() {
     staged_sha=$(read_state_value "$DEV_BASE_STAGED_FILE")
     readiness_sha=$(read_state_value "$DEV_BASE_ACTIVATION_READINESS_SHA_FILE")
@@ -1185,6 +1245,7 @@ while :; do
             prepare_esp_readonly_preflight
             prepare_dev_base_physical_stage
             prepare_dev_base_activation_readiness
+            prepare_dev_base_owner_boot
             prepare_dev_base_postboot_promotion
             prepare_dev_base_postboot_confirmation
         fi
