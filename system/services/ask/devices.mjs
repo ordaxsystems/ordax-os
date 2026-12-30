@@ -21,7 +21,7 @@ const DO = [
   "exclui", "excluir", "deleta", "deletar", "roda", "rodar", "rode", "reinicia", "reiniciar", "reinicie", "organiza", "organizar", "organize", "desfaz", "desfazer",
   "vai", "ver", "formatar", "formate", "volume", "som", "status",
 ].join("|");
-const POLITE = "(?:(?:por favor|quero|queria|pode|poderia|preciso|vamos|voce|ordax|ei|oi|ai|me) )*(?:que )?";
+const POLITE = "(?:(?:por favor|por gentileza|bom dia|boa tarde|boa noite|quero|queria|gostaria|gostava|pode|podia|poderia|consegue|preciso|vamos|voce|eu|tu|ordax|forge|ei|oi|ola|ai|entao|agora|me|que|de) )*";
 const ORDER = new RegExp(`^${POLITE}(?:${DO})\\b`);
 const QUESTION = /^(?:como (?:esta|ta|anda)|quant[oa]s?|qual|quais|o que tem|que horas|tem)\b/;
 // From here on, the device at the end belongs to the subject, not to the order.

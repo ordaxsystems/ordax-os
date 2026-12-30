@@ -102,7 +102,7 @@ const TRASH = /\b(?:apaga|apagar|exclui|excluir|deleta|deletar)\b/;
 const clamp = (value) => Math.max(0, Math.min(100, value));
 
 // "o navegador na página do Google", "no site da Netflix": the place is what comes last.
-const ON_THE_WAY = /^(?:(?:(?:o|no) )?(?:navegador|browser) (?:e )?)?(?:(?:em|no|na|com) )?(?:(?:o|a) )?(?:(?:p[áa]gina|site)(?: inicial)? (?:(?:do|da|de) )?)?(?=\S)/i;
+const ON_THE_WAY = /^(?:(?:(?:o|no) )?(?:navegador|browser|internet),? (?:e )?)?(?:(?:em|no|na|com) )?(?:(?:o|a) )?(?:(?:p[áa]gina|site)(?: inicial)? (?:(?:do|da|de) )?)?(?=\S)/i;
 
 function destination(raw) {
   const place = raw.replace(ON_THE_WAY, "");
@@ -141,8 +141,11 @@ const AI_SETUP = /^(?:(?:quero|pode|como|vamos)\s+)*(?:lig|conect|configur|troc|
 
 /** What the owner asked for. Pure: nothing happens here. */
 export function understand(text) {
-  const original = String(text ?? "").trim()
-    .replace(/^(?:ei |oi |ok )?ordax[, ]+/i, "")
+  const whole = String(text ?? "").trim().replace(/^(?:ei |oi |ok )?ordax[, ]+/i, "")
+    .replace(/[\s,]+(?:(?:pra|para|por) (?:mim|favor)|aí|agora)[.!?]*$/i, "").trim();
+  const original = whole
+    .replace(/^(?:(?:oi|ol[áa]|ei|ok|e|ent[ãa]o|agora|bom dia|boa tarde|boa noite|por favor|eu)[,!.\s]+)+/i, "")
+    .replace(/^(?:quero|queria|gostaria(?: de)?|preciso|preciso de|ser[áa])\s+que\s+(?:(?:voc[êe]|tu)\s+)?/i, "").replace(/^(?:voc[êe] )?(?:pode|poderia|consegue) (?=[a-z]+[aei]r\b)/i, "")
     .replace(/[\s,]+(?:(?:pra|para|por) (?:mim|favor)|aí|agora)[.!?]*$/i, "").trim();
   const said = fold(original);
   if (!said) return { kind: "empty" };
@@ -195,7 +198,7 @@ export function understand(text) {
     // One named item can go to the trash, and the AI may say which. "Tudo" never.
     return { kind: "not-yet-safe", ...(TRASH.test(said) && !exact && !/\b(?:tudo|todos|todas|disco|pendrive)\b/.test(said) ? { query: original } : {}) };
   }
-  return destination(original) ?? { kind: "unknown", query: original };
+  return destination(original) ?? { kind: "unknown", query: whole };
 }
 
 const gigabytes = (bytes) => (bytes / 1024 ** 3).toLocaleString("pt-BR", { maximumFractionDigits: 1 });

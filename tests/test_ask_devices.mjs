@@ -24,6 +24,7 @@ test("the device is read at the start or at the end, by kind, name or nickname",
     ["no escritório, abre https://A.com/Bc", "p", "abre https://A.com/Bc"],
     ["abre o Gmail no OrdaX PC B450M", "p", "abre o Gmail"],
     ["Abra o navegador no computador na página do Google", "p", "Abra o navegador na página do Google"],
+    ["Oi, quero que você abra no computador, na internet, a página do Google", "p", "Oi, quero que você abra na internet, a página do Google"],
     ["abre no notebook o bloco de notas", "n", "abre o bloco de notas"],
     ["quanta memória livre tem no notebook?", "n", "quanta memória livre tem"],
   ]) assert.deepEqual(addressOf(text, ALL), { ids: [id], text: order }, text);
