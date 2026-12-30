@@ -199,6 +199,7 @@ class ForgeTests(unittest.TestCase):
         self.forge = owner_forge.OwnerForge(
             self.panels, tell=lambda ready: self.facts.append(("ready", ready)),
             on_key=lambda key: self.facts.append(("key", key)), on_use=lambda: self.facts.append(("use",)),
+            on_call=lambda call: self.facts.append(("call", call)),
             later=self.later, parts=parts, spawn=self.spawn, environ={"ORDAX_AREA_FILE": str(self.area)})
 
     def spawn(self, command, **_options):
@@ -253,6 +254,17 @@ class ForgeTests(unittest.TestCase):
         self.process.say(b"")
         self.turn()
         self.assertFalse(self.forge.playing)
+
+    def test_a_waiting_ai_calls_the_owner_in_a_bounded_line(self):
+        self.forge.open()
+        call = {"chama": {"titulo": "Muse está\nesperando você", "texto": "x" * 500, "abrir": "https://a/"}}
+        for line in (json.dumps(call), '{"chama":false}'):
+            self.process.say(line.encode() + b"\n")
+            self.turn()
+        self.assertEqual(self.facts[1:], [("call", {"title": "Muse está esperando você", "message": "x" * 360}), ("call", None)])
+        for line in ('{"chama":true}', '{"chama":{"titulo":"a"}}', '{"chama":{"titulo":1,"texto":"b"}}', '{"chama":{"titulo":"\\n","texto":"b"}}'):
+            self.assertEqual(owner_forge.read_message(line), {}, line)
+        self.process.say(b"")
 
     def test_when_it_ends_the_desktop_is_back_and_it_can_open_again(self):
         self.forge.open()

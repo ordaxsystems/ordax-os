@@ -1,6 +1,6 @@
 import { createSystemTools } from "../../surface/ui/system-tools.mjs";
 import { hasNativeHostBridge, postNativeHostMessage } from "../../adapters/native/host-bridge.mjs";
-import { mountOwnerToolShortcuts } from "../../adapters/native/owner-tools.mjs";
+import { mountOwnerToolShortcuts, withForge } from "../../adapters/native/owner-tools.mjs";
 import { createNativeIsolatedComponentModuleImporter } from "../../adapters/native/isolated-component-executor.mjs";
 import { mountNativeSidebarAccount } from "../../surface/ui/sidebar-account.mjs";
 import {
@@ -1494,7 +1494,7 @@ async function start() {
     await deferredStylesheets;
     try {
       notificationCenter = notificationModule.mountNotificationCenterControls(
-        root, notifications, appActivation, surface,
+        root, notifications, withForge(appActivation, root), surface,
       );
     } catch (error) {
       reportClientDiagnostic("notification-center", error);
@@ -1645,6 +1645,7 @@ async function start() {
   if (hasNativeHostBridge(window)) {
     mountOwnerToolShortcuts(window, root, {
       getTimeZone: () => preferenceStore.load()["regional.time-zone"] ?? "America/Sao_Paulo",
+      notify: (words) => notifications.publish(words),
       openApp(appId) {
         if (!ownerDevApps?.has(appId)) return false;
         appActivation.publish({ appId, target: null });

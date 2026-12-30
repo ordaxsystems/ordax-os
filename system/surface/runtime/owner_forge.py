@@ -35,7 +35,7 @@ AREA_VARIABLE = "ORDAX_AREA_FILE"
 SCHEMA = "ordax.forge-engine/1"
 URL_START = "https://github.com/ordaxsystems/ordax-os/releases/download/"
 RETRY_SECONDS = (60, 300, 1800)
-CHECK_SECONDS = 6 * 3600
+CHECK_SECONDS = 3600  # a small question when nothing changed (If-None-Match)
 DEVICE_FILE = Path("/ordax/state/ordax/forge/device.json")
 MAX_APP_BYTES = 8 << 20
 MAX_APP_OPEN_BYTES = 64 << 20
@@ -260,6 +260,13 @@ class ForgePanel:
         return None  # the compositor hands the keyboard over
 
 
+def _one_line(value: object, limit: int) -> str:
+    """Words for a notice, within the bounds of the notification center."""
+    if not isinstance(value, str):
+        return ""
+    return " ".join("".join(char if char.isprintable() else " " for char in value).split())[:limit].strip()
+
+
 def read_message(line: str) -> dict:
     """One line from Forge. It asks; nothing here trusts it with more than these."""
     try:
@@ -275,19 +282,26 @@ def read_message(line: str) -> dict:
         read["tecla"] = message["tecla"]
     if type(message.get("chrome")) is str:
         read["chrome"] = message["chrome"]  # a page Google only lets in there; the desktop checks the address
+    if message.get("chama") is False:
+        read["chama"] = None  # nobody is waiting for the owner any more
+    elif isinstance(message.get("chama"), dict):
+        title, text = (_one_line(message["chama"].get(key), limit) for key, limit in (("titulo", 96), ("texto", 360)))
+        if title and text:
+            read["chama"] = {"title": title, "message": text}
     return read
 
 
 class OwnerForge:
     NAME = "forge"
 
-    def __init__(self, panels: object, *, tell, on_key, on_use, later, on_chrome=lambda _url: None, parts: Parts | None = None,
+    def __init__(self, panels: object, *, tell, on_key, on_use, later, on_chrome=lambda _url: None, on_call=lambda _call: None, parts: Parts | None = None,
                  spawn=subprocess.Popen, environ=os.environ) -> None:
         self.panels = panels
         self.tell = tell
         self.on_key = on_key
         self.on_use = on_use
         self.on_chrome = on_chrome
+        self.on_call = on_call  # an AI stopped and waits for the owner; None when it is over
         self.later = later  # runs a function on the desktop's own thread
         self.parts = parts or Parts(read_pin())
         self.spawn = spawn
@@ -383,6 +397,8 @@ class OwnerForge:
             self.on_key(message["tecla"])
         if "chrome" in message:
             self.on_chrome(message["chrome"])
+        if "chama" in message:
+            self.on_call(message["chama"])
         if "mostrar" in message:
             self.panels.show(self.NAME)
         elif "esconder" in message and self.panels.current == self.NAME:
@@ -393,6 +409,7 @@ class OwnerForge:
             return
         self.process = None
         self.playing = False
+        self.on_call(None)
         write_area(self.area_file, None)
         self.panels.forget(self.NAME)
 

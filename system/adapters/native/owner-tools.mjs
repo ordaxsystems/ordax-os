@@ -17,6 +17,21 @@ const TOOLS = Object.freeze([
 
 const CHROME_ICON = '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 8h8.5M8.5 14 4.3 6.8M15.5 14l-4.3 7"/>';
 
+const FORGE_TARGET = "forge";
+
+/** Opening the notice of a waiting AI brings Forge, not the Internet app. */
+export function withForge(activation, root) {
+  return Object.freeze({
+    ...activation,
+    publish(value) {
+      const button = value?.appId === "internet" && value.target === FORGE_TARGET ? root.querySelector('[data-owner-tool="browser"]') : null;
+      if (!button) return activation.publish(value);
+      button.click();
+      return value;
+    },
+  });
+}
+
 export function needsChrome(url) {
   try {
     return /(^|\.)(youtube\.com|youtu\.be|google\.com|gmail\.com)$/.test(new URL(url).hostname);
@@ -27,7 +42,7 @@ export function needsChrome(url) {
 
 // Dock buttons for the host's Owner Development windows. The host announces
 // them, so profiles without those windows never show a dead button.
-export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "UTC", openApp = () => false } = {}) {
+export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "UTC", openApp = () => false, notify = () => {} } = {}) {
   if (!hasNativeHostBridge(windowRef)) return () => {};
   const send = (message) => postNativeHostMessage(windowRef, message);
   let visible = null;
@@ -81,7 +96,22 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     button.setAttribute("aria-label", button.title);
   };
 
+  // An AI in Forge stopped and waits for the owner: its button blinks until Forge comes to the front.
+  let calling = false;
+  const drawCall = () => {
+    for (const button of root.querySelectorAll?.('[data-shelf="internet"], [data-owner-tool="browser"]') ?? []) button.dataset.calling = String(calling);
+  };
+  const onCall = (call) => {
+    calling = Boolean(call) && visible !== "forge"; // in front, Forge itself shows who is waiting
+    drawCall();
+    if (calling) notify({ sourceId: "owner-forge", level: "warning", title: call.title, message: call.message, destination: { appId: "internet", target: FORGE_TARGET } });
+  };
+
   const onHostEvent = (event) => {
+    if (event?.detail?.type === "owner-forge.call") {
+      onCall(event.detail.call);
+      return;
+    }
     if (event?.detail?.type === "owner-chrome.state") {
       const { available, ready, percent, failed } = event.detail;
       chrome = { available: available === true, ready: ready === true, percent: Number.isInteger(percent) ? percent : null, failed: failed === true };
@@ -106,6 +136,10 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     }
     if (event?.detail?.type === "owner-panel.state") {
       visible = event.detail.visible ?? null;
+      if (visible === "forge" && calling) {
+        calling = false;
+        drawCall();
+      }
       const shell = root.querySelector?.("[data-ordax-shell]");
       if (shell?.dataset) shell.dataset.ownerFront = visible ?? "";
       for (const button of root.querySelectorAll?.('[data-shelf="internet"]') ?? []) button.dataset.front = String(visible === "forge");
