@@ -558,7 +558,17 @@ dev_base_better_published() {
 
 prepare_dev_base_candidate() {
     request_sha=$(read_state_value "$DEV_BASE_REQUEST_FILE")
-    [ -n "$request_sha" ] || return 0
+    if [ -z "$request_sha" ]; then
+        # The Supervisor drops its request once a receipt answers it. Withdraw
+        # the receipt of a stand-in Base and it asks again on its next poll.
+        ready_sha=$(read_state_value "$DEV_BASE_READY_FILE")
+        ready_request_sha=$(/bin/busybox sed -n '2p' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
+        if is_sha "$ready_sha" && is_sha "$ready_request_sha" &&
+           dev_base_better_published "$ready_request_sha" "$ready_sha"; then
+            /bin/busybox rm -f "$DEV_BASE_READY_FILE"
+        fi
+        return 0
+    fi
     if ! is_sha "$request_sha"; then
         log "ignoring invalid development Base request identity"
         /bin/busybox rm -f "$DEV_BASE_FETCHING_FILE" >/dev/null 2>&1 || true
@@ -569,8 +579,7 @@ prepare_dev_base_candidate() {
     ready_request_sha=$(/bin/busybox sed -n '2p' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
     ready_lines=$(/bin/busybox awk 'END { print NR }' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
     if [ "$ready_lines" = 2 ] && is_sha "$ready_sha" &&
-       is_sha "$ready_request_sha" && [ "$ready_request_sha" = "$request_sha" ] &&
-       ! dev_base_better_published "$request_sha" "$ready_sha"; then
+       is_sha "$ready_request_sha" && [ "$ready_request_sha" = "$request_sha" ]; then
         /bin/busybox rm -f "$DEV_BASE_FETCHING_FILE" >/dev/null 2>&1 || true
         return 0
     fi
