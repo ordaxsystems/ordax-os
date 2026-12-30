@@ -64,6 +64,6 @@ test("forward glyphs and the first-run switch mirror in RTL", async () => {
   assert.match(sidebar, /\[dir="rtl"\] \.ordax-product-sidebar :is\(\.account-chevron,\.ordax-space-switcher-chevron\)/);
   assert.match(workspace, /\[dir="rtl"\] :is\(\.lucide-chevron-right,\.lucide-chevron-left,\.lucide-arrow-right,\.lucide-arrow-left\)\{transform:scaleX\(-1\)\}/);
   // The switch knob anchors at inline-start, so its travel must flip sign.
-  assert.match(firstRun, /\[dir="rtl"\][^{]*ordax-first-run-switch\[data-enabled="true"\]::after \{ transform:translateX\(-30px\); \}/);
-  assert.match(firstRun, /\[dir="rtl"\][^{]*ordax-first-run-switch\[data-enabled="true"\]::after \{ transform:translateX\(calc\(-18 \* var\(--fr-u\)\)\); \}/);
+  assert.match(firstRun, /\n\.ordax-first-run-switch\[data-enabled="true"\]::after \{ transform:translateX\(1\.25rem\);/);
+  assert.match(firstRun, /\[dir="rtl"\] \.ordax-first-run-switch\[data-enabled="true"\]::after \{ transform:translateX\(-1\.25rem\); \}/);
 });

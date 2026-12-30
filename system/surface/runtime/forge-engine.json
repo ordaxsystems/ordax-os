@@ -1,0 +1,7 @@
+{
+  "$schema": "ordax.forge-engine/1",
+  "url": "https://github.com/ordaxsystems/ordax-os/releases/download/browser-engine-1/browser-engine.erofs",
+  "sha256": "60295c7829b6367a7523579bd8f63a85fd36d3a6cda650b6f0953a40f08bba13",
+  "bytes": 287088640,
+  "cageSha256": "8a16430b79d7d6188f06be40221deeec1477cecac8b1efb7d48493d8f4a2cad3"
+}

@@ -25,10 +25,10 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
         tokens = (SURFACE / "meridian.tokens.css").read_text(encoding="utf-8")
         aliases = (SURFACE / "meridian.css").read_text(encoding="utf-8")
         for declaration in (
-            "--md-canvas:#f4f2ed;",
-            "--md-surface:#fffcf7;",
-            "--md-ink:#282c29;",
-            "--md-accent:#a44426;",
+            "--md-canvas:#eef3f1;",
+            "--md-surface:#fbfcfa;",
+            "--md-ink:#12292d;",
+            "--md-accent:#9a4f0c;",
             '--md-font:Inter,"Inter Fallback",system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Sans Arabic", "Noto Naskh Arabic", "Noto Nastaliq Urdu", "Noto Sans Hebrew", "Geeza Pro", "Arial Hebrew", Tahoma, "Noto Sans", "Noto Sans Symbols 2", "Noto Sans Symbols", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;',
         ):
             self.assertIn(declaration, tokens)
@@ -79,8 +79,8 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
             self.assertIn('../../surface/ui/identity.css', html)
             self.assertNotIn('../../surface/ui/app-identity.css', html)
             palette = (SURFACE / "meridian.tokens.css").read_text(encoding="utf-8")
-            self.assertIn("--md-canvas:#f4f2ed;", palette)
-            self.assertIn('name="theme-color" content="#f4f2ed"', html)
+            self.assertIn("--md-canvas:#eef3f1;", palette)
+            self.assertIn('name="theme-color" content="#04161f"', html)
 
     def test_refreshed_shell_keeps_launcher_dock_and_panels_anchored(self):
         css = (SURFACE / "identity.css").read_text(encoding="utf-8")
@@ -105,19 +105,19 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
         for legacy in ("#efede6", "#f8f6ef"):
             self.assertNotIn(legacy, css)
         for declaration in (
-            "var(--ordax-bg-start)",
-            "var(--ordax-panel)",
-            "var(--ordax-button-bg)",
-            "var(--ordax-button-text)",
-            "var(--ordax-focus)",
-            "prefers-reduced-motion",
+            "var(--ordax-ring-ground)",
+            "var(--md-field)",
+            "var(--ordax-concept-ink)",
+            "var(--ordax-concept-peach)",
+            ":focus-visible",
         ):
             self.assertIn(declaration, css)
 
     def test_account_and_system_views_follow_shared_surface_materials(self):
         account = ACCOUNT_CSS.read_text(encoding="utf-8")
         system = SYSTEM_CSS.read_text(encoding="utf-8")
-        for css in (account, system):
+        page = (ROOT / "system" / "surface" / "ui" / "section-page.css").read_text(encoding="utf-8")
+        for css in (account, system + page):
             for declaration in (
                 "var(--ordax-panel)",
                 "var(--ordax-accent)",
@@ -127,11 +127,10 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
                 "prefers-reduced-motion",
             ):
                 self.assertIn(declaration, css)
-        self.assertIn("var(--ordax-button-bg)", account)
-        self.assertIn("var(--ordax-button-text)", account)
-        self.assertIn(".ordax-account-navigation-item[data-active=\"true\"]", account)
-        self.assertIn(".ordax-system-navigation-item[data-active=\"true\"]", system)
-        self.assertIn("box-shadow: 0 0 10px", system)
+        self.assertIn("var(--ordax-button-bg)", page)
+        self.assertIn("var(--ordax-button-text)", page)
+        page = (ROOT / "system" / "surface" / "ui" / "section-page.css").read_text(encoding="utf-8")
+        self.assertIn('.ordax-section-navigation-item[aria-current="page"]', page)
 
     def test_projects_styles_are_not_bundled_after_remove_first_cutover(self):
         self.assertFalse((ROOT / "system/apps/projects/projects.css").exists())
@@ -142,14 +141,11 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
         self.assertIn("--ordax-accent", tokens)
 
     def test_settings_previews_match_canonical_light_and_dark_palettes(self):
-        css = SETTINGS_CSS.read_text(encoding="utf-8")
-        previews = css[css.index('.ordax-settings-theme-preview {'):]
-        self.assertNotRegex(previews, r'#[a-fA-F0-9]{3,8}\b')
-        for token in ('app-bg', 'rail-bg', 'accent', 'text', 'muted'):
-            self.assertIn(f'var(--ordax-{token})', previews)
-        tokens = (SURFACE / 'tokens.css').read_text(encoding='utf-8')
-        for theme in ('light', 'dark'):
-            self.assertIn(f'[data-theme-preview="{theme}"]', tokens)
+        page = (SURFACE / "section-page.css").read_text(encoding="utf-8")
+        kit = (SURFACE / "page-kit.mjs").read_text(encoding="utf-8")
+        self.assertIn(".ordax-page-preview {", page)
+        self.assertIn('.ordax-page-preview[data-scheme="light"]', page)
+        self.assertIn("element.dataset.scheme = scheme", kit)
 
     def test_accessible_palette_contrast_in_both_materials(self):
         css = (SURFACE / 'tokens.css').read_text(encoding='utf-8')
@@ -193,12 +189,12 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
         tokens = (SURFACE / "tokens.css").read_text(encoding="utf-8")
         for declaration in (
             "--ordax-concept-ink: #f6f3e7;",
-            "--ordax-concept-muted: #cfc6b8;",
-            "--ordax-concept-glass: rgb(20 27 23 / 85%);",
+            "--ordax-concept-muted: #c3d0cf;",
+            "--ordax-concept-glass: rgb(8 28 35 / 85%);",
         ):
             self.assertIn(declaration, tokens)
         high_contrast = tokens[tokens.index('[data-ordax-contrast="high"] {\n  --ordax-concept-muted'):]
-        self.assertIn("--ordax-concept-glass: rgb(12 17 15 / 96%);", high_contrast)
+        self.assertIn("--ordax-concept-glass: rgb(4 18 24 / 96%);", high_contrast)
         for name in ("central.css", "first-run.css"):
             css = (SURFACE / name).read_text(encoding="utf-8")
             literal_defs = re.findall(

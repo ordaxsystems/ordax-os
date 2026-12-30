@@ -10,36 +10,18 @@ never receives the Surface bridge.
 """
 from __future__ import annotations
 
-import json
-import os
-import sys
 from urllib.parse import quote_plus
 
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import GLib, Gtk, WebKit2  # type: ignore  # noqa: E402
+from gi.repository import Gtk, WebKit2  # type: ignore  # noqa: E402
 
-from native_internet_navigation import BrowserTab, allowed_external_uri
+from native_internet_navigation import BrowserTab, allowed_external_uri, is_attachment, page_made_uri
 
 OWNER_BROWSER_TAB_ID = "owner-browser"
 HOME_URL = "https://duckduckgo.com/"
 MAX_ADDRESS_CHARS = 2048
-
-
-# Content-blocker syntax: no alternation, so one rule per prefix.
-PRIVATE_HOST_PATTERNS = (
-    r"localhost[:/]", r"[^/:]*\.localhost[:/]", r"[^/:]*\.local[:/]", r"[^/:]*\.home\.arpa[:/]",
-    r"0\.", r"10\.", r"127\.", r"169\.254\.", r"192\.168\.",
-    r"172\.1[6-9]\.", r"172\.2[0-9]\.", r"172\.3[01]\.", r"\[",
-)
-
-
-def private_network_rules() -> bytes:
-    return json.dumps([
-        {"trigger": {"url-filter": f"^[a-z]+://{host}"}, "action": {"type": "block"}}
-        for host in PRIVATE_HOST_PATTERNS
-    ]).encode("ascii")
 
 
 def address_to_url(text: str) -> str | None:
@@ -69,7 +51,7 @@ class OwnerBrowserWindow:
         view.connect("load-changed", self.on_load_changed)
         view.connect("notify::uri", self.on_load_changed)
         view.connect("web-process-terminated", self.on_page_crashed)
-        view.connect("permission-request", self.host.on_permission_request, OWNER_BROWSER_TAB_ID)
+        self.host.page_tools.attach(view)
         self.tab = BrowserTab(tab_id=OWNER_BROWSER_TAB_ID, view=view)
 
         self.back = Gtk.Button(label="◀ Voltar")
@@ -92,6 +74,7 @@ class OwnerBrowserWindow:
         toolbar.pack_start(self.address, True, True, 0)
         toolbar.pack_start(self.status, False, False, 0)
         toolbar.pack_start(close, False, False, 0)
+        self.toolbar = toolbar
         layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         layout.pack_start(toolbar, False, False, 0)
         layout.pack_start(view, True, True, 0)
@@ -101,31 +84,22 @@ class OwnerBrowserWindow:
         self.window.connect("destroy", self.on_destroy)
         self.window.show_all()
         self.window.present()
-        self.load_behind_private_network_filter(view)
+        self.host.external_content.guard(view, lambda ok: self.on_guarded(view, ok))
 
-    def load_behind_private_network_filter(self, view: object) -> None:
-        """Pages must not reach the OS control server or the owner's LAN.
+    def fill_screen(self, fullscreen_view: object | None) -> None:
+        full = self.tab is not None and fullscreen_view is self.tab.view
+        if self.tab is not None:
+            self.toolbar.set_visible(not full)
+        self.host.owner_panels.fill_screen(full)
 
-        The address policy covers navigations only; images, frames and fetch
-        are the engine's, so nothing loads until its own filter is active.
-        """
-        store = WebKit2.UserContentFilterStore.new(
-            os.path.join(self.host.cache_root, "owner-browser-filter"))
-
-        def saved(source: object, result: object) -> None:
-            if self.tab is None or self.tab.view is not view:
-                return
-            try:
-                content_filter = source.save_finish(result)
-            except GLib.Error as exc:
-                print(f"ordax-owner-browser: private network filter failed: {exc.message}",
-                      file=sys.stderr, flush=True)
-                self.status.set_text("Navegação bloqueada: filtro de rede indisponível")
-                return
-            view.get_user_content_manager().add_filter(content_filter)
-            view.load_uri(HOME_URL)
-
-        store.save("private-network", GLib.Bytes.new(private_network_rules()), None, saved)
+    def on_guarded(self, view: object, ok: bool) -> None:
+        if self.tab is None or self.tab.view is not view:
+            return
+        if not ok:
+            self.status.set_text("Navegação bloqueada: filtro de rede indisponível")
+            return
+        self.tab.guarded = True
+        view.load_uri(HOME_URL)
 
     def on_destroy(self, _window: object) -> None:
         for item in list(self.host.downloads.values()):
@@ -135,6 +109,8 @@ class OwnerBrowserWindow:
         self.tab = None
 
     def on_address(self, entry: Gtk.Entry) -> None:
+        if not self.tab.guarded:
+            return
         url = address_to_url(entry.get_text())
         if url is None:
             self.status.set_text("Endereço não permitido")
@@ -159,7 +135,7 @@ class OwnerBrowserWindow:
 
     def on_decide_policy(self, view: object, decision: object, decision_type: object) -> bool:
         if decision_type == WebKit2.PolicyDecisionType.RESPONSE:
-            if decision.is_mime_type_supported():
+            if decision.is_mime_type_supported() and not is_attachment(decision.get_response()):
                 return False
             decision.download()
             return True
@@ -171,7 +147,7 @@ class OwnerBrowserWindow:
         except Exception:
             decision.ignore()
             return True
-        if not allowed_external_uri(uri):
+        if not (allowed_external_uri(uri) or page_made_uri(uri)):
             decision.ignore()
             return True
         if new_window:

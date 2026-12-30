@@ -21,6 +21,7 @@ import {
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { readHomeStatusWithDeadline } from "./home-status-read.mjs";
 import { readHomeSnapshot } from "./home-snapshot-read.mjs";
+import { baseUpdateNeedsAttention } from "../../services/update/presentation.mjs";
 import { projectHomeSyncStatus } from "./home-sync-presentation.mjs";
 
 const GIBIBYTE = 1024 ** 3;
@@ -93,6 +94,7 @@ const UPDATE_PHASES = Object.freeze({
   validating: ["home.status.updates.validating", "pending"],
   activating: ["home.status.updates.activating", "pending"],
   "health-wait": ["home.status.updates.finalizing", "pending"],
+  "waiting-pause": ["home.status.updates.waitingPause", "neutral"],
   rollback: ["home.status.updates.rollback", "warning"],
   blocked: ["home.status.updates.blocked", "warning"],
   error: ["home.status.updates.error", "warning"],
@@ -116,7 +118,7 @@ function updateValue(snapshot, sourceState, translate) {
   if (sourceState !== "ready" || !snapshot) {
     return message(translate, sourceState === "loading" ? "home.status.loading" : "home.status.unavailable", sourceState);
   }
-  if (snapshot.bootRefreshRequired) {
+  if (baseUpdateNeedsAttention(snapshot)) {
     return message(translate, "home.status.updates.basePending", "warning");
   }
   if (snapshot.manualCheckPending) {

@@ -32,12 +32,10 @@ test("settings notification toggles name what they flip", () => {
   assert.match(controls, /"notifications\.dnd\.enable"/);
   assert.match(controls, /"settings\.notifications\.source\.disable"/);
   assert.match(controls, /"settings\.notifications\.source\.enable"/);
-  const dndBlock = controls.slice(controls.indexOf("dndButton.dataset.settingsNotificationDnd"));
-  assert.match(dndBlock.slice(0, 600), /setAttribute\(\s*"aria-label"/);
-  const sourceBlock = controls.slice(
-    controls.indexOf("action.dataset.settingsNotificationSource = source.id"),
-  );
-  assert.match(sourceBlock.slice(0, 600), /setAttribute\(\s*"aria-label"/);
+  assert.match(controls, /kit\.toggle\(\{ on: quiet, name: /);
+  assert.match(controls, /on: enabled, name, data: \{ settingsNotificationSource: source\.id \}/);
+  const kit = read("system/surface/ui/page-kit.mjs");
+  assert.match(kit, /const toggle = [\s\S]*?setAttribute\("aria-label", name\)/);
 });
 
 test("source toggle names exist in all five locales", () => {

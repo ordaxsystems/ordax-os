@@ -36,6 +36,7 @@ UPDATE_PHASES = frozenset({
     "validating",
     "activating",
     "health-wait",
+    "waiting-pause",
     "rollback",
     "blocked",
     "error",

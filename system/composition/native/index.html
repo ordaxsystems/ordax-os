@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="und" data-meridian style="background:#f4f2ed;color-scheme:light">
+<html lang="und" data-meridian style="background:#04161f;color-scheme:dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f4f2ed" />
+    <meta name="theme-color" content="#04161f" />
     <title>OrdaX</title>
     <link rel="preload" href="../../surface/ui/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../../surface/ui/tokens.css" />
     <link rel="stylesheet" href="../../surface/ui/color-palettes.css" />
     <link rel="stylesheet" href="../../surface/ui/surface.css" />
-    <link rel="stylesheet" href="../../surface/ui/notification-center.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/notification-center.css" />
     <link rel="stylesheet" href="../../surface/ui/boot-screen.css" />
     <!-- first-run.css (143 KB) loads conditionally via lazy-screens.mjs
          only when the first-run receipt is still pending. Sheets marked
@@ -24,7 +24,6 @@
     <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/terminal.css" />
     <link rel="stylesheet" href="../../surface/ui/accessibility.css" />
     <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/owner-notes.css" />
-    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/owner-backup.css" />
     <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/calendar-contacts.css" />
     <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/file-search.css" />
     <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/browser-vault.css" />
@@ -41,9 +40,11 @@
     <link rel="stylesheet" href="../../surface/ui/brand/symbol.css" />
     <link rel="stylesheet" href="../../surface/ui/meridian.tokens.css" />
     <link rel="stylesheet" href="../../surface/ui/meridian.css" />
-    <link rel="stylesheet" href="../../surface/ui/journeys/styles.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/journeys/styles.css" />
     <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/journeys/settings.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/section-page.css" />
     <link rel="stylesheet" href="../../surface/ui/central.css" />
+    <link rel="stylesheet" href="../../surface/ui/ring-look.css" />
     <!-- Modulepreload of the static graph's level 1 (162 modules, generated
          from the two entry modules below by the closure script in
          patches/CORRECOES-5-BUNDLE.md, Appendix B; regenerate on any import
@@ -216,17 +217,16 @@
   <body style="margin:0;background:inherit;color:inherit;font-family:system-ui,sans-serif">
     <div
       id="ordax-boot-screen"
-      class="ordax-boot-screen" style="position:fixed;inset:0;z-index:10000;background:var(--ordax-bg,#f4f2ed);color:var(--ordax-text,#282c29);text-align:center;padding-top:40vh"
+      class="ordax-boot-screen" style="position:fixed;inset:0;z-index:10000;background:var(--ordax-ring-ground,#04161f);color:#f6f3e7;text-align:center"
+      data-look="ring"
       data-state="loading"
       aria-busy="true"
       tabindex="-1"
     >
       <div class="ordax-boot-screen-card">
-        <span class="ordax-boot-mark" aria-hidden="true"></span>
+        <span class="ordax-ring" aria-hidden="true"></span>
         <strong class="ordax-boot-wordmark">OrdaX</strong>
-        <span class="ordax-boot-spinner" aria-hidden="true"></span>
-        <span class="ordax-boot-status" data-ordax-boot-status role="status" aria-live="polite" aria-atomic="true">OrdaX</span>
-        <span class="ordax-boot-progress" aria-hidden="true"></span>
+        <span class="ordax-boot-status" data-ordax-boot-status role="status" aria-live="polite" aria-atomic="true"></span>
       </div>
     </div>
     <div id="ordax-root" data-meridian></div>

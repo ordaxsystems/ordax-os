@@ -42,7 +42,7 @@ test("browser proofs derive stylesheets from the composition index, not a copy",
   ]) {
     assert.ok(paths.includes(path), `missing ${path}`);
   }
-  assert.equal(paths.at(-1), "system/surface/ui/central.css");
+  assert.deepEqual(paths.slice(-2), ["system/surface/ui/central.css", "system/surface/ui/ring-look.css"]);
   for (const smoke of [
     "tools/surface-native/browser-smoke.mjs",
     "tools/surface-native/native-composition-browser-smoke.mjs",

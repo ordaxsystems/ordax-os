@@ -49,8 +49,9 @@ test("lock and boot cards have a compact short-height form for landscape", () =>
   const lock = read("system/surface/ui/local-session-lock.css");
   assert.match(lock, /@media \(max-height: 520px\)/);
   const lockCompact = lock.slice(lock.indexOf("@media (max-height: 520px)"));
-  assert.match(ruleBody(lockCompact, ".ordax-local-session-lock-card"), /gap:\s*12px/);
-  assert.match(ruleBody(lockCompact, ".ordax-local-session-lock-card"), /padding:\s*18px 22px/);
+  assert.match(ruleBody(lockCompact, ".ordax-local-session-lock-card"), /gap:\s*\.625rem/);
+  assert.match(ruleBody(lockCompact, ".ordax-local-session-lock"), /padding:\s*12px/);
+  assert.match(ruleBody(lockCompact, ".ordax-local-session-lock .ordax-ring"), /display:\s*none/, "the ornament leaves first");
 
   const boot = read("system/surface/ui/boot-screen.css");
   assert.match(boot, /@media \(max-height: 420px\)/);

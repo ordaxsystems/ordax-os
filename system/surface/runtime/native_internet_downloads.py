@@ -26,7 +26,8 @@ class InternetDownloadHost:
     """Callbacks for external WebViews only; never registers a Surface bridge.
 
     Implementing host supplies downloads, tabs, active_tab_id, emit_host_event,
-    download_user_root and the canonical allowed_untrusted_uri predicate.
+    download_user_root and the canonical allowed_untrusted_uri and
+    allowed_download_uri predicates.
     """
 
     def download_source_tab(self, view: object) -> object | None:
@@ -73,7 +74,7 @@ class InternetDownloadHost:
             view = download.get_web_view()
             tab = self.download_source_tab(view)
             if (
-                not self.allowed_untrusted_uri(request_uri) or tab is None
+                not self.allowed_download_uri(request_uri) or tab is None
                 or tab.view is not view
                 or not self.allowed_untrusted_uri(tab.url)
                 or len(self.downloads) >= 4
@@ -107,7 +108,7 @@ class InternetDownloadHost:
             return True
         try:
             response = download.get_response()
-            if response is None or not self.allowed_untrusted_uri(response.get_uri()):
+            if response is None or not self.allowed_download_uri(response.get_uri()):
                 raise ValueError("unsafe download response")
             response_bytes = response.get_content_length()
             # WebKitGTK URIResponse reports 0 when Content-Length is absent

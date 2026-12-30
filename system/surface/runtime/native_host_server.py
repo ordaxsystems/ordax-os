@@ -7,6 +7,7 @@ import argparse
 import ctypes
 import errno
 import fcntl
+import glob
 import hashlib
 import ipaddress
 import hmac
@@ -53,6 +54,15 @@ from native_local_ai_bridge import (
 )
 from native_account_gateway import NativeAccountGateway, NativeAccountGatewayError, verified_account_session_reply
 from native_account_vault import AccountVaultError
+import owner_ai
+import owner_ask_files
+import owner_ask_forge
+import owner_ask_voice
+import owner_brain
+import owner_dev_apps
+import owner_external_disks
+import native_resources
+import owner_health
 from native_component_slots import (
     COMPONENT_MODULE_PREFIX,
     ComponentSlotRequestError,
@@ -123,6 +133,7 @@ from owner_local_apps import (
 from owner_state_backup import (
     export_owner_state,
     inspect_owner_state_backup,
+    list_owner_backups,
     prune_owner_backups,
     restore_owner_state,
     suggested_backup_name,
@@ -138,6 +149,7 @@ from secure_boot_status import secure_boot_status
 from owner_devices import (installer_plan, owner_devices, print_file, print_text, printer_add,
                            printer_cancel, printer_discover, printer_jobs,
                            scan_document, scanner_status, set_brightness)
+from native_app_data_endpoint import AppDataEndpointRequestError, MAX_APP_DATA_REQUEST_BODY_BYTES
 from http_byte_range import (
     RangeNotSatisfiableError,
     if_range_matches,
@@ -251,7 +263,7 @@ FILE_IMPORT_PATH = "/__ordax/native/file-import"
 USER_FILE_PATHS = frozenset({
     FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH,
     IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH,
-    FILE_IMPORT_PATH,
+    FILE_IMPORT_PATH, owner_external_disks.PATH, owner_dev_apps.FILE_PATH, *(owner_dev_apps.DATA_PATH + app for app in owner_dev_apps.DATA_APPS),
 })
 METRICS_PATH = "/__ordax/native/metrics"
 RECOVERY_STATUS_PATH = "/__ordax/native/recovery-status"
@@ -329,6 +341,7 @@ LOCKED_SENSITIVE_POST_PATHS = frozenset({
     AUDIO_OUTPUTS_PATH, DEVTOOLS_PATH, OWNER_NOTES_PATH,
     CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH,
     OWNER_VOICE_PATH, OWNER_ROUTINES_PATH,
+    owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH, owner_ask_files.PATH, owner_ask_forge.PATH,
     SYNC_STATE_PATH, SYNC_CHECKPOINT_PATH, PROJECT_STATE_PATH,
     MEMORY_PATH, DIAGNOSTIC_JOURNAL_PATH, NETWORK_MANAGEMENT_PATH,
 })
@@ -895,7 +908,11 @@ def cancel_owner_terminal(command_id):
 def _routines_backup(state_root):
     destination = Path(state_root) / "ordax" / "backups" / suggested_backup_name()
     destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    return export_owner_state(Path(state_root), destination, overwrite=True)
+    result = export_owner_state(Path(state_root), destination, overwrite=True)
+    # A copy every day would otherwise fill the disk.
+    if result.get("ok"):
+        prune_owner_backups(destination.parent, keep=5)
+    return result
 
 
 def start_owner_routines_thread(server, *, interval_seconds=30):
@@ -2980,6 +2997,41 @@ def valid_diagnostic_journal_payload(value: object) -> bool:
     )
 
 
+STATE_TEMPORARY_RE = re.compile(r"\.tmp\.(?:[0-9]+\.)?[0-9a-f]{16}")
+
+
+def remove_state_temporaries(directory: str | None = None) -> int:
+    """Drop this host's half-written state files; only their exact name shape."""
+    directory = directory or os.path.dirname(DIAGNOSTIC_JOURNAL_FILE)
+    removed = 0
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                stem, _, _token = entry.name.partition(".tmp.")
+                if (STATE_TEMPORARY_RE.fullmatch(entry.name[len(stem):])
+                        and entry.is_file(follow_symlinks=False)):
+                    os.unlink(entry.path)
+                    removed += 1
+    except OSError:
+        # Leftovers cost a few kilobytes; they never stop the Surface.
+        pass
+    return removed
+
+
+def install_termination_cleanup() -> None:
+    """The launcher stops this host with SIGTERM, often in the middle of a write.
+
+    The state file itself is never at risk (it is only ever replaced whole),
+    but the unfinished copy used to stay on the stick after every restart.
+    """
+    def terminate(signum: int, _frame: object) -> None:
+        remove_state_temporaries()
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+
+    signal.signal(signal.SIGTERM, terminate)
+
+
 def read_diagnostic_journal_payload() -> str | None:
     try:
         with open(DIAGNOSTIC_JOURNAL_FILE, "rb") as handle:
@@ -3069,7 +3121,76 @@ def parse_meminfo(text: str) -> tuple[int, int]:
     return total, available
 
 
-def read_system_metrics(user_root: str, proc_root: str = "/proc") -> dict:
+FOLDER_SCAN_ENTRIES = 40_000
+FOLDER_SCAN_SECONDS = 60
+_folder_scan: tuple[float, str, list[dict]] | None = None
+
+
+def read_user_folders(user_root: str) -> list[dict]:
+    """How much each of the person's own folders holds; recounted at most once a minute."""
+    global _folder_scan
+    if _folder_scan and _folder_scan[1] == user_root and time.monotonic() - _folder_scan[0] < FOLDER_SCAN_SECONDS:
+        return _folder_scan[2]
+    folders, left = [], FOLDER_SCAN_ENTRIES
+    with os.scandir(user_root) as entries:
+        names = sorted(entry.name for entry in entries
+                       if entry.is_dir(follow_symlinks=False) and not entry.name.startswith("."))[:32]
+    for name in names:
+        size, pending = 0, [os.path.join(user_root, name)]
+        while pending and left > 0:
+            try:
+                with os.scandir(pending.pop()) as entries:
+                    for entry in entries:
+                        left -= 1
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            size += entry.stat(follow_symlinks=False).st_size
+            except OSError:
+                continue
+        folders.append({"name": name[:120], "bytes": size})
+    folders.sort(key=lambda folder: -folder["bytes"])
+    _folder_scan = (time.monotonic(), user_root, folders)
+    return folders
+
+
+def read_machine(proc_root: str, sys_root: str) -> dict:
+    """What this computer answers about itself; anything it does not know is left out."""
+    seen: dict = {}
+    try:
+        with open(os.path.join(proc_root, "loadavg"), encoding="utf-8") as handle:
+            load = float(handle.read().split()[0])
+        seen["processorLoadPercent"] = min(100, max(0, round(load / (os.cpu_count() or 1) * 100)))
+    except (OSError, ValueError, IndexError):
+        pass
+    degrees = []
+    for path in glob.glob(os.path.join(sys_root, "class/thermal/thermal_zone*/temp")):
+        try:
+            with open(path, encoding="ascii") as handle:
+                degrees.append(round(int(handle.read()) / 1000))
+        except (OSError, ValueError):
+            continue
+    if degrees and 0 < max(degrees) < 200:
+        seen["temperatureCelsius"] = max(degrees)
+    machine = {}
+    try:
+        with open(os.path.join(sys_root, "class/dmi/id/product_name"), encoding="utf-8") as handle:
+            machine["model"] = " ".join(handle.read().split())[:120]
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(os.path.join(proc_root, "cpuinfo"), encoding="utf-8") as handle:
+            name = next((line.split(":", 1)[1] for line in handle if line.startswith("model name")), "")
+        machine["processor"] = " ".join(re.sub(r"\((?:R|TM)\)|CPU", " ", name).split())[:120]
+    except (OSError, ValueError):
+        pass
+    machine = {key: value for key, value in machine.items() if value}
+    if machine:
+        seen["machine"] = machine
+    return seen
+
+
+def read_system_metrics(user_root: str, proc_root: str = "/proc", sys_root: str = "/sys") -> dict:
     with open(os.path.join(proc_root, "uptime"), "r", encoding="utf-8") as handle:
         uptime_parts = handle.read().strip().split()
     if not uptime_parts:
@@ -3094,6 +3215,8 @@ def read_system_metrics(user_root: str, proc_root: str = "/proc") -> dict:
         "memoryAvailableBytes": memory_available,
         "userStorageTotalBytes": storage_total,
         "userStorageFreeBytes": storage_free,
+        "userFolders": read_user_folders(user_root),
+        **read_machine(proc_root, sys_root),
     }
 
 
@@ -4257,9 +4380,11 @@ def open_user_directory(user_root: str, logical_path: str) -> int:
     if not valid_logical_file_path(logical_path):
         raise ValueError("invalid logical file-space path")
     os.makedirs(user_root, mode=0o700, exist_ok=True)
-    descriptor = os.open(user_root, _directory_open_flags())
+    segments = logical_path.split("/")[1:]
+    external = owner_external_disks.folder(segments[0])
+    descriptor = os.open(external or user_root, _directory_open_flags())
     try:
-        for segment in logical_path.split("/")[1:]:
+        for segment in segments[1:] if external else segments:
             if not segment:
                 continue
             next_descriptor = os.open(segment, _directory_open_flags(), dir_fd=descriptor)
@@ -4820,7 +4945,7 @@ def read_user_media_preview(
     return name, mime, payload
 
 
-def open_user_media_preview(user_root: str, logical_path: str):
+def open_user_media_preview(user_root: str, logical_path: str, types: dict = MEDIA_PREVIEW_TYPES):
     """Open media for range streaming: (name, mime, fd, size, etag).
 
     Unlike read_user_media_preview this never loads the file into memory
@@ -4833,7 +4958,7 @@ def open_user_media_preview(user_root: str, logical_path: str):
         raise ValueError("invalid media preview path")
     requested_name = logical_path.rsplit("/", 1)[-1]
     extension = os.path.splitext(requested_name)[1].lower()
-    mime = MEDIA_PREVIEW_TYPES.get(extension)
+    mime = types.get(extension)
     if mime is None:
         raise FileSpaceMediaPreviewTypeError("unsupported media preview type")
     parent_path, name = logical_path.rsplit("/", 1)
@@ -5607,6 +5732,7 @@ class NativeHostServer(ThreadingHTTPServer):
         self.local_session_failures = 0
         self.local_session_retry_after = 0.0
         self.user_root = user_root
+        self.resources = native_resources.NativeResources(user_root)
         self.product_mode = product_mode if product_mode in {"usb", "native-disk"} else None
         self.distribution_profile = (
             distribution_profile
@@ -5631,6 +5757,14 @@ class NativeHostServer(ThreadingHTTPServer):
             if self.profile_human_consent_authority is not None
             else None
         )
+        self.ask_assistant = owner_ai.Assistant()
+        self.ask_recorder = owner_ask_voice.Recorder(
+            lambda: self.audio_outputs_provider.microphone(), lambda: self.local_session_locked)
+        self.ask_files = owner_ask_files.AskFiles(self)
+        self.ask_forge = owner_ask_forge.AskForge(locked=lambda: self.local_session_locked)
+        self.owner_dev_apps = None
+        self.external_disks = None
+        self.disk_copy = None
         self.component_channel_bin = component_channel_bin
         self.component_trust_path = component_trust_path
         self.component_slot_root = component_slot_root
@@ -5942,6 +6076,75 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         self._write_local_ai_result(status, response_body)
 
+    def _serve_ask_files(self) -> None:
+        if self.server.owner_dev_apps is None or self.path != owner_ask_files.PATH:
+            self._empty(404)
+            return
+        try:
+            answer = self.server.ask_files.serve(
+                self._read_json_body(owner_ask_files.MAX_BODY) or {}, _owner_state_root(self.server))
+            self._empty(204) if answer is None else self._write_json(200, answer)
+        except owner_brain.BrainError as exc:
+            self._write_json(502, {"reason": str(exc), "retryAfter": exc.retry_after})
+        except Exception as exc:  # one word for the page; the words of the owner stay out of the log
+            reason = owner_ask_files.reason_of(exc)
+            if reason == "failed":
+                print(f"ordax-native-host: ask action failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+            self._write_json(409, {"reason": reason})
+
+    def _serve_ask_forge(self) -> None:
+        if self.server.owner_dev_apps is None or self.path != owner_ask_forge.PATH:
+            self._empty(404)
+            return
+        try:
+            answer = self.server.ask_forge.serve(
+                _owner_state_root(self.server), self._read_json_body(owner_ask_forge.MAX_BODY) or {})
+            self._empty(204) if answer is None else self._write_json(200, answer)
+        except owner_ask_forge.ForgeRefused as exc:
+            self._write_json(502, {"reason": exc.reason, "message": exc.message})
+        except (OSError, ValueError, TypeError) as exc:
+            # Only the kind of error: the request belongs to the owner.
+            print(f"ordax-native-host: request to the Forge failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+            self._write_json(400, {"reason": "storage" if isinstance(exc, OSError) else "failed", "message": None})
+
+    def _serve_owner_brain(self, parsed_path: str) -> None:
+        if self.server.owner_dev_apps is None or self.path != parsed_path:
+            self._empty(404)
+            return
+        payload = self._read_json_body(owner_brain.MAX_BODY)
+        assistant = self.server.ask_assistant
+        state_root = _owner_state_root(self.server)
+        action = payload.pop("action", None) if payload and parsed_path != owner_brain.PATH else None
+        try:
+            if parsed_path == owner_brain.PATH and owner_brain.valid(payload):
+                text = assistant.answer(state_root, payload)
+                self._empty(204) if text is None else self._write_json(200, {"text": text})
+                return
+            if parsed_path == owner_ask_voice.PATH:
+                if payload or action not in owner_ask_voice.ACTIONS:
+                    self._empty(400)
+                    return
+                done = owner_ask_voice.serve(self.server.ask_recorder, assistant, state_root, action)
+                self._empty(204) if done is None else self._write_json(200, done)
+                return
+            if action == "check-forge" and not payload:
+                self._write_json(200, assistant.check_forge(state_root))
+                return
+            if action == "save":
+                owner_brain.save(state_root, payload)
+            elif action == "forget" and not payload:
+                owner_brain.forget(state_root)
+            elif action != "status" or payload:
+                self._empty(400)
+                return
+            self._write_json(200, assistant.describe(state_root))
+        except owner_brain.BrainError as exc:
+            self._write_json(502, {"reason": str(exc), "retryAfter": exc.retry_after, "provider": exc.provider})
+        except (OSError, ValueError) as exc:
+            # Only the kind of error: the file and the form hold the key.
+            print(f"ordax-native-host: AI choice refused: {type(exc).__name__}", file=sys.stderr, flush=True)
+            self._write_json(502, {"reason": "storage" if isinstance(exc, OSError) else "misconfigured", "retryAfter": None, "provider": None})
+
     def _admit_session_stream(self) -> bool:
         """Capture the session generation for a read/stream response."""
         with self.server.local_session_lock:
@@ -6017,7 +6220,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         self._write_stream_body(payload)
 
     def _write_media_preview(self, mime, descriptor, size, etag,
-                             head_only=False) -> None:
+                             head_only=False, skip=0) -> None:
         if not self._session_stream_admitted():
             self._empty(423)
             return
@@ -6055,7 +6258,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         if head_only or length == 0:
             return
         remaining = length
-        offset = start
+        offset = skip + start
         try:
             while remaining > 0:
                 if not self._session_stream_admitted():
@@ -6220,7 +6423,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         handler()
 
     def do_HEAD(self) -> None:  # noqa: N802
-        if urlsplit(self.path).path == MEDIA_PREVIEW_PATH:
+        if urlsplit(self.path).path in (MEDIA_PREVIEW_PATH, owner_dev_apps.FILE_PATH):
             # Players probe media with HEAD before ranging into it.
             self._serve_unlocked_user_file_request(
                 lambda: self._do_GET(head_only=True))
@@ -6589,6 +6792,40 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 print(f"ordax-native-host: audio output discovery unavailable: {exc}", file=sys.stderr, flush=True)
                 self._empty(503)
             return
+        if parsed_path == owner_external_disks.PATH:
+            self._serve_external_disks()
+            return
+        if parsed_path == native_resources.PATH:
+            self._serve_resources()
+            return
+        if parsed_path == owner_health.PATH:
+            if self.client_address[0] != "127.0.0.1" or self.server.owner_dev_apps is None or urlsplit(self.path).query:
+                self._empty(404)
+            else:
+                device = owner_ai._device(_owner_state_root(self.server))
+                self._write_json(200, owner_health.read(forge=f"{device['relay']}/app" if device else None))
+            return
+        if parsed_path == owner_dev_apps.INDEX_PATH or parsed_path.startswith(owner_dev_apps.PREFIX):
+            apps = self.server.owner_dev_apps
+            if self.client_address[0] != "127.0.0.1" or apps is None or urlsplit(self.path).query:
+                self._empty(404)
+                return
+            if parsed_path == owner_dev_apps.INDEX_PATH:
+                try:
+                    self._write_json(200, apps.index())
+                except (OSError, ValueError):
+                    self._empty(503)
+                return
+            served = apps.file(parsed_path)
+            if served is None:
+                self._empty(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", served[0])
+            self.send_header("Content-Length", str(len(served[1])))
+            self.end_headers()
+            self.wfile.write(served[1])
+            return
         if parsed_path.startswith(COMPONENT_MODULE_PREFIX):
             if not self.server.component_slot_read_available:
                 self._empty(404)
@@ -6847,13 +7084,17 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             self._write_image_preview(mime, payload)
             return
 
-        if parsed_path == MEDIA_PREVIEW_PATH:
+        if parsed_path in (MEDIA_PREVIEW_PATH, owner_dev_apps.FILE_PATH):
+            if parsed_path == owner_dev_apps.FILE_PATH and self.server.owner_dev_apps is None:
+                self._empty(404)
+                return
             descriptor = None
             try:
-                logical_path = requested_file_path(self.path, MEDIA_PREVIEW_PATH)
+                logical_path = requested_file_path(self.path, parsed_path)
                 _name, mime, descriptor, size, etag = open_user_media_preview(
                     self.server.user_root,
                     logical_path,
+                    MEDIA_PREVIEW_TYPES if parsed_path == MEDIA_PREVIEW_PATH else owner_dev_apps.FILE_TYPES,
                 )
             except FileSpaceMediaPreviewTypeError:
                 self._empty(415)
@@ -6872,8 +7113,11 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 self._empty(500)
                 return
             try:
+                skip = 0
+                if parsed_path == owner_dev_apps.FILE_PATH and mime == "audio/mpeg":
+                    skip, size = owner_dev_apps.sound_span(descriptor, size)
                 self._write_media_preview(
-                    mime, descriptor, size, etag, head_only=head_only)
+                    mime, descriptor, size, etag, head_only=head_only, skip=skip)
             finally:
                 os.close(descriptor)
             return
@@ -7193,6 +7437,84 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         self._do_POST()
 
+    def _serve_external_disks(self, payload: dict | None = None) -> None:
+        disks = self.server.external_disks
+        if disks is None or self.path != owner_external_disks.PATH:
+            self._empty(404)
+            return
+        try:
+            if payload is None:
+                self._write_json(200, {**disks.read(), "copy": self.server.disk_copy.state})
+            elif payload == {"action": "stop-copy"}:
+                self.server.disk_copy.stop.set()
+                self._write_json(200, {})
+            elif set(payload) == {"action", "path", "to", "move"} and payload["action"] == "paste":
+                self.server.disk_copy.paste(payload["path"], payload["to"], payload["move"])
+                self._write_json(202, {})
+            elif set(payload) == {"action", "id"} and payload["action"] == "save-mine":
+                self.server.disk_copy.save_mine(disks.opened(payload["id"]))
+                self._write_json(202, {})
+            elif set(payload) == {"action", "id", "anyway"} and payload["action"] == "write":
+                self._write_json(200, {"folder": disks.write(payload["id"], payload["anyway"] is True)})
+            elif set(payload) != {"action", "id"} or payload["action"] not in ("open", "remove"):
+                self._empty(400)
+            elif payload["action"] == "open":
+                self._write_json(200, {"folder": disks.open(payload["id"])})
+            else:
+                disks.remove(payload["id"])
+                self._write_json(200, {"folder": None})
+        except owner_external_disks.ExternalDiskError as exc:
+            self._write_json(409, {"reason": str(exc)})
+        except ValueError:
+            self._empty(400)
+        except OSError as exc:
+            print(f"ordax-native-host: external disks unavailable: {exc}", file=sys.stderr, flush=True)
+            self._empty(503)
+
+    def _serve_resources(self, payload: dict | None = None) -> None:
+        if self.client_address[0] != "127.0.0.1" or self.path != native_resources.PATH:
+            self._empty(404)
+            return
+        try:
+            if payload is None:
+                self._write_json(200, self.server.resources.read())
+            elif set(payload) != {"action", "id"} or payload["action"] != "close" or not isinstance(payload["id"], str):
+                self._empty(400)
+            else:
+                self.server.resources.close(payload["id"])
+                self._write_json(200, {"closed": True})
+        except native_resources.ResourceError as exc:
+            self._write_json(409, {"reason": str(exc)})
+        except ValueError:
+            self._empty(503 if payload is None else 400)
+        except OSError as exc:
+            print(f"ordax-native-host: resources unavailable: {exc}", file=sys.stderr, flush=True)
+            self._empty(503)
+
+    def _serve_owner_dev_data(self, app: str) -> None:
+        if self.server.owner_dev_apps is None:
+            self._empty(404)
+            return
+        length = self._strict_content_length(MAX_APP_DATA_REQUEST_BODY_BYTES)
+        if length is None or self.headers.get_content_type() != "application/json":
+            self._empty(400)
+            return
+        body = self._read_exact_deadline(length)
+        if body is None:
+            self.close_connection = True
+            self._empty(400)
+            return
+        try:
+            self._write_json(200, self.server.owner_dev_apps.data(app, body))
+        except PermissionError:
+            self._empty(404)
+        except AppDataEndpointRequestError as exc:
+            conflict = {} if exc.actual_revision is None else {"actualRevision": exc.actual_revision}
+            self._write_json(exc.status_code, {"error": str(exc), **conflict})
+        except OSError as exc:
+            print(f"ordax-native-host: could not keep app data: {exc}", file=sys.stderr, flush=True)
+            self._empty(503)
+
     def _do_POST(self) -> None:
         if self.client_address[0] != "127.0.0.1":
             self._empty(403)
@@ -7258,6 +7580,24 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path.startswith(NATIVE_LOCAL_AI_PREFIX + "/"):
             self._serve_local_ai("POST", parsed_path)
+            return
+        if parsed_path in (owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH):
+            self._serve_owner_brain(parsed_path)
+            return
+        if parsed_path == owner_ask_files.PATH:
+            self._serve_ask_files()
+            return
+        if parsed_path == owner_ask_forge.PATH:
+            self._serve_ask_forge()
+            return
+        if parsed_path == native_resources.PATH:
+            self._serve_resources(self._read_json_body() or {})
+            return
+        if parsed_path == owner_external_disks.PATH:
+            self._serve_external_disks(self._read_json_body() or {})
+            return
+        if parsed_path.startswith(owner_dev_apps.DATA_PATH):
+            self._serve_owner_dev_data(parsed_path.removeprefix(owner_dev_apps.DATA_PATH))
             return
         if parsed_path == STORE_LOCAL_INSTALL_PATH:
             if urlsplit(self.path).query:
@@ -7564,7 +7904,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 else:
                     state_root = _owner_state_root(self.server)
                     action = payload.get("action", "export")
-                    if action == "export":
+                    if action == "list":
+                        self._write_json(200, {"ok": True, "backups": list_owner_backups(state_root / "ordax" / "backups")})
+                    elif action == "export":
                         destination = state_root / "ordax" / "backups" / suggested_backup_name()
                         destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                         try:

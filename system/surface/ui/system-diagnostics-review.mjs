@@ -1,3 +1,4 @@
+import { createPageKit } from "./page-kit.mjs";
 import {
   DIAGNOSTIC_REVIEW_CONTROLLER_SCHEMA,
   DIAGNOSTIC_REVIEW_CONTROLLER_STATE_SCHEMA,
@@ -71,6 +72,7 @@ const UPDATE_PHASE_MESSAGE_IDS = Object.freeze({
   validating: "system.diagnostics.review.update.phase.validating",
   activating: "system.diagnostics.review.update.phase.activating",
   "health-wait": "system.diagnostics.review.update.phase.health-wait",
+  "waiting-pause": "system.diagnostics.review.update.phase.waiting-pause",
   rollback: "system.diagnostics.review.update.phase.rollback",
   blocked: "system.diagnostics.review.update.phase.blocked",
   error: "system.diagnostics.review.update.phase.error",
@@ -273,7 +275,7 @@ function actionPresentation(snapshot, localization) {
   const last = snapshot.lastResult;
   if (!last) return null;
   if (last.action === "prepare" && last.status === "ready") {
-    return freeze({ kind: "success", text: t("system.diagnostics.review.action.prepared") });
+    return null; // the page itself is the result
   }
   if (last.action === "copy" && last.status === "copied") {
     return freeze({ kind: "success", text: t("system.diagnostics.review.action.copied") });
@@ -308,7 +310,10 @@ function eventPresentation(event, localization, formatTimestamp) {
     component: event.component,
     eventCode: event.eventCode,
     correlationKey: event.correlationKey,
-    summary: event.message || `${event.status} · ${event.phase}`,
+    summary: event.message || [
+      translatedEnum(localization, UPDATE_STATUS_MESSAGE_IDS, event.status, "system.diagnostics.review.update.status.unknown"),
+      translatedEnum(localization, UPDATE_PHASE_MESSAGE_IDS, event.phase, "system.diagnostics.review.update.phase.unknown"),
+    ].join(" · "),
   });
 }
 
@@ -431,52 +436,28 @@ function node(documentObject, tag, className, text) {
   return element;
 }
 
-function appendFact(documentObject, list, label, value) {
-  const item = node(documentObject, "div", "ordax-system-fact");
-  item.append(
-    node(documentObject, "dt", "", label),
-    node(documentObject, "dd", "", value),
-  );
-  list.append(item);
-}
-
 function renderReview(documentObject, container, presentation, localization, status) {
   const t = localization.translate;
-  const heading = node(documentObject, "div", "ordax-system-section-heading");
-  const headingCopy = node(documentObject, "div");
-  headingCopy.append(
-    node(documentObject, "span", "ordax-system-section-kicker", t("system.diagnostics.review.kicker")),
-    node(documentObject, "h4", "ordax-system-section-title", t("system.diagnostics.review.title")),
-  );
-  const actions = node(documentObject, "div", "ordax-system-actions");
-  const prepare = node(documentObject, "button", "ordax-system-action", presentation.prepare.label);
-  prepare.type = "button";
-  prepare.dataset.systemDiagnosticsPrepare = "";
-  prepare.disabled = presentation.prepare.disabled;
-  if (presentation.phase === "preparing") prepare.setAttribute("aria-busy", "true");
-  actions.append(prepare);
+  const kit = createPageKit(documentObject);
+  const review = presentation.review;
+  const busy = (button, phase) => {
+    if (presentation.phase === phase) button.setAttribute("aria-busy", "true");
+    return button;
+  };
+  const actions = node(documentObject, "div", "ordax-page-actions");
   if (presentation.copy.visible) {
-    const copyButton = node(documentObject, "button", "ordax-system-action", presentation.copy.label);
-    copyButton.type = "button";
-    copyButton.dataset.systemDiagnosticsCopy = "";
-    copyButton.disabled = presentation.copy.disabled;
-    if (presentation.phase === "copying") copyButton.setAttribute("aria-busy", "true");
-    actions.append(copyButton);
+    actions.append(busy(kit.button(presentation.copy.label, {
+      data: { systemDiagnosticsCopy: "" }, disabled: presentation.copy.disabled,
+    }), "copying"));
   }
   if (presentation.export.visible) {
-    const exportButton = node(documentObject, "button", "ordax-system-action", presentation.export.label);
-    exportButton.type = "button";
-    exportButton.dataset.systemDiagnosticsExport = "";
-    exportButton.disabled = presentation.export.disabled;
-    if (presentation.phase === "exporting") exportButton.setAttribute("aria-busy", "true");
-    actions.append(exportButton);
+    actions.append(busy(kit.button(presentation.export.label, {
+      data: { systemDiagnosticsExport: "" }, disabled: presentation.export.disabled,
+    }), "exporting"));
   }
-  heading.append(headingCopy, actions);
-  container.append(heading);
-
-  container.append(
-    node(documentObject, "p", "ordax-system-section-copy", t("system.diagnostics.review.policy")),
-  );
+  actions.append(busy(kit.button(presentation.prepare.label, {
+    primary: true, data: { systemDiagnosticsPrepare: "" }, disabled: presentation.prepare.disabled,
+  }), "preparing"));
 
   // The status node is owned by the mount and survives every repaint, so a
   // copy outcome is a text change inside an existing live region instead of
@@ -487,139 +468,79 @@ function renderReview(documentObject, container, presentation, localization, sta
     ? `${presentation.action.kind}:${presentation.action.text}` : "";
   if (status.dataset.systemDiagnosticsAction !== actionKey) {
     status.dataset.systemDiagnosticsAction = actionKey;
-    status.className = presentation.action?.kind === "warning"
-      ? "ordax-system-warning" : "ordax-system-message";
-    markSurfaceFeedback(
-      status,
-      presentation.action?.kind === "warning" ? "attention" : "information",
-    );
+    markSurfaceFeedback(status, presentation.action?.kind === "warning" ? "attention" : "information");
     status.textContent = presentation.action?.text ?? "";
   }
-  container.append(status);
 
-  if (!presentation.review) {
-    container.append(
-      node(documentObject, "p", "ordax-system-placeholder", t("system.diagnostics.review.empty")),
-    );
-    return;
+  const serious = review?.events.some((event) => ["error", "critical"].includes(event.severity)) ?? false;
+  // What was not read cannot be called fine.
+  const partial = review !== null && (review.hasFailures || review.eventCount === null
+    || review.sources.some((source) => source.status === "failed"));
+  const problem = review !== null && (serious || Boolean(review.update?.lastError));
+  container.append(kit.status({
+    state: presentation.phase === "preparing" ? "working" : problem || partial ? "attention" : "ok",
+    title: t(presentation.phase === "preparing" ? "system.diagnostics.page.checking"
+      : !review ? "system.diagnostics.page.start"
+        : problem ? "system.diagnostics.page.look"
+          : partial ? "system.diagnostics.review.partial" : "system.diagnostics.page.ok"),
+    detail: review ? t("system.diagnostics.page.checked", { time: review.generatedAt }) : t("system.diagnostics.page.private"),
+    notes: [status],
+    action: actions,
+  }));
+  if (!review) return;
+
+  const sources = kit.group(t("system.diagnostics.page.sources"), review.sources.map((source) => kit.row({
+    label: source.label,
+    detail: source.status === "included" ? "" : source.detail,
+    value: source.statusLabel,
+    data: { state: source.status === "included" ? "here" : source.status },
+  })));
+  const rows = review.events.map((event) => kit.row({
+    label: event.summary,
+    detail: `${event.occurredAt} · ${event.component}`,
+    value: event.severityLabel,
+    data: { state: event.severity },
+  }));
+  if (!rows.length) {
+    rows.push(kit.row({ label: t(review.eventCount === null
+      ? "system.diagnostics.review.events.unavailable" : "system.diagnostics.review.events.empty") }));
   }
+  const events = kit.group(t("system.diagnostics.page.events"), rows, { className: "ordax-page-scroll" });
+  const main = kit.columns(events, sources);
+  main.classList.add("ordax-page-fill");
+  container.append(main);
 
-  const review = presentation.review;
-  if (review.hasFailures) {
-    container.append(
-      node(documentObject, "p", "ordax-system-warning", t("system.diagnostics.review.partial")),
-    );
-  }
-
-  const metadata = node(documentObject, "dl", "ordax-system-facts");
-  appendFact(documentObject, metadata, t("system.diagnostics.review.fact.preparedAt"), review.generatedAt);
-  appendFact(documentObject, metadata, t("system.diagnostics.review.fact.file"), review.fileName);
-  appendFact(documentObject, metadata, t("system.diagnostics.review.fact.freshness"), review.freshness.label);
-  appendFact(documentObject, metadata, t("system.diagnostics.review.fact.persistence"), review.persistence.label);
-  container.append(metadata);
-
-  const freshnessDetail = node(
-    documentObject,
-    "p",
-    review.freshness.state === "stale" || review.freshness.state === "unknown"
-      ? "ordax-system-warning"
-      : "ordax-system-section-copy",
-    review.freshness.detail,
-  );
-  container.append(freshnessDetail);
-
-  container.append(
-    node(
-      documentObject,
-      "p",
-      review.persistence.state === "degraded" || review.persistence.state === "session"
-        ? "ordax-system-warning"
-        : "ordax-system-section-copy",
-      review.persistence.detail,
-    ),
-  );
-
-  const sourceSection = node(documentObject, "div", "ordax-system-history");
-  sourceSection.append(
-    node(documentObject, "h5", "ordax-system-history-title", t("system.diagnostics.review.sources")),
-  );
-  for (const source of review.sources) {
-    const item = node(documentObject, "article", "ordax-system-history-item");
-    item.dataset.state = source.status;
-    item.append(
-      node(documentObject, "strong", "", `${source.label} · ${source.statusLabel}`),
-      node(documentObject, "small", "", source.detail),
-    );
-    sourceSection.append(item);
-  }
-  container.append(sourceSection);
-
+  const facts = [
+    [t("system.diagnostics.review.fact.file"), review.fileName],
+    [t("system.diagnostics.review.fact.freshness"), review.freshness.label],
+    [t("system.diagnostics.review.fact.persistence"), review.persistence.label],
+  ];
   if (review.update) {
-    const updateFacts = node(documentObject, "dl", "ordax-system-facts");
-    appendFact(documentObject, updateFacts, t("system.diagnostics.review.update.fact.delivery"), review.update.delivery);
-    appendFact(documentObject, updateFacts, t("system.diagnostics.review.update.fact.status"), review.update.status);
-    appendFact(documentObject, updateFacts, t("system.diagnostics.review.update.fact.phase"), review.update.phase);
-    appendFact(documentObject, updateFacts, t("system.diagnostics.review.update.fact.checkedAt"), review.update.checkedAt);
-    if (review.update.lastError) {
-      appendFact(
-        documentObject,
-        updateFacts,
-        t("system.diagnostics.review.update.fact.lastDiagnostic"),
-        review.update.lastError,
-      );
-    }
-    container.append(updateFacts);
-  }
-
-  if (review.metrics || review.history) {
-    const localFacts = node(documentObject, "dl", "ordax-system-facts");
-    if (review.metrics) {
-      appendFact(documentObject, localFacts, t("system.diagnostics.review.metrics.fact.memory"), review.metrics.memory);
-      appendFact(documentObject, localFacts, t("system.diagnostics.review.metrics.fact.storage"), review.metrics.storage);
-    }
-    if (review.history) {
-      appendFact(
-        documentObject,
-        localFacts,
-        t("system.diagnostics.review.history.fact.deliveries"),
-        String(review.history.releaseCount),
-      );
-      appendFact(
-        documentObject,
-        localFacts,
-        t("system.diagnostics.review.history.fact.applications"),
-        String(review.history.applicationCount),
-      );
-    }
-    container.append(localFacts);
-  }
-
-  const eventSection = node(documentObject, "div", "ordax-system-history");
-  eventSection.append(
-    node(documentObject, "h5", "ordax-system-history-title", t("system.diagnostics.review.events")),
-  );
-  if (review.eventCount === null) {
-    eventSection.append(
-      node(documentObject, "p", "ordax-system-placeholder", t("system.diagnostics.review.events.unavailable")),
+    facts.push(
+      [t("system.diagnostics.review.update.fact.delivery"), review.update.delivery],
+      [t("system.diagnostics.review.update.fact.status"), review.update.status],
+      [t("system.diagnostics.review.update.fact.phase"), review.update.phase],
+      [t("system.diagnostics.review.update.fact.checkedAt"), review.update.checkedAt],
     );
-  } else if (review.events.length === 0) {
-    eventSection.append(
-      node(documentObject, "p", "ordax-system-placeholder", t("system.diagnostics.review.events.empty")),
-    );
-  } else {
-    for (const event of review.events) {
-      const item = node(documentObject, "article", "ordax-system-history-item");
-      item.dataset.state = event.severity;
-      item.append(
-        node(documentObject, "strong", "", `${event.severityLabel} · ${event.component}`),
-        node(documentObject, "span", "", event.occurredAt),
-        node(documentObject, "small", "", event.summary),
-        node(documentObject, "small", "", `${event.eventCode} · ${event.correlationKey}`),
-      );
-      eventSection.append(item);
-    }
+    if (review.update.lastError) facts.push([t("system.diagnostics.review.update.fact.lastDiagnostic"), review.update.lastError]);
   }
-  container.append(eventSection);
+  if (review.metrics) {
+    facts.push(
+      [t("system.diagnostics.review.metrics.fact.memory"), review.metrics.memory],
+      [t("system.diagnostics.review.metrics.fact.storage"), review.metrics.storage],
+    );
+  }
+  if (review.history) {
+    facts.push(
+      [t("system.diagnostics.review.history.fact.deliveries"), String(review.history.releaseCount)],
+      [t("system.diagnostics.review.history.fact.applications"), String(review.history.applicationCount)],
+    );
+  }
+  container.append(kit.details(t("system.updates.technical.title"), [
+    kit.facts(facts),
+    node(documentObject, "p", "", review.freshness.detail),
+    node(documentObject, "p", "", review.persistence.detail),
+  ]));
 }
 
 export function mountSystemDiagnosticsReview(container, controllerValue, surfaceLifecycle) {
@@ -639,7 +560,7 @@ export function mountSystemDiagnosticsReview(container, controllerValue, surface
   const localization = lifecycle.localization;
   const documentObject = container.ownerDocument;
   let destroyed = false;
-  const status = node(documentObject, "p", "ordax-system-message");
+  const status = node(documentObject, "p", "");
   markSurfaceFeedback(status, "information");
   // Copying disables the focused copy button while it runs; without a
   // retained intent the repaint drops focus to <body> and the re-enabled
@@ -675,7 +596,7 @@ export function mountSystemDiagnosticsReview(container, controllerValue, surface
     const presentation = createDiagnosticReviewPresentation(
       stateValue, localization, resolveRegionalTimeZone(preferences?.getSnapshot() ?? {}),
     );
-    const section = node(documentObject, "section", "ordax-system-section");
+    const section = node(documentObject, "div", "ordax-page-stack");
     section.dataset.systemDiagnosticsReview = "";
     renderReview(documentObject, section, presentation, localization, status);
     container.replaceChildren(section);

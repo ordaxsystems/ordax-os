@@ -52,8 +52,8 @@ test("reduced transparency is honored by every material owner", async () => {
   // Opaque glass: no alpha channel on the reduced-transparency values.
   assert.match(central, /--ct-glass: var\(--ordax-concept-glass-opaque\);/);
   assert.match(central, /--ct-glass-strong: var\(--ordax-concept-glass-strong-opaque\);/);
-  assert.match(tokens, /--ordax-concept-glass-opaque: rgb\(20 27 23\);/);
-  assert.match(tokens, /--ordax-concept-glass-strong-opaque: rgb\(18 24 21\);/);
+  assert.match(tokens, /--ordax-concept-glass-opaque: rgb\(8 28 35\);/);
+  assert.match(tokens, /--ordax-concept-glass-strong-opaque: rgb\(5 22 28\);/);
   assert.match(central, /--ct-blur: none;/);
 
   const store = await read(
@@ -103,10 +103,11 @@ test("muted tokens clear the text floor only at full opacity", async () => {
 });
 
 test("unavailable and pending state is marked without a fade", async () => {
-  const account = await read("system/surface/ui/account.css");
-  assert.match(account, /data-state="unavailable"\] \{\n  border-style: dashed;/);
-  assert.match(account, /data-availability="blocked"\] \{\n  border-style: dashed;/);
-  assert.doesNotMatch(account, /unavailable"\] \{\n  opacity/);
+  // Page rows say their state in words beside the name, at full ink.
+  const account = await read("system/surface/ui/account-overview-controls.mjs");
+  assert.match(account, /t\(`account\.profiles\.state\.\$\{plan\.state\}`\)/);
+  const page = await read("system/surface/ui/section-page.css");
+  assert.doesNotMatch(page, /(?:unavailable|blocked)"\][^{]*\{[^}]*opacity/);
 
   const store = await read(
     "system/surface/workspace/components/store/presentation/styles.css",

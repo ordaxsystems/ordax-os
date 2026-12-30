@@ -73,10 +73,10 @@ test("thumb token stays at least 3:1 on canvas and surface in both schemes", () 
   assert.ok(ratio(faint[1], "#edf3fc") >= 3, faint[1]);
   assert.ok(ratio(faint[1], "#ffffff") >= 3, faint[1]);
   // Meridian light muted on canvas/surface, dark muted likewise.
-  assert.ok(ratio(muted[0], "#f4f2ed") >= 3, muted[0]);
-  assert.ok(ratio(muted[0], "#fffcf7") >= 3, muted[0]);
-  assert.ok(ratio(muted[1], "#202824") >= 3, muted[1]);
-  assert.ok(ratio(muted[1], "#29332c") >= 3, muted[1]);
+  assert.ok(ratio(muted[0], "#eef3f1") >= 3, muted[0]);
+  assert.ok(ratio(muted[0], "#fbfcfa") >= 3, muted[0]);
+  assert.ok(ratio(muted[1], "#061a20") >= 3, muted[1]);
+  assert.ok(ratio(muted[1], "#0c272e") >= 3, muted[1]);
   // The border tokens this replaces do not clear the bar in light themes.
   assert.ok(ratio("#a5b5d0", "#ffffff") < 3, "ordax light border is the defect");
 });

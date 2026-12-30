@@ -4,6 +4,7 @@ import {
   deliveryLabel,
   updateStatusLabel,
   updateSummaryDetail,
+  baseUpdateNeedsAttention,
 } from "../update/presentation.mjs";
 import { SYSTEM_UPDATES_NOTIFICATION_SOURCE_ID } from "./catalog.mjs";
 
@@ -26,13 +27,14 @@ function eventSignature(snapshot) {
     snapshot.lastAppliedSha,
     snapshot.rejectedSha,
     snapshot.bootRefreshRequired,
+    baseUpdateNeedsAttention(snapshot),
   ]);
 }
 
 function actionableNotification(previous, current) {
   if (current === null) return null;
 
-  if (current.bootRefreshRequired && previous?.bootRefreshRequired !== true) {
+  if (baseUpdateNeedsAttention(current) && !baseUpdateNeedsAttention(previous)) {
     return {
       sourceId: SYSTEM_UPDATES_NOTIFICATION_SOURCE_ID,
       level: "warning",

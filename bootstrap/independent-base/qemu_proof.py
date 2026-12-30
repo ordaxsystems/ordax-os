@@ -25,7 +25,11 @@ from build import contracts, digest, BaseError, ROOT, ARCH
 # than the minimal profile even though the official portable boot uses EROFS.
 QEMU_MEMORY_MIB_BY_PROFILE = {
     "minimal": 384,
-    "owner-development": 768,
+    # The initramfs root tmpfs is capped at half of the RAM left after the
+    # kernel and the compressed initrd (~127 MiB). With 768 MiB that cap fell
+    # below the ~303 MiB Owner rootfs: unpacking stopped with "write error",
+    # the root stayed full and the DHCP hook could not write its lease files.
+    "owner-development": 1024,
     # Includes the same Wi-Fi/firmware module closure but no Dev helpers.
     "stable-mvp": 768,
 }

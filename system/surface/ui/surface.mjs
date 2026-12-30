@@ -129,6 +129,12 @@ function placeChildAt(container, child, index) {
 function syncText(node, value) {
   if (node && node.textContent !== value) node.textContent = value;
 }
+// An app the shell has a drawing for shows it; only the others show initials.
+function syncAppIcon(node, app) {
+  const glyph = getNativeAppGlyphMarkup(app.id);
+  if (!glyph) syncText(node, app.monogram);
+  else if (!node.querySelector("svg")) node.innerHTML = glyph;
+}
 function syncAttribute(node, name, value) {
   if (node && node.getAttribute(name) !== value) node.setAttribute(name, value);
 }
@@ -427,14 +433,11 @@ function syncWindowNode(windowNode, app, windowState, state, index, area, locali
   }
 
   const localizedTitle = appTitle(localization, app);
-  const localizedDescription = appDescription(localization, app);
   syncAttribute(windowNode, "role", "region");
   syncAttribute(windowNode, "aria-label", localizedTitle);
   const titleGroup = windowNode.querySelector(".ordax-window-title-group");
   const titleNode = titleGroup?.querySelector(".ordax-window-title-text");
-  const descriptionNode = titleGroup?.querySelector("small");
   syncText(titleNode, localizedTitle);
-  syncText(descriptionNode, localizedDescription);
   const titlebar = windowNode.querySelector("[data-window-titlebar]");
   syncAttribute(
     titlebar, "aria-label",
@@ -478,10 +481,11 @@ function createWindow(app, windowState, state, index, area, localization) {
   titlebar.tabIndex = 0;
 
   const identity = element("div", "ordax-window-identity");
-  identity.append(element("span", "ordax-app-mark", app.monogram));
+  const mark = element("span", "ordax-app-mark");
+  syncAppIcon(mark, app);
+  identity.append(mark);
   const titleGroup = element("div", "ordax-window-title-group");
   titleGroup.append(element("h2", "ordax-window-title-text", appTitle(localization, app)));
-  titleGroup.append(element("small", "", appDescription(localization, app)));
   identity.append(titleGroup);
 
   const controls = element("div", "ordax-window-controls");
@@ -604,7 +608,6 @@ export function mountSurface(
     const expanded = sidebarIsExpanded(root.querySelector(".ordax-rail"));
     syncDesktopSidebarToggle(toggle, expanded, localization);
   }
-  const sidebarFit = mountNativeSidebarFit(root.querySelector('[data-sidebar-slot="navigation"]'), syncSidebarToggle);
 
   const workspace = root.querySelector("[data-workspace]");
   const launcher = root.querySelector("[data-launcher]");
@@ -762,7 +765,7 @@ export function mountSurface(
         button = element("button", "ordax-launcher-app");
         button.type = "button";
         button.dataset.launchApp = app.id;
-        button.append(element("span", "ordax-app-mark", app.monogram));
+        button.append(element("span", "ordax-app-mark"));
         const copy = element("span", "ordax-launcher-app-copy");
         copy.append(element("strong"));
         copy.append(element("small"));
@@ -782,7 +785,7 @@ export function mountSurface(
       );
       // The monogram is catalog presentation too: a synced catalog that
       // renames an app must not leave the old mark on the reused tile.
-      syncText(button.querySelector(".ordax-app-mark"), app.monogram);
+      syncAppIcon(button.querySelector(".ordax-app-mark"), app);
       syncAttribute(
         button, "title",
         available
@@ -909,10 +912,7 @@ export function mountSurface(
         button.append(element("span", "ordax-rail-icon"), copy);
       }
       const icon = button.querySelector(".ordax-rail-icon");
-      const glyph = getNativeAppGlyphMarkup(app.id);
-      if (glyph) {
-        if (icon.innerHTML !== glyph) icon.innerHTML = glyph;
-      } else syncText(icon, app.monogram);
+      syncAppIcon(icon, app);
       syncText(button.querySelector("strong"), title);
       syncText(button.querySelector("small"), localization.translate(
         window.minimized ? "home.windows.minimized"
@@ -1035,12 +1035,7 @@ export function mountSurface(
         button.prepend(icon);
       }
       // Preserve the icon subtree on ordinary focus/window state changes.
-      const glyph = getNativeAppGlyphMarkup(app.id);
-      if (glyph) {
-        if (icon.innerHTML !== glyph) icon.innerHTML = glyph;
-      } else if (icon.textContent !== app.monogram) {
-        icon.textContent = app.monogram;
-      }
+      syncAppIcon(icon, app);
       syncDataset(button, "active", area.activeWindowId === windowState.id && !windowState.minimized);
       // Preserve the explicit Native/OS minimized projection while avoiding
       // a mutation when focus changes without changing window visibility.
@@ -1136,7 +1131,7 @@ export function mountSurface(
       if (button.dataset.navSearch !== searchText) button.dataset.navSearch = searchText;
       if (button.dataset.launchApp !== app.id) button.dataset.launchApp = app.id;
       const icon = button.querySelector(".ordax-rail-icon");
-      if (icon.textContent !== app.monogram) icon.textContent = app.monogram;
+      syncAppIcon(icon, app);
       const titleNode = button.querySelector(".ordax-home-installed-app-label");
       if (titleNode.textContent !== label) titleNode.textContent = label;
       const ariaLabel = localization.translate("surface.launcher.open", { app: label });
@@ -1182,7 +1177,7 @@ export function mountSurface(
       if (button.dataset.launchApp !== app.id) button.dataset.launchApp = app.id;
       if (button.dataset.navMenuApp !== app.id) button.dataset.navMenuApp = app.id;
       const icon = button.querySelector(".ordax-rail-icon");
-      if (icon.textContent !== app.monogram) icon.textContent = app.monogram;
+      syncAppIcon(icon, app);
       const titleNode = button.querySelector(".ordax-nav-installed-app-label");
       if (titleNode.textContent !== label) titleNode.textContent = label;
       const ariaLabel = localization.translate("surface.launcher.open", { app: label });
@@ -1354,12 +1349,11 @@ export function mountSurface(
 
   // Only the rail geometry and its toggle change on workspace.sidebar.
   // Keep the one canonical projection shared by full and narrow renders.
+  // syncSidebarToggle reads the rail width, which forces a layout: callers run
+  // it after their own writes.
   const syncSidebarPresentation = () => {
     syncDataset(root, "nativeSidebar", state.sidebarMode);
-    const sidebarToggle = root.querySelector("[data-sidebar-toggle]");
-    const sidebarExpanded = sidebarIsExpanded(root.querySelector(".ordax-rail"));
-    syncHidden(sidebarToggle, state.presentation === "desktop");
-    syncDesktopSidebarToggle(sidebarToggle, sidebarExpanded, localization);
+    syncHidden(root.querySelector("[data-sidebar-toggle]"), state.presentation === "desktop");
   };
 
   const notifyRenderListeners = () => {
@@ -1370,6 +1364,7 @@ export function mountSurface(
 
   const renderSidebarModeOnly = () => {
     syncSidebarPresentation();
+    syncSidebarToggle();
     // A different rail width may alter available dock space. The existing
     // ResizeObserver still owns fitting the navigation destinations.
     updateDockOverflow();
@@ -1500,6 +1495,7 @@ export function mountSurface(
       // Preference-driven display scale can change dock geometry through CSS.
       updateDockOverflow();
     }
+    syncSidebarToggle();
     // Native extension controllers must still observe every state update.
     notifyRenderListeners();
   };
@@ -2159,7 +2155,6 @@ export function mountSurface(
     for (const child of nativeDock.children) dockObserver?.observe(child);
   }
   nativeWindow?.addEventListener("resize", onDockResize, { passive: true });
-  updateDockOverflow();
   const unsubscribeActivation = activationPort?.subscribe((activation) => {
     const app = catalog.get(activation.appId);
     if (!catalog.isAvailable(app, state.capabilityIds)) return;
@@ -2182,6 +2177,10 @@ export function mountSurface(
   });
   const unsubscribeHost = host.subscribe((snapshot) => dispatch({ type: "host.snapshot", snapshot }));
   render();
+  // The rail is fitted after the first render on purpose: measuring it before
+  // theme, scale and presentation are projected lays out the whole page once
+  // just to throw that layout away.
+  const sidebarFit = mountNativeSidebarFit(root.querySelector('[data-sidebar-slot="navigation"]'), syncSidebarToggle);
   instanceToken.syncDocument = () => { if (!destroyed) render(); };
 
   const instance = Object.freeze({
@@ -2206,7 +2205,7 @@ export function mountSurface(
         dragSession.titlebar.releasePointerCapture?.(dragSession.pointerId);
         dragSession = null;
       }
-      dispatch({ type: "workspace.restore", record: workspacePort.load() });
+      dispatch({ type: "workspace.restore", record: workspacePort.load(), opening: true });
       return true;
     },
     /** Read-only OS presentation projection shared by Native Intelligence and MCP.

@@ -1,3 +1,4 @@
+import { createSystemTools } from "../../surface/ui/system-tools.mjs";
 import { hasNativeHostBridge, postNativeHostMessage } from "../../adapters/native/host-bridge.mjs";
 import { mountOwnerToolShortcuts } from "../../adapters/native/owner-tools.mjs";
 import { createNativeIsolatedComponentModuleImporter } from "../../adapters/native/isolated-component-executor.mjs";
@@ -100,6 +101,10 @@ import { createPersonalActionCatalog } from "../../services/personal-ordax/actio
 import { createNotificationsRuntime } from "../../services/notifications/runtime.mjs";
 import { applyScalePreferences } from "../../services/preferences/scale.mjs";
 import { createUpdateNotificationBridge } from "../../services/notifications/update-bridge.mjs";
+import { createResourceAlerts } from "../../services/notifications/resource-alerts.mjs";
+import { createNativeResourceStatus } from "../../adapters/native/resource-status.mjs";
+import { createSystemPerformance } from "../../surface/ui/system-performance.mjs";
+import { mountResourceAlert } from "../../surface/ui/resource-alert.mjs";
 import { createDiagnosticJournalRuntime } from "../../services/diagnostics/runtime.mjs";
 import { createLocalAiRuntime } from "../../services/local-ai/runtime.mjs";
 import { createLocalAiProbeSupervisor } from "../../services/local-ai/probe-supervisor.mjs";
@@ -126,6 +131,7 @@ import { createMemoryReviewSession } from "../../services/memory/review-session.
 import { createMemoryReviewViewModel } from "../../services/memory/review-view-model.mjs";
 import { createProfileProvisioningRuntime } from "../../services/profile-packs/provisioning.mjs";
 import { createSpaceSelectionRuntime } from "../../services/spaces/selection.mjs";
+import { LOCAL_SPACES_PREFERENCE_ID, createLocalSpaces } from "../../services/spaces/local-spaces.mjs";
 import { createSpaceExperienceSource } from "../../services/spaces/composition.mjs";
 import { createIdentityBoundSpaceExperienceSource } from "../../services/spaces/identity-bound-experience.mjs";
 import { createSelectedSpaceAuraCapabilityProvider } from "../../services/spaces/aura-provider.mjs";
@@ -144,6 +150,7 @@ import { createMemoryConflictReviewRuntime } from "../../services/sync/memory-co
 import { seedMissingRegionalPreferencesFromFirstRun } from "../../services/state/first-run.mjs";
 import { applyColorAppearance } from "../../services/preferences/color-palette.mjs";
 import { recoverPreferenceSnapshot } from "../../services/preferences/catalog.mjs";
+import { resolveRegionalTimeZone } from "../../services/preferences/regional.mjs";
 import { PINNED_APPS_PREFERENCE_ID, readPinnedAppIds, togglePinnedAppValue } from "../../services/preferences/pinned-apps.mjs";
 import { translateSurfaceMessage } from "../../services/i18n/surface.mjs";
 import { createNativeDiagnosticReviewComposition } from "./diagnostics.mjs";
@@ -186,6 +193,7 @@ import {
 import {
   createOwnerIdentitySession,
   createOwnerLocalInstallPort,
+  OWNER_LOCAL_SPACE_ID,
   createOwnerSpacesCatalog,
   createOwnerSystemPorts,
   resolveOwnerDirectIdentity,
@@ -734,15 +742,32 @@ async function start() {
   const identityActions = createWebIdentityActions(window, identitySession, {
     registrationPolicy: () => identityCredentials.registrationPolicy(),
   });
+  // Read before the Surface exists; only written by the person, after it does.
+  const localSpaces = fileSpace === null ? null : createLocalSpaces({
+    read: () => preferenceStore.load()[LOCAL_SPACES_PREFERENCE_ID] ?? "[]",
+    write: (text) => surface.preferences.set(LOCAL_SPACES_PREFERENCE_ID, text),
+    reservedName: "Pessoal",
+    ensureFolder: async (name) => {
+      const { entries } = await fileSpace.list("/");
+      const known = entries.find((entry) => entry.name === name);
+      if (known && known.kind !== "directory") throw new Error("space-name-taken");
+      if (!known) await fileSpace.createDirectory("/", name);
+    },
+  });
   const spaces = createOwnerSpacesCatalog(
     createWebSpacesCatalog(window),
     ownerDirectIdentity.ownerSubjectId,
+    localSpaces,
   );
   const spaceSelection = createSpaceSelectionRuntime({
     identitySession: ownerIdentitySession,
     spaces,
     store: await createNativeSpaceSelectionStore(window),
   });
+  // Without an account there is always a Space in use: the computer's own.
+  if (spaces.ownerLocalFallback === true && spaceSelection.getSnapshot().state === "unselected") {
+    try { spaceSelection.select(OWNER_LOCAL_SPACE_ID); } catch (error) { console.warn("OrdaX local Space not selected", error); }
+  }
   const verifiedAppSemantics = await verifiedAppSemanticsPromise ?? [];
   // One verified generation supplies the SAME stable Awareness, Actions and
   // semantic router ports. Store events can replace it atomically after
@@ -1007,6 +1032,9 @@ async function start() {
   // kiosk compositor); without this owner they did nothing anywhere.
   const audioVolumeOsd = mountAudioVolumeOsd(document);
   let audioQuickPanel = null;
+  let ownerDevApps = null;
+  let releaseScreenshotNotice = null;
+  let askControls = null;
   mountAudioVolumeKeys(document, { port: audioOutputs, onResult: (snapshot) => {
     audioVolumeOsd.show(snapshot);
     audioQuickPanel?.show(snapshot);
@@ -1360,157 +1388,54 @@ async function start() {
   let storeCatalog = createUnavailableAppStoreCatalogPort();
   let storeOverviewControls = null;
   let systemOverviewControls = null; // lazy: mounted after first paint
-  // Owner terminal inside the System window extension slot, mounted when
-  // the window first renders (slot is created by the shell on open).
-  let terminalControls = null;
-  let ownerNotesControls = null;
-  let fileSearchControls = null;
-  let browserVaultControls = null;
-  let devtoolsControls = null;
-  let ownerSlotControlsMounted = false;
-  let ownerSlotControlsLoading = false;
-  let fileSearchLoading = false;
-  let browserVaultLoading = false;
-  const browserOwnerBridge = createBrowserOwnerBridge(window);
-  let terminalLoading = false;
-  // Owner slot controls (media/notes/backup/calendar/devtools/apps,
-  // file search, browser vault) only mount inside a window slot the
-  // shell creates on open, so their modules must not be parsed before
-  // first paint either -- the same rule the terminal already followed.
-  // Each loads through dynamic import() when its slot first exists;
-  // the MutationObserver below re-runs on the next render if the
-  // window closed while the module was loading, and a failed load is
-  // reported by name and retried on the next render instead of
-  // leaving the slot silently empty forever.
-  const mountTerminalWhenReady = () => {
-    // Files consome o fileSearch na própria janela quando ela existe;
-    // senão cai no slot do Sistema (sempre alcançável, sem duplicar).
-    if (!fileSearchControls && !fileSearchLoading) {
-      const filesSlot = root.querySelector(
-        '[data-window-id="files"] [data-app-extension], [data-window-id="files"] .ordax-app-panel',
-      ) ?? root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
-      if (filesSlot) {
-        fileSearchLoading = true;
-        void import("../../surface/ui/file-search-controls.mjs")
-          .then(({ mountFileSearchControls }) => {
-            if (!filesSlot.isConnected || fileSearchControls) return;
-            fileSearchControls = mountFileSearchControls(filesSlot, {
-              documentObject: root.ownerDocument,
-              port: fileSearch,
-              translate: (id, params) => surface.localization.translate(id, params),
-            });
-          })
-          .catch((error) => reportClientDiagnostic("file-search-controls", error))
-          .finally(() => { fileSearchLoading = false; });
-      }
-    }
-    // Senhas/extensões na janela Internet quando existe; senão Sistema.
-    if (!browserVaultControls && !browserVaultLoading) {
-      const internetSlot = root.querySelector(
-        '[data-window-id="internet"] [data-app-extension], [data-window-id="internet"] .ordax-app-panel',
-      ) ?? root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
-      if (internetSlot) {
-        browserVaultLoading = true;
-        void import("../../surface/ui/browser-vault-controls.mjs")
-          .then(({ mountBrowserVaultControls }) => {
-            if (!internetSlot.isConnected || browserVaultControls) return;
-            browserVaultControls = mountBrowserVaultControls(internetSlot, {
-              documentObject: root.ownerDocument,
-              translate: (id, params) => surface.localization.translate(id, params),
-              bridge: browserOwnerBridge,
-              getActiveTabId: () => browserSession.getSnapshot().activeTabId,
-            });
-          })
-          .catch((error) => reportClientDiagnostic("browser-vault-controls", error))
-          .finally(() => { browserVaultLoading = false; });
-      }
-    }
-    const slot = root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
-    if (!slot) return;
-    // Labels from the i18n catalog (terminal.*/media.*, 5 locales).
-    const translate = (id, params) => surface.localization.translate(id, params);
-    if (!ownerSlotControlsMounted && !ownerSlotControlsLoading) {
-      ownerSlotControlsLoading = true;
-      void Promise.all([
-        import("../../surface/ui/owner-media-controls.mjs"),
-        import("../../surface/ui/owner-notes-controls.mjs"),
-        import("../../surface/ui/owner-backup-controls.mjs"),
-        import("../../surface/ui/calendar-contacts-controls.mjs"),
-        import("../../surface/ui/devtools-controls.mjs"),
-      ]).then(([mediaModule, notesModule, backupModule, calendarModule, devtoolsModule]) => {
-        if (!slot.isConnected || ownerSlotControlsMounted) return;
-        ownerSlotControlsMounted = true;
-        mediaModule.mountOwnerMediaControls(slot, { documentObject: root.ownerDocument, translate });
-        // Notas/tarefas locais do dono, sem conta, no mesmo slot do Sistema.
-        ownerNotesControls = notesModule.mountOwnerNotesControls(slot, {
-          documentObject: root.ownerDocument,
-          port: ownerSystemPorts?.notesTasks ?? null,
-          translate,
-        });
-        // Backup do dono: consumidor UI da porta owner-backup (export/
-        // inspect/restore), mesmo slot, sem conta. Sem port diz indisponível.
-        backupModule.mountOwnerBackupControls(slot, {
-          documentObject: root.ownerDocument,
-          port: ownerSystemPorts?.backup ?? null,
-          translate,
-        });
-        // Calendário/contatos locais do dono, sem conta/sync, mesmo slot.
-        calendarModule.mountCalendarContactsControls(slot, {
-          documentObject: root.ownerDocument,
-          port: ownerSystemPorts?.calendarContacts ?? null,
-          translate,
-        });
-        // Devtools do dono (git/editor/containers/vm/ssh/sync), mesmo slot;
-        // sem ownerSystemPorts.devtools monta honesto como indisponível.
-        devtoolsControls = devtoolsModule.mountDevtoolsControls(slot, {
-          documentObject: root.ownerDocument,
-          port: typeof ownerSystemPorts?.devtools === "function"
-            ? { devtools: ownerSystemPorts.devtools }
-            : null,
-          translate,
-        });
-      })
-        .catch((error) => reportClientDiagnostic("owner-slot-controls", error))
-        .finally(() => { ownerSlotControlsLoading = false; });
-    }
-    if (terminalControls || terminalLoading) return;
-    terminalLoading = true;
-    void import("../../surface/ui/terminal-controls.mjs")
-      .then(({ mountTerminalControls }) => {
-        // The System window may have closed while the module loaded; the
-        // observer re-runs on the next render and mounts into the live slot.
-        if (!slot.isConnected || terminalControls) return;
-        terminalControls = mountTerminalControls(slot, {
-          documentObject: root.ownerDocument,
-          port: ownerSystemPorts?.terminal ?? null,
-          translate,
-        });
-      })
-      .catch((error) => reportClientDiagnostic("terminal-controls", error))
-      .finally(() => { terminalLoading = false; });
-  };
-  mountTerminalWhenReady();
-  let ownerAppsControls = null;
-  let ownerAppsLoading = false;
-  const mountOwnerAppsWhenReady = () => {
-    const slot = root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
-    if (!slot || ownerAppsControls || ownerAppsLoading) return;
-    ownerAppsLoading = true;
-    void import("../../surface/ui/owner-apps-controls.mjs")
-      .then(({ mountOwnerAppsControls }) => {
-        if (!slot.isConnected || ownerAppsControls) return;
-        ownerAppsControls = mountOwnerAppsControls(slot, {
-          documentObject: root.ownerDocument,
-          translate: (id, params) => surface.localization.translate(id, params),
-          port: ownerSystemPorts?.apps ?? null,
-        });
-      })
-      .catch((error) => reportClientDiagnostic("owner-apps-controls", error))
-      .finally(() => { ownerAppsLoading = false; });
-  };
-  mountOwnerAppsWhenReady();
-  const terminalObserver = new MutationObserver(() => { mountTerminalWhenReady(); mountOwnerAppsWhenReady(); });
-  terminalObserver.observe(root, { childList: true, subtree: true });
+  // Owner tools: pages of the System window. Their modules load only when
+  // the person first opens one, never before first paint.
+  const translateTool = (id, params) => surface.localization.translate(id, params);
+  const toolOptions = (port) => ({ documentObject: root.ownerDocument, translate: translateTool, port: port ?? null });
+  // Memory, disk, battery and heat: the first look takes a moment, so the
+  // desktop never waits for it. A host that cannot answer has no alerts.
+  let resourceAlerts = null;
+  let resourceAlertTray = null;
+  let systemPerformance = null;
+  let resourcesReleased = false;
+  void optionalNativeProbe("OrdaX resource status unavailable", async () => {
+    const resources = await createNativeResourceStatus(window);
+    if (resourcesReleased) return;
+    const onError = (error) => reportClientDiagnostic("resource-status", error);
+    systemPerformance = createSystemPerformance({ resources, localization: surface.localization, documentObject: document, onError });
+    resourceAlerts = createResourceAlerts({
+      resources, notifications, localization: surface.localization, power: powerStatus, onError,
+    });
+    resourceAlertTray = mountResourceAlert(root, { alerts: resourceAlerts, localization: surface.localization });
+  });
+  const systemTools = createSystemTools([
+    { id: "calendar", load: async (place) => (await import("../../surface/ui/calendar-contacts-controls.mjs"))
+      .mountCalendarContactsControls(place, {
+        ...toolOptions(ownerSystemPorts?.calendarContacts),
+        getTimeZone: () => resolveRegionalTimeZone(surface.preferences.getSnapshot()),
+      }) },
+    { id: "tasks", load: async (place) => (await import("../../surface/ui/owner-notes-controls.mjs"))
+      .mountOwnerNotesControls(place, toolOptions(ownerSystemPorts?.notesTasks)) },
+    { id: "apps", load: async (place) => (await import("../../surface/ui/owner-apps-controls.mjs"))
+      .mountOwnerAppsControls(place, toolOptions(ownerSystemPorts?.apps)) },
+    { id: "search", load: async (place) => (await import("../../surface/ui/file-search-controls.mjs"))
+      .mountFileSearchControls(place, toolOptions(fileSearch)) },
+    { id: "passwords", load: async (place) => (await import("../../surface/ui/browser-vault-controls.mjs"))
+      .mountBrowserVaultControls(place, {
+        documentObject: root.ownerDocument,
+        translate: translateTool,
+        bridge: createBrowserOwnerBridge(window),
+        getActiveTabId: () => browserSession.getSnapshot().activeTabId,
+      }) },
+    { id: "capture", load: async (place) => (await import("../../surface/ui/owner-media-controls.mjs"))
+      .mountOwnerMediaControls(place, { documentObject: root.ownerDocument, translate: translateTool }) },
+    { id: "terminal", load: async (place) => (await import("../../surface/ui/terminal-controls.mjs"))
+      .mountTerminalControls(place, toolOptions(ownerSystemPorts?.terminal)) },
+    // Without a devtools port the panel names itself unavailable.
+    { id: "devtools", load: async (place) => (await import("../../surface/ui/devtools-controls.mjs"))
+      .mountDevtoolsControls(place, toolOptions(typeof ownerSystemPorts?.devtools === "function"
+        ? { devtools: ownerSystemPorts.devtools } : null)) },
+  ], { onError: (id, error) => reportClientDiagnostic(`system-tool-${id}`, error) });
   const updateControls = mountUpdateControls(root, updateWatcher, appActivation, surface);
   const powerControls = mountPowerControls(root, powerActions, surface, updateWatcher);
 
@@ -1576,8 +1501,8 @@ async function start() {
     }
     try {
       spaceSwitcherControls = spaceModule.mountSpaceSwitcherControls(
-        root, identitySession, spaces, spaceSelection, appActivation, surface,
-        profileActivationState,
+        root, ownerIdentitySession, spaces, spaceSelection, appActivation, surface,
+        profileActivationState, localSpaces,
       );
     } catch (error) {
       reportClientDiagnostic("space-switcher", error);
@@ -1664,13 +1589,42 @@ async function start() {
       selectedSpaceIntelligence,
       recoveryStatus,
       desktopProductRuntimeStatus,
+      systemTools,
+      { place: () => systemPerformance?.place() ?? null },
       );
     } catch (error) {
       reportClientDiagnostic("system-overview", error);
     }
   };
   const firstRunPending = !firstRunStateStore.load().completed;
-  if (!firstRunPending) bootScreen.ready();
+  // The Central gets its final look from the ring. It mounts here, before the
+  // Store and the installed apps are read, and the cover stays until it is there:
+  // the plain Central underneath is never shown first. The limit is only for a
+  // host that does not answer.
+  const showDesktop = () => { if (!firstRunPending) bootScreen.ready(); };
+  if (hasNativeHostBridge(window)) {
+    window.setTimeout(showDesktop, 10_000);
+    void import("./owner-ask.mjs").then(async ({ mountOwnerAsk }) => {
+      askControls = await mountOwnerAsk(window, root, {
+        ports: { audio: audioOutputs, networkStatus, networkManagement, metrics: systemMetrics, fileSearch },
+        appActivation,
+        browserSession,
+        hasInternetApp: () => ownerDevApps?.has("internet") === true,
+        hasApp: (appId) => ownerDevApps?.has(appId) === true,
+        getTimeZone: () => preferenceStore.load()["regional.time-zone"] ?? "America/Sao_Paulo",
+        notifications,
+        preferences: surface.preferences,
+        currentSpace: {
+          read() {
+            const space = spaceSelection.getSnapshot().selectedSpace;
+            return space ? { name: space.name, folder: localSpaces?.folderOf(space.id) ?? "/" } : null;
+          },
+          subscribe: (listener) => spaceSelection.subscribe(listener),
+        },
+        onError: (error) => reportClientDiagnostic("owner-ask", error),
+      });
+    }).catch((error) => reportClientDiagnostic("owner-ask", error)).finally(showDesktop);
+  } else showDesktop();
   const desktopSurfaceReporter = windowsDesktopHost
     ? mountNativeDesktopSurfaceStateReport(
         window, surface, appActivation, projectCloudLinksReader, projects,
@@ -1691,6 +1645,11 @@ async function start() {
   if (hasNativeHostBridge(window)) {
     mountOwnerToolShortcuts(window, root, {
       getTimeZone: () => preferenceStore.load()["regional.time-zone"] ?? "America/Sao_Paulo",
+      openApp(appId) {
+        if (!ownerDevApps?.has(appId)) return false;
+        appActivation.publish({ appId, target: null });
+        return true;
+      },
     });
     try {
       postNativeHostMessage(window, { type: "surface.shell.ready" });
@@ -1837,6 +1796,24 @@ async function start() {
         return next !== null;
       },
     },
+    {
+      // What the application list already shows, so both always agree.
+      list: () => [...root.querySelectorAll("[data-app-launcher] [data-launch-app]")]
+        .filter((tile) => !tile.hidden && tile.dataset.launchApp !== "store")
+        .map((tile) => {
+          const mark = tile.querySelector(".ordax-app-mark");
+          const icon = mark?.cloneNode(true) ?? null;
+          icon?.style.setProperty("--app-tile", getComputedStyle(mark).getPropertyValue("--app-tile"));
+          return {
+            appId: tile.dataset.launchApp,
+            title: tile.querySelector("strong")?.textContent ?? tile.dataset.launchApp,
+            summary: tile.querySelector("small")?.textContent ?? "",
+            icon,
+            // Fixed on the shelf by the system: nothing to pin.
+            onShelf: root.querySelector(`[data-dock-pinned-app="${tile.dataset.launchApp}"]:not([data-dock-owner-pinned])`) !== null,
+          };
+        }),
+    },
   );
 
 
@@ -1893,7 +1870,48 @@ async function start() {
   const activeExternalCatalog = createNativeVerifiedInstalledAppCatalog(
     installedAppEntries.filter((entry) => mountedExternalIds.has(entry.component.id)),
   );
-  surface.replaceAppCatalog(activeExternalCatalog.catalog);
+  let signedAppCatalog = activeExternalCatalog.catalog;
+  const publishAppCatalog = (next = signedAppCatalog) => {
+    signedAppCatalog = next;
+    surface.replaceAppCatalog(ownerDevApps?.extend(next) ?? next);
+  };
+  publishAppCatalog();
+  if (hasNativeHostBridge(window)) {
+    void import("./owner-screenshot.mjs").then(({ mountScreenshotNotice }) => {
+      releaseScreenshotNotice = mountScreenshotNotice(window, notifications);
+    }).catch((error) => reportClientDiagnostic("owner-screenshot", error));
+    // Loaded after the shell: these apps never hold up the desktop.
+    void import("./owner-dev-apps.mjs").then(({ createInternetContext, createProjectsPort, mountOwnerDevApps }) => {
+      ownerDevApps = mountOwnerDevApps({
+        windowRef: window,
+        root,
+        surface,
+        appActivation,
+        recentFiles,
+        contextFor(appId) {
+          if (appId === "internet") {
+            return createInternetContext(window, {
+              browserSession,
+              projects,
+              projectMutations,
+              projectReferences,
+              intelligence: selectedSpaceIntelligence,
+              identitySessionPort: identitySession,
+              spaceSelectionPort: spaceSelection,
+              reportDiagnostic: reportClientDiagnostic,
+            });
+          }
+          if (appId === "calculator") return {};
+          if (filesOwnerSpace === null) return null;
+          return appId === "files"
+            ? { fileSpace: filesOwnerSpace, recentFiles, projects: createProjectsPort(projects, projectMutations) }
+            : { fileSpace: filesOwnerSpace };
+        },
+        onReady: () => publishAppCatalog(),
+        onError: (appId, error) => reportClientDiagnostic("owner-dev-app:" + appId, error),
+      });
+    }).catch((error) => reportClientDiagnostic("owner-dev-apps", error));
+  }
   externalAppRefresh = createNativeVerifiedInstalledAppRefresh({
     initialMounts: externalAppMounts,
     discover: () => discoverVerifiedExternalApplications({
@@ -1909,7 +1927,7 @@ async function start() {
     }),
     createCatalog: createNativeVerifiedInstalledAppCatalog,
     mount: mountVerifiedExternalApps,
-    publish(nextCatalog) { surface.replaceAppCatalog(nextCatalog); },
+    publish(nextCatalog) { publishAppCatalog(nextCatalog); },
     onError(error) {
       // A transient Native read/import failure must not poison the fingerprint
       // indefinitely. The next verified Store observation may retry safely.
@@ -1971,6 +1989,7 @@ async function start() {
         stateStore: firstRunStateStore,
         firstRunAppSelection,
         preferences: surface.preferences,
+        localSpaces: spaces.ownerLocalFallback === true ? localSpaces : null,
         networkManagement,
         identitySession,
         identityActions,
@@ -2033,8 +2052,11 @@ async function start() {
       unsubscribeStoreCapabilityDiscovery?.();
       verifiedSemanticsRefresh?.dispose();
       nativeCapabilityDiscovery = null;
-      terminalObserver.disconnect();
-      terminalControls?.destroy?.();
+      systemTools.destroy();
+      resourcesReleased = true;
+      resourceAlertTray?.destroy();
+      resourceAlerts?.destroy();
+      systemPerformance?.destroy();
       localSessionLock?.destroy();
       firstRun?.destroy();
       disposeFileDropGuard();
@@ -2081,6 +2103,9 @@ async function start() {
       spaces.dispose();
       accountSync.destroy();
       preferenceSync.destroy();
+      ownerDevApps?.destroy();
+      releaseScreenshotNotice?.();
+      askControls?.destroy();
       browserSession.dispose();
       updateNotificationBridge.destroy();
       updateDiagnosticRecorder.dispose();

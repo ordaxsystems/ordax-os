@@ -302,20 +302,11 @@ async function* scenario(modules,css,origin) {
  // (layout line / "Detectando…") is proved elsewhere (lane2-30/55).
  checks.keyboardSummaryReadsKeyboard=document.querySelector('.ordax-first-run-keyboard-summary')?.childNodes[0]?.textContent==='Teclado';
 
- // H5: the rail brand carries a globe svg (.ordax-first-run-brand-globe,
- // first-run.mjs:329-331) and the welcome footer carries eye/wifi svgs
- // (.ordax-first-run-welcome-meta span, first-run.mjs:352-358). The texts
- // ("OrdaX"/"Primeiro uso", "Acessibilidade"/"Wi-Fi") are proved elsewhere
- // (lane2-54/30, pending); the svgs never were: 0 occurrences of
- // brand-globe in the smoke or patches.
- const h5BrandGlobe=document.querySelector('.ordax-first-run-brand-globe');
- const h5MetaSpans=[...document.querySelectorAll('.ordax-first-run-welcome-meta span')];
- checks.brandGlobeRendersSvg=!!h5BrandGlobe
-  && h5BrandGlobe.innerHTML.includes('<svg')
-  && !h5BrandGlobe.innerHTML.includes('demo-salvador');
- checks.welcomeMetaIconsRenderSvg=new Set(h5MetaSpans.map((spanEl)=>spanEl.textContent.trim())).size===2
-  && h5MetaSpans.every((spanEl)=>spanEl.innerHTML.includes('<svg'))
-  && h5MetaSpans.every((spanEl)=>['Acessibilidade','Wi-Fi'].includes(spanEl.textContent.trim()));
+ // H5: the brand and the page title each carry the OrdaX ring, hidden from
+ // assistive tech, and no row of labels that look like controls is left.
+ checks.brandAndTitleCarryTheRing=document.querySelector('.ordax-first-run-brand-mark > .ordax-ring')?.getAttribute('aria-hidden')==='true'
+  && document.querySelector('.ordax-first-run-header > .ordax-ring')?.getAttribute('aria-hidden')==='true';
+ checks.welcomeHasNoInertStatusRow=document.querySelector('.ordax-first-run-welcome-meta')===null;
  keyboardFirst.destroy();
  checks.restartWithoutReceipt=!keyboardOwner.state.completed && keyboardOwner.writes.length===0;
 
@@ -2237,14 +2228,7 @@ async function* scenario(modules,css,origin) {
  const desktopAI5=await fixture();
  const desktopAI5Wizard=mountFirstRunExperience(root,{...desktopAI5.ports,productMode:'desktop'});
  await delay();
- const desktopAI5Globe=document.querySelector('.ordax-first-run-brand-globe');
- checks.desktopBrandGlobeRendersSvg=(desktopAI5Globe?.innerHTML.includes('<svg') ?? false)
-   && !(desktopAI5Globe?.innerHTML.includes('demo-salvador') ?? true);
- const desktopAI5MetaSpans=[...document.querySelectorAll('.ordax-first-run-welcome-meta span')];
- checks.desktopWelcomeMetaIconsRenderSvg=desktopAI5MetaSpans.length===2
-   && desktopAI5MetaSpans.every((span)=>span.innerHTML.includes('<svg'))
-   && new Set(desktopAI5MetaSpans.map((span)=>span.textContent.trim())).size===2
-   && [...new Set(desktopAI5MetaSpans.map((span)=>span.textContent.trim()))].sort().join(',')==='Acessibilidade,Wi-Fi';
+ checks.desktopBrandAndTitleCarryTheRing=document.querySelectorAll('.ordax-first-run-brand-mark > .ordax-ring, .ordax-first-run-header > .ordax-ring').length===2;
  desktopAI5Wizard.destroy();
 
  // AI6 (lane3-221): the account hero lists the three devices with their
@@ -3404,13 +3388,13 @@ async function* scenario(modules,css,origin) {
   && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='welcome';
  localeRailWizard.destroy();
 
- // PF1: guidance and the bottom meta are shell chrome outside the rail
+ // PF1: the guidance is shell chrome outside the rail
  // renderProgress rebuilds. Re-renders (locale switches, navigation)
- // must keep exactly one of each, in the current language — the meta
- // used to stay in Portuguese and both nodes duplicated per render.
+ // must keep exactly one, in the current language — it used to
+ // duplicate per render.
  const progressChrome=await fixture();
  const progressChromeWizard=mountFirstRunExperience(root,progressChrome.ports);
- const chromeCounts=()=>document.querySelectorAll('.ordax-first-run-guidance').length+'/'+document.querySelectorAll('.ordax-first-run-welcome-meta').length;
+ const chromeCounts=()=>String(document.querySelectorAll('.ordax-first-run-guidance').length);
  const chromeLocale=async value=>{
   const select=document.querySelector('[data-first-run-locale]');
   if(!select)throw Error('Missing welcome language selector');
@@ -3421,12 +3405,10 @@ async function* scenario(modules,css,origin) {
  await chromeLocale('en-US');
  await chromeLocale('pt-BR');
  await chromeLocale('en-US');
- checks.progressChromeStaysSingleAfterLocaleSwitches=chromeCounts()==='1/1'
+ checks.progressChromeStaysSingleAfterLocaleSwitches=chromeCounts()==='1'
   && document.querySelector('.ordax-first-run-guidance')?.textContent.trim()==='You can change all of this later in Settings.';
- checks.welcomeMetaTranslatesOnLocaleSwitch=document.querySelector('.ordax-first-run-welcome-meta')?.textContent.includes('Accessibility')
-  && !document.querySelector('.ordax-first-run-welcome-meta')?.textContent.includes('Acessibilidade');
  await click('next');
- checks.progressChromeStaysSingleAfterNavigation=chromeCounts()==='1/1'
+ checks.progressChromeStaysSingleAfterNavigation=chromeCounts()==='1'
   && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network';
  progressChromeWizard.destroy();
 
@@ -3508,7 +3490,6 @@ async function* scenario(modules,css,origin) {
  checks.desktopWelcomeStaticCopy=document.querySelector('.ordax-first-run-guidance')?.textContent.trim()==='Você pode mudar tudo isso depois em Ajustes.'
   && document.querySelector('.ordax-first-run-voice-hint')===null
   && document.querySelector('.ordax-first-run-settings-title')?.textContent.trim()==='Idioma e região';
- checks.desktopWelcomeMetaSpans=[...document.querySelectorAll('.ordax-first-run-welcome-meta span')].map((item)=>item.textContent.trim()).join('|')==='Acessibilidade|Wi-Fi';
  desktopWelcomeCopyWizard.destroy();
 
  // T6: the native terms block (lane2-81) reads the overlay role and the
@@ -4984,9 +4965,7 @@ async function* scenario(modules,css,origin) {
  // all from the real renderers; nothing here changes a flow.
  const staticWelcome=await fixture();
  const staticWelcomeWizard=mountFirstRunExperience(root,staticWelcome.ports);
- checks.staticCopyWelcomeMetaAndSettings=document.querySelector('.ordax-first-run-welcome-meta')?.textContent.includes('Acessibilidade')
-  && document.querySelector('.ordax-first-run-welcome-meta')?.textContent.includes('Wi-Fi')
-  && document.querySelector('.ordax-first-run-welcome-settings')?.getAttribute('aria-label')==='Idioma e região';
+ checks.staticCopyWelcomeSettings=document.querySelector('.ordax-first-run-welcome-settings')?.getAttribute('aria-label')==='Idioma e região';
  const staticZoneLabel=(value,region)=>{
   const part=new Intl.DateTimeFormat('en',{timeZone:value,timeZoneName:'shortOffset'}).formatToParts(new Date()).find((item)=>item.type==='timeZoneName')?.value??'';
   const offset=part.replace(/^GMT$/,'UTC').replace(/^GMT([+-])/,'UTC$1').replace('-','−');

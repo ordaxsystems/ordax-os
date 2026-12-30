@@ -92,13 +92,14 @@ export function mountAccessibilityControls(container, {
   root = documentObject?.documentElement ?? null,
   announcer = null,
   translate = fallbackTranslate,
+  parts = ["zoom", "contrast", "motion", "announce"],
 } = {}) {
   if (!container || !documentObject) throw new TypeError("Accessibility controls require a container and document");
   let settings = loadAccessibilitySettings(storage);
   const section = documentObject.createElement("section");
   section.className = "ordax-accessibility";
   const title = documentObject.createElement("h4");
-  title.textContent = translate("accessibilityControls.title");
+  title.textContent = parts.length === 1 && parts[0] === "zoom" ? "Zoom" : translate("accessibilityControls.title");
   const status = documentObject.createElement("p");
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
@@ -120,7 +121,7 @@ export function mountAccessibilityControls(container, {
 
   function render() {
     const stateLabel = (on) => translate(on ? "accessibilityControls.stateOn" : "accessibilityControls.stateOff");
-    status.textContent = translate("accessibilityControls.status", {
+    status.textContent = parts.length === 1 && parts[0] === "zoom" ? `${Math.round(settings.zoom * 100)}%` : translate("accessibilityControls.status", {
       zoom: Math.round(settings.zoom * 100),
       contrast: stateLabel(settings.highContrast),
       motion: stateLabel(settings.reduceMotion),
@@ -145,7 +146,8 @@ export function mountAccessibilityControls(container, {
     else if (event.key === "0") { event.preventDefault?.(); update({ ...settings, zoom: 1 }); }
   };
   documentObject.addEventListener?.("keydown", onKeyDown);
-  section.append(title, status, zoomOut, zoomIn, zoomReset, contrast, motion, announceToggle);
+  const offered = { zoom: [zoomOut, zoomIn, zoomReset], contrast: [contrast], motion: [motion], announce: [announceToggle] };
+  section.append(title, status, ...parts.flatMap((part) => offered[part]));
   container.replaceChildren(section);
   applyAccessibilitySettings(root, settings);
   render();

@@ -8,6 +8,7 @@ const UPDATE_PHASES = new Set([
   "activating",
   "restart-required",
   "health-wait",
+  "waiting-pause",
   "rollback",
   "blocked",
   "error",

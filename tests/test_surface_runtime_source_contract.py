@@ -36,9 +36,10 @@ class SurfaceRuntimeSourceContractTests(unittest.TestCase):
         self.assertEqual(contract["artifact"]["label"], "ORDAX-SURFACE")
         required=set(contract["required_runtime_paths"])
         self.assertTrue({"usr/bin/cage","usr/bin/python3","usr/bin/pipewire","usr/bin/wireplumber","usr/bin/grim"}.issubset(required))
-        # Lean profile (2026-12-14): no X11, no GStreamer in the runtime.
+        # Lean profile: no X11. GStreamer is back for browser video
+        # (2026-12-27).
         self.assertNotIn("usr/bin/Xwayland", required)
-        self.assertNotIn("usr/lib/gstreamer-1.0/libgstlibav.so", required)
+        self.assertIn("usr/lib/gstreamer-1.0/libgstlibav.so", required)
         forbidden=set(contract["forbidden_runtime_paths"])
         self.assertTrue({"sbin/apk","lib/apk","etc/apk","etc/alpine-release"}.issubset(forbidden))
         self.assertFalse(required & forbidden)
@@ -65,19 +66,25 @@ class SurfaceRuntimeSourceContractTests(unittest.TestCase):
         surface = (ROOT / ".github/workflows/independent-surface-runtime.yml").read_text()
         release = (ROOT / ".github/workflows/dev-base-channel.yml").read_text()
         self.assertIn("uses: ./.github/actions/prepare-verified-surface", proof)
-        # Both producer workflows build and verify through the one canonical
+        attempt = (ROOT / ".github/workflows/surface-compile-attempt.yml").read_text()
+        # Every producer job builds and verifies through the one canonical
         # builder; assert that mechanism, not a comment describing it (the
         # no-barriers wave reworded the comment and this test went red while
         # the contract itself never changed).
-        for workflow in (surface, release):
+        for workflow in (surface, attempt):
             self.assertIn("bootstrap/surface-runtime/build.py build", workflow)
             self.assertIn("bootstrap/surface-runtime/build.py verify", workflow)
+        # The release pipeline no longer compiles: it verifies what it reuses.
+        self.assertNotIn("bootstrap/surface-runtime/build.py build", release)
+        self.assertIn("bootstrap/surface-runtime/build.py verify", release)
+        self.assertIn("uses: ./.github/workflows/surface-compile-attempt.yml", release)
         # Sharing the producer means sharing the exact concurrency group, so
         # the release pipeline and the Independent Surface proof serialize on
         # main instead of compiling the same EROFS twice in parallel.
         group = "group: ordax-surface-producer-${{ github.event.pull_request.number || github.ref }}"
         self.assertIn(group, surface)
         self.assertIn(group, release)
+        self.assertIn(group, attempt)
         self.assertFalse((ROOT / ".github/workflows/creator-owner-dev-git.yml").exists())
 
 

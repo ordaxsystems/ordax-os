@@ -138,7 +138,7 @@ class SurfaceAsyncLifecycleTests(unittest.TestCase):
             self.assertIn("const unsubscribeRender = lifecycle.subscribeRender(() => {", source)
             self.assertIn("paintPending = false;", source)
             self.assertIn("const replaceView = () => renderView(true);", source)
-        self.assertIn("const repaint = force || paintPending;", system)
+        self.assertIn("const repaint = (force && !settled) || paintPending;", system)
         self.assertIn("renderView(sectionChanged);", system)
         self.assertIn("renderView(sectionChanged);", settings)
         self.assertIn("paint(slot, interaction);", system)

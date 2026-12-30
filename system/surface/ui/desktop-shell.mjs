@@ -101,10 +101,20 @@ const ICONS = Object.freeze({
   aura: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>`,
   spaces: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5h18v12H3z"/><path d="M3 10.5h18M7 4h10M8 14h3m2 0h3"/></svg>`,
   apps: getDesktopShortcutGlyphMarkup("apps"),
+  internet: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>`,
   add: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
   profiles: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="15" rx="2"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 11h18M10 11v2h4v-2"/></svg>`,
   devices: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="14" height="12" rx="1.5"/><path d="M7 20h5m-2.5-4v4"/><rect x="18" y="7" width="4" height="12" rx="1"/></svg>`,
   store: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v10h16V10M3 10l2-6h14l2 6"/><path d="M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M10 20v-6h4v6"/></svg>`,
+  notes: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3.5 3.5v13.5H6zM9 10h6M9 13.5h6M9 17h3.5"/></svg>`,
+  photos: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/></svg>`,
+  forge: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="2.3"/><circle cx="5.5" cy="17" r="2.3"/><circle cx="18.5" cy="17" r="2.3"/><path d="M10.8 7.5 6.7 15M13.2 7.5l4.1 7.5M8 17h8"/></svg>`,
+  calculator: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8 7h8M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/></svg>`,
+  "image-viewer": `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/></svg>`,
+  "pdf-viewer": `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3.5 3.5v13.5H6zM15 3.5V7h3.5M9 12h6M9 15.5h6"/></svg>`,
+  "text-viewer": `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h4"/></svg>`,
+  "media-player": `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m10 8.5 5.5 3.5-5.5 3.5z"/></svg>`,
+  look: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>`,
   sun: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>`,
   moon: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.4A8.5 8.5 0 0 1 8.6 3.8 8.6 8.6 0 1 0 20.2 15.4z"/></svg>`,
 });
@@ -162,36 +172,21 @@ function spaceLink(messageId, target, t) {
 const MERIDIAN_NATIVE_NAVIGATION = MERIDIAN_RAIL_DESTINATIONS.filter(item => item.key !== "intelligence");
 
 // Every target here must resolve to a real destination: account targets are
-// ACCOUNT_SECTIONS ids (overview/spaces/memory/sync) or the profiles alias
-// the account owner maps into spaces. Devices has no account section and no
-// host device data on Native, so it must never carry a launch target; it is
-// rendered disabled with the unavailable reason instead of falling through
-// to the account overview. The Web shell owns its honest devices page.
+// ACCOUNT_SECTIONS ids (overview/spaces/memory/sync), the profiles alias the
+// account owner maps into spaces, or a Settings section. The Web shell owns
+// its own devices page.
 const MERIDIAN_NATIVE_DESTINATION_TARGETS = Object.freeze({
   spaces: { appId: "account", target: "spaces" },
   profiles: { appId: "account", target: "profiles" },
+  devices: { appId: "settings", target: "devices" },
   store: { appId: "store" },
 });
-
-const MERIDIAN_NATIVE_UNAVAILABLE_DESTINATIONS = new Set(["devices"]);
-
-function unavailableDestinationLabel(label, t) {
-  return `${label} — ${t("surface.capability.unavailable")}`;
-}
 
 function homeDestinationCards(localization, t) {
   return MERIDIAN_RAIL_DESTINATIONS.filter(destination =>
     ["spaces", "profiles", "devices", "store"].includes(destination.key),
   ).map(destination => {
     const label = destinationLabel(destination, t);
-    if (MERIDIAN_NATIVE_UNAVAILABLE_DESTINATIONS.has(destination.key)) {
-      const reason = t("surface.capability.unavailable");
-      const unavailableLabel = unavailableDestinationLabel(label, t);
-      return `<button type="button" class="ordax-home-destination" data-meridian-destination="${destination.key}" data-destination-unavailable disabled aria-disabled="true" aria-label="${unavailableLabel}" title="${unavailableLabel}">
-      <span class="ordax-rail-icon" aria-hidden="true">${ICONS[destination.glyph]}</span>
-      <span class="ordax-home-destination-copy"><strong data-home-destination-label>${label}</strong><small data-home-destination-unavailable>${reason}</small></span>
-    </button>`;
-    }
     const target = MERIDIAN_NATIVE_DESTINATION_TARGETS[destination.key];
     const descriptionId = `shell.home.explore.${destination.key}`;
     return `<button type="button" class="ordax-home-destination" data-sidebar-app="${target.appId}" data-launch-app="${target.appId}" data-meridian-destination="${destination.key}"${target.target ? ` data-app-target="${target.target}"` : ""}>
@@ -206,10 +201,6 @@ function meridianDestinationButton(destination, localization, t, groupLabel = ""
   const label = destinationLabel(destination, t);
   if (destination.key === "apps") {
     return `<div class="meridian-nav-destination" data-meridian-destination-group="${destination.group}">${groupLabel}<button type="button" class="os-nav-item meridian-application-launcher" data-launcher-toggle data-meridian-application-launcher data-meridian-destination="${destination.key}" aria-label="${label}" title="${label}"><span class="ordax-rail-icon">${ICONS.apps}</span><span>${label}</span></button></div>`;
-  }
-  if (MERIDIAN_NATIVE_UNAVAILABLE_DESTINATIONS.has(destination.key)) {
-    const unavailableLabel = unavailableDestinationLabel(label, t);
-    return `<div class="meridian-nav-destination" data-meridian-destination-group="${destination.group}">${groupLabel}<button type="button" class="ordax-rail-button os-nav-item" data-meridian-destination="${destination.key}" data-destination-unavailable disabled aria-disabled="true" aria-label="${unavailableLabel}" title="${unavailableLabel}"><span class="ordax-rail-icon">${ICONS[destination.glyph]}</span><span>${label}</span></button></div>`;
   }
   const target = MERIDIAN_NATIVE_DESTINATION_TARGETS[destination.key];
   if (!target) return "";
@@ -236,10 +227,6 @@ function meridianNavigationMenu(localization, t) {
     const label = destinationLabel(destination, t);
     if (destination.key === "home") return `<button type="button" class="meridian-menu-item" data-nav-menu-item data-meridian-menu-destination="${destination.key}" data-native-navigation-home><span class="ordax-rail-icon">${ICONS.home}</span><span>${label}</span></button>`;
     if (destination.key === "apps") return `<button type="button" class="meridian-menu-item" data-nav-menu-item data-meridian-menu-destination="${destination.key}" data-launcher-toggle><span class="ordax-rail-icon">${ICONS.apps}</span><span>${label}</span></button>`;
-    if (MERIDIAN_NATIVE_UNAVAILABLE_DESTINATIONS.has(destination.key)) {
-      const unavailableLabel = unavailableDestinationLabel(label, t);
-      return `<button type="button" class="meridian-menu-item" data-nav-menu-item data-meridian-menu-destination="${destination.key}" data-destination-unavailable disabled aria-disabled="true" aria-label="${unavailableLabel}" title="${unavailableLabel}"><span class="ordax-rail-icon">${ICONS[destination.glyph]}</span><span>${label}</span></button>`;
-    }
     const target = MERIDIAN_NATIVE_DESTINATION_TARGETS[destination.key];
     if (!target) return "";
     return `<button type="button" class="meridian-menu-item" data-nav-menu-item data-meridian-menu-destination="${destination.key}" data-launch-app="${target.appId}" data-nav-menu-app="${target.appId}"${target.target ? ` data-app-target="${target.target}"` : ""}><span class="ordax-rail-icon">${ICONS[destination.glyph]}</span><span>${label}</span></button>`;
@@ -259,7 +246,7 @@ function meridianNavigationMenu(localization, t) {
   // Every canonical Settings section is a searchable destination that opens
   // Settings on that section; the section list has one owner shared with the
   // Settings view, so search can never miss a section that exists.
-  const settingsSections = SETTINGS_SECTIONS.map(section => `<button type="button" class="meridian-menu-item" data-nav-menu-item data-launch-app="settings" data-nav-menu-app="settings" data-app-target="${section.id}" data-nav-menu-settings-section="${section.id}"><span class="ordax-rail-icon">${ICONS.settings}</span><span>${t("app.settings.title")} · ${t(section.messageId)}</span></button>`).join("");
+  const settingsSections = SETTINGS_SECTIONS.filter(({ id }) => id !== MERIDIAN_NATIVE_DESTINATION_TARGETS.devices.target).map(section => `<button type="button" class="meridian-menu-item" data-nav-menu-item data-launch-app="settings" data-nav-menu-app="settings" data-app-target="${section.id}" data-nav-menu-settings-section="${section.id}"><span class="ordax-rail-icon">${ICONS.settings}</span><span>${t("app.settings.title")} · ${t(section.messageId)}</span></button>`).join("");
   return `<section id="ordax-native-navigation" class="meridian-navigation-menu ordax-native-navigation-menu" data-native-navigation-menu role="dialog" aria-modal="false" aria-labelledby="ordax-native-navigation-title" hidden><header class="ordax-native-navigation-heading"><div><p class="ordax-section-kicker">MERIDIAN</p><h2 id="ordax-native-navigation-title">${t("desktopShell.navTitle")}</h2></div><button type="button" class="ordax-quick-close" data-navigation-menu-close aria-label="${t("shell.quick.dateTimeClose")}">×</button></header><label class="ordax-native-navigation-search" role="search" aria-label="${t("desktopShell.navSearch")}"><span class="ordax-command-icon">${ICONS.search}</span><input type="search" data-native-navigation-query data-meridian-navigation-query placeholder="${t("desktopShell.navSearch")}" aria-label="${t("desktopShell.navSearch")}" autocomplete="off"></label><div class="ordax-native-navigation-list"><div data-nav-menu-group="principal">${principal}</div><div data-nav-menu-group="ecossistema"><p class="meridian-nav-label" data-nav-menu-group-label="ecossistema">${t("desktopShell.groupEcosystem")}</p>${ecosystem}</div><div data-nav-menu-group="dispositivo"><p class="meridian-nav-label" data-nav-menu-group-label="dispositivo">${t("desktopShell.groupDevice")}</p>${deviceApps}<div data-native-navigation-installed-apps></div></div><div data-nav-menu-group="settings"><p class="meridian-nav-label" data-nav-menu-group-label="settings">${t("app.settings.title")}</p>${settingsSections}</div><p class="ordax-native-navigation-empty" data-native-navigation-empty role="status" aria-live="polite" aria-atomic="true" hidden></p></div></section>`;
 }
 
@@ -568,13 +555,10 @@ export function syncDesktopShellLocalization(root, localization) {
     const destination = MERIDIAN_RAIL_DESTINATIONS.find(item => item.key === button.dataset.meridianDestination);
     if (!destination) continue;
     const label = destinationLabel(destination, t);
-    const unavailable = button.hasAttribute("data-destination-unavailable");
-    const accessibleLabel = unavailable ? unavailableDestinationLabel(label, t) : label;
-    setTitle(button, accessibleLabel);
-    setAttr(button, "aria-label", accessibleLabel);
+    setTitle(button, label);
+    setAttr(button, "aria-label", label);
     const labelNode = button.querySelector("[data-home-destination-label]") ?? button.querySelector("span:nth-child(2)");
     setText(labelNode, label);
-    if (unavailable) setText(button.querySelector("[data-home-destination-unavailable]"), t("surface.capability.unavailable"));
   }
   for (const label of root.querySelectorAll("[data-nav-group-label]")) {
     setText(label, navGroupLabel(label.dataset.navGroupLabel, t));
@@ -583,13 +567,9 @@ export function syncDesktopShellLocalization(root, localization) {
     const destination = MERIDIAN_RAIL_DESTINATIONS.find(item => item.key === button.dataset.meridianMenuDestination);
     if (!destination) continue;
     const label = destinationLabel(destination, t);
-    const accessibleLabel = button.hasAttribute("data-destination-unavailable")
-      ? unavailableDestinationLabel(label, t)
-      : label;
-    const labelNode = button.querySelector("span:nth-child(2)");
-    setText(labelNode, label);
-    setTitle(button, accessibleLabel);
-    setAttr(button, "aria-label", accessibleLabel);
+    setText(button.querySelector("span:nth-child(2)"), label);
+    setTitle(button, label);
+    setAttr(button, "aria-label", label);
   }
   for (const button of root.querySelectorAll("[data-nav-menu-app]")) {
     if (button.hasAttribute("data-meridian-menu-destination")) continue;

@@ -1111,9 +1111,11 @@ clone_runtime_checkout() {
 
     # Supervisor already fetched and verified the exact target into this cache.
     # Re-cloning over HTTPS needlessly repeats acquisition and can fail even
-    # when the required Git objects are available locally. Materialize a fully
-    # independent staging checkout from those objects instead; --no-hardlinks
-    # prevents the candidate from sharing mutable object files with live Git.
+    # when the required Git objects are available locally. Materialize a
+    # separate staging checkout from those objects instead. Its refs, index,
+    # configuration and files are its own; the object files are shared by hard
+    # link, which Git never rewrites. Copying them put 70 MB on the stick for
+    # every update: twelve minutes of a stuck desktop on the slowest one.
     if checkout_metadata_valid "$WORKTREE" && checkout_is_clean "$WORKTREE"; then
         if ! run_bounded_git -C "$WORKTREE" cat-file -e "$expected_sha^{commit}" >/dev/null 2>&1; then
             echo "ordax-git: commit esperado nao foi adquirido; checkout local preservado" >&2
@@ -1218,7 +1220,10 @@ seed_runtime_checkout_from_local() {
     rm -rf "$destination"
     mkdir -p "$(dirname "$destination")"
     echo "ordax-git: pre-carregando checkout limpo em $expected_sha"
-    if ! git clone --no-checkout --no-hardlinks "$source_repo" "$destination" >/dev/null 2>&1; then
+    # The seed comes from the image and must not share anything with it.
+    object_copy=--no-hardlinks
+    [ "$source_mode" = seed ] || object_copy=--local
+    if ! git clone --no-checkout "$object_copy" "$source_repo" "$destination" >/dev/null 2>&1; then
         rm -rf "$destination"
         return 1
     fi

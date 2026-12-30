@@ -467,35 +467,41 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
  */
 :root {
   --ordax-concept-ink: #f6f3e7;
-  --ordax-concept-lead: #dfe4f2;
-  --ordax-concept-muted: #cfc6b8;
-  --ordax-concept-peach: #e7a17f;
+  --ordax-concept-lead: #e3ecec;
+  --ordax-concept-muted: #c3d0cf;
+  --ordax-concept-peach: #f4b26a;
   --ordax-concept-peach-ink: #ffd9c4;
-  --ordax-concept-clay: #a44426;
+  --ordax-concept-clay: #9a4f0c;
   --ordax-concept-safe: #b9d9b5;
-  --ordax-concept-bg: #121a16;
-  --ordax-concept-solid: #0b100e;
+  --ordax-concept-bg: #04161f;
+  --ordax-concept-solid: #031017;
   /* Text-bearing glass: 85% alpha floor so muted text clears 4.5:1 over a bright backdrop (blur/glass rule). */
-  --ordax-concept-glass: rgb(20 27 23 / 85%);
-  --ordax-concept-glass-strong: rgb(18 24 21 / 82%);
+  --ordax-concept-glass: rgb(8 28 35 / 85%);
+  --ordax-concept-glass-strong: rgb(5 22 28 / 82%);
   /* Opaque variants for prefers-reduced-transparency (declared once here). */
-  --ordax-concept-glass-opaque: rgb(20 27 23);
-  --ordax-concept-glass-strong-opaque: rgb(18 24 21);
-  --ordax-concept-welcome-glass: rgb(35 31 29 / 78%);
-  --ordax-concept-panel: rgb(15 24 25 / 82%);
+  --ordax-concept-glass-opaque: rgb(8 28 35);
+  --ordax-concept-glass-strong-opaque: rgb(5 22 28);
+  --ordax-concept-welcome-glass: rgb(12 34 41 / 78%);
+  --ordax-concept-panel: rgb(8 28 35 / 82%);
   --ordax-concept-glass-line: rgb(255 255 255 / 35%);
   --ordax-concept-line: rgb(255 255 255 / 20%);
   --ordax-concept-panel-line: rgb(226 231 225 / 28%);
   --ordax-concept-fill: rgb(255 255 255 / 8%);
   --ordax-concept-fill-strong: rgb(255 255 255 / 12%);
+  /* The ring ground: loading, first run, lock and the Central stand on it. */
+  --ordax-ring-ground:
+    radial-gradient(38% 46% at 50% 38%, rgb(214 140 62 / 30%), transparent 72%),
+    radial-gradient(70% 60% at 88% 78%, rgb(20 92 52 / 72%), transparent 74%),
+    radial-gradient(76% 70% at 10% 24%, rgb(8 58 104 / 78%), transparent 76%),
+    linear-gradient(180deg, #04161f, #06231f);
 }
 
 [data-ordax-contrast="high"] {
   --ordax-concept-muted: #e6e1d4;
-  --ordax-concept-glass: rgb(12 17 15 / 96%);
-  --ordax-concept-glass-strong: rgb(12 17 15 / 98%);
-  --ordax-concept-welcome-glass: rgb(20 17 15 / 96%);
-  --ordax-concept-panel: rgb(12 17 15 / 96%);
+  --ordax-concept-glass: rgb(4 18 24 / 96%);
+  --ordax-concept-glass-strong: rgb(4 18 24 / 98%);
+  --ordax-concept-welcome-glass: rgb(6 22 28 / 96%);
+  --ordax-concept-panel: rgb(4 18 24 / 96%);
   --ordax-concept-glass-line: rgb(255 255 255 / 42%);
   --ordax-concept-line: rgb(255 255 255 / 32%);
   --ordax-concept-panel-line: rgb(255 255 255 / 42%);
@@ -547,10 +553,10 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   }
   :root {
     --ordax-concept-muted: #e6e1d4;
-    --ordax-concept-glass: rgb(12 17 15 / 96%);
-    --ordax-concept-glass-strong: rgb(12 17 15 / 98%);
-    --ordax-concept-welcome-glass: rgb(20 17 15 / 96%);
-    --ordax-concept-panel: rgb(12 17 15 / 96%);
+    --ordax-concept-glass: rgb(4 18 24 / 96%);
+    --ordax-concept-glass-strong: rgb(4 18 24 / 98%);
+    --ordax-concept-welcome-glass: rgb(6 22 28 / 96%);
+    --ordax-concept-panel: rgb(4 18 24 / 96%);
     --ordax-concept-glass-line: rgb(255 255 255 / 42%);
     --ordax-concept-line: rgb(255 255 255 / 32%);
     --ordax-concept-panel-line: rgb(255 255 255 / 42%);

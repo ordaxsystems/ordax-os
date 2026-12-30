@@ -59,12 +59,13 @@ test("System updates exposes exact canonical receipt keys without any new power 
   );
   // Receipt keys stay exposed, collapsed under Technical details, and
   // unavailable/unknown values are never rendered as raw facts.
-  assert.ok(source.includes('["power.last_mount_error", updateSnapshot.hostPower.lastMountError]'));
+  assert.ok(source.includes("const power = updateSnapshot.hostPower ?? {}"));
+  assert.ok(source.includes('["power.last_mount_error", power.lastMountError]'));
   for (const field of ["lastAction", "lastStatus", "lastStage", "lastFailure"]) {
     const key = `power.last_${field.slice(4).toLowerCase()}`;
-    assert.ok(source.includes(`["${key}", updateSnapshot.hostPower.${field}]`));
+    assert.ok(source.includes(`["${key}", power.${field}]`));
   }
-  assert.ok(source.includes('value !== "unavailable"'));
+  assert.ok(source.includes('!["", "unknown", "unavailable"].includes(value)'));
   assert.ok(!source.includes("addFact(t(\"system.updates.fact.diagnostic\"), updateSnapshot.lastError)"));
 });
 
@@ -75,7 +76,9 @@ test("Updates page translates diagnostic tokens and announces state", () => {
   );
   assert.ok(source.includes('"remote-check-failed": "system.updates.diagnostic.remoteCheck"'));
   assert.ok(source.includes('"system.updates.diagnostic.generic"'));
-  assert.ok(source.includes('hero.setAttribute("aria-live", "polite")'));
+  const kit = readFileSync(new URL("../system/surface/ui/page-kit.mjs", import.meta.url), "utf8");
+  assert.ok(kit.includes('copy.setAttribute("aria-live", "polite")'), "the status says its news aloud");
+  assert.ok(source.includes("kit.status({"));
   assert.ok(source.includes('"system.updates.hero.networkOffline"'));
   assert.ok(source.includes('"system.updates.manual.resultFailed"'));
   // Detailed Supervisor classification + completion time reach the page;
@@ -86,7 +89,7 @@ test("Updates page translates diagnostic tokens and announces state", () => {
   assert.ok(source.includes('"system.updates.diagnostic.remoteCheckReason.dns"'));
   assert.ok(source.includes('"system.updates.diagnostic.remoteCheckReason.diskFull"'));
   assert.ok(source.includes("updateSnapshot.manualCheckCompletedAt"));
-  assert.ok(source.includes("remote_check_reason:"));
+  assert.ok(source.includes('["remote_check_reason"'));
 });
 
 test("Updates page reads dev Base resolution defensively (age + reason)", () => {
@@ -100,6 +103,6 @@ test("Updates page reads dev Base resolution defensively (age + reason)", () => 
   assert.ok(source.includes("BASE_RESOLUTION_REASON_MESSAGE_IDS"));
   assert.ok(source.includes("exact-unpublished-newer-published"));
   assert.ok(source.includes('"system.updates.baseResolution.waitingAge"'));
-  assert.ok(source.includes("base_resolution_age_seconds:"));
-  assert.ok(source.includes("base_resolution_reason:"));
+  assert.ok(source.includes('["base_resolution_age_seconds"'));
+  assert.ok(source.includes('["base_resolution_reason"'));
 });

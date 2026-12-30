@@ -221,7 +221,9 @@ class NativeKeyboardLayoutTests(unittest.TestCase):
         self.assertIn('t("settings.keyboard.marker.nextStart")', settings)
         self.assertIn("keyboardLayoutPort.configure", settings)
         self.assertNotIn("/__ordax/native/keyboard-layout", settings)
-        self.assertIn(".ordax-settings-keyboard-option", css)
+        self.assertIn("settingsKeyboardLayout", settings)
+        page = (ROOT / "system/surface/ui/section-page.css").read_text(encoding="utf-8")
+        self.assertIn('.ordax-page-choice[data-selected="true"]', page)
 
 
 if __name__ == "__main__":

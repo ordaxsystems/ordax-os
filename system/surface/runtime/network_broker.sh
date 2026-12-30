@@ -26,6 +26,10 @@ WPA_CONF=$STATE_DIR/wpa.conf
 # The boot/Wizard network owner retains the only WPA control socket and PID.
 # The Surface broker consumes that owner; it never starts a second namespace.
 WPA_CTRL_DIR=/run/ordax-wpa-supplicant
+# wpa_cli creates and removes a client socket on every call, in /tmp unless
+# told otherwise. On the USB that is the stick: the 15 s link check alone cost
+# 150-230 KB/min of ext4 journal with nobody using the computer.
+WPA_CLIENT_DIR=${ORDAX_WPA_CLIENT_DIR:-/run}
 WPA_PID_FILE=/run/ordax-wpa-supplicant.pid
 # DHCP daemon pidfiles live beside the WPA owner pidfile by default.
 DHCP_PID_DIR=${ORDAX_DHCP_PID_DIR:-/run}
@@ -495,12 +499,12 @@ capture_scan() {
 }
 
 wpa_ping() {
-    /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$1" ping 2>/dev/null |
+    /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$1" ping 2>/dev/null |
         bounded 3 /bin/busybox grep -qx PONG
 }
 
 wpa_status() {
-    /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$1" status 2>/dev/null
+    /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$1" status 2>/dev/null
 }
 
 wpa_field() {
@@ -717,7 +721,7 @@ stop_wifi() {
         return 1
     fi
     if [ "$_stopw_ping_ok" -eq 1 ]; then
-        /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$wifi" terminate >/dev/null 2>&1 || {
+        /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$wifi" terminate >/dev/null 2>&1 || {
             log_broker "wpa-terminate-failed iface=$wifi"
             return 1
         }
@@ -746,16 +750,45 @@ nudge_wpa() {
     case "$2" in
         INTERFACE_DISABLED)
             /bin/busybox timeout -k 1 3 "$IP_BIN" link set "$1" up >/dev/null 2>&1 || true
-            /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$1" reconnect >/dev/null 2>&1 || true
+            /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$1" reconnect >/dev/null 2>&1 || true
             ;;
         DISCONNECTED|INACTIVE|SCANNING)
-            /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$1" reassociate >/dev/null 2>&1 || true
+            /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$1" reassociate >/dev/null 2>&1 || true
             ;;
         *)
             return 0
             ;;
     esac
     log_broker "wpa-reassociate iface=$1 state=$2"
+    return 0
+}
+
+settle_joined_network() {
+    # $1 iface, joined with an address. Boot joins the saved network before
+    # any request arrives: publish its name, or the panel says "connected"
+    # to nothing until someone presses a button.
+    if [ ! -s "$LINK_RAW" ]; then
+        capture_link "$1"
+        capture_saved_ssid
+    fi
+    # 28/12: joined at 7 s, yet not one packet came back for ~90 s. Until the
+    # router answers once, ask it every cycle; still silent on the second,
+    # join again, a single time (a router may simply not answer pings).
+    [ "${ROUTER_ANSWERED:-0}" -eq 0 ] && [ "${ROUTER_SILENT_CYCLES:-0}" -lt 20 ] || return 0
+    # Not every Base ships it; without it there is nothing to conclude.
+    _settle_ping=$(command -v ping || true)
+    [ -n "$_settle_ping" ] || return 0
+    _settle_router=$(bounded 3 "$IP_BIN" -4 route show default dev "$1" 2>/dev/null |
+        bounded 3 /bin/busybox awk '$2 == "via" { print $3; exit }' || true)
+    case "$_settle_router" in ''|*[!0-9.]*) return 0 ;; esac
+    if bounded 4 "$_settle_ping" -c 1 -W 2 "$_settle_router" >/dev/null 2>&1; then
+        ROUTER_ANSWERED=1
+        log_broker "router-answered iface=$1 uptime=$(bounded 2 /bin/busybox cut -d. -f1 /proc/uptime 2>/dev/null || true)"
+        return 0
+    fi
+    ROUTER_SILENT_CYCLES=$((${ROUTER_SILENT_CYCLES:-0} + 1))
+    log_broker "router-silent iface=$1 uptime=$(bounded 2 /bin/busybox cut -d. -f1 /proc/uptime 2>/dev/null || true)"
+    [ "$ROUTER_SILENT_CYCLES" -ne 2 ] || nudge_wpa "$1" DISCONNECTED
     return 0
 }
 
@@ -795,7 +828,7 @@ wait_for_wifi_link() {
             wifi_wait_reason=ssid-mismatch
             if [ "$_wait_nudges" -lt 2 ] &&
                 [ $((_wait_attempts - _wait_last_nudge)) -ge 4 ]; then
-                /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$wifi" reassociate >/dev/null 2>&1 || true
+                /bin/busybox timeout -k 1 3 "$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$wifi" reassociate >/dev/null 2>&1 || true
                 log_broker "wpa-reassociate iface=$wifi state=COMPLETED reason=ssid-mismatch"
                 _wait_nudges=$((_wait_nudges + 1))
                 _wait_last_nudge=$_wait_attempts
@@ -1217,6 +1250,7 @@ restore_saved_network_if_needed() {
                 clear_auto_reason
                 write_link_state connected 0 COMPLETED
                 sync_runtime_resolver
+                settle_joined_network "$wifi"
                 return 0
             fi
             # No address, or an orphan lease with no renewing daemon:

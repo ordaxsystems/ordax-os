@@ -18,7 +18,7 @@ class OwnerSectionSelectorNamespaceTests(unittest.TestCase):
                 camel = owner[0].lower() + owner[1:]
                 legacy = f"slot.dataset.{camel}Section"
                 active_state = f"slot.dataset.{camel}ActiveSection"
-                command_state = f"button.dataset.{camel}Section = section.id"
+                command_state = f'dataKey: "{camel}Section"'
                 command_selector = f'event.target.closest("[data-{owner}-section]")'
 
                 self.assertNotIn(

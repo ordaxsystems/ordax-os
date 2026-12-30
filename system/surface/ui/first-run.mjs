@@ -126,6 +126,7 @@ export function mountFirstRunExperience(
     productMode = "usb",
     resumeCursor = null,
     hostedSignupBridge = null,
+    localSpaces = null,
   },
 ) {
   if (!(root instanceof Element)) {
@@ -216,6 +217,8 @@ export function mountFirstRunExperience(
     accountMode: null,
   };
   const selectedSpaces = new Set(["work", "personal", "creation"]);
+  // Only a choice the person confirmed becomes real; "Usar agora" skips it.
+  let spacesChosen = false;
   const auraDraft = {
     processOnDevice: true,
     readOpenedFiles: true,
@@ -242,19 +245,10 @@ export function mountFirstRunExperience(
   const progress = el(documentObject, "div", "ordax-first-run-progress");
   const card = el(documentObject, "main", "ordax-first-run-card");
   shell.append(progress, card);
-  // PF1: guidance/meta are absolute shell chrome; create once, update text
+  // PF1: the guidance is shell chrome; create once, update text
   // per render, otherwise every re-render appended stale duplicates.
   const progressGuidance = el(documentObject, "p", "ordax-first-run-guidance");
-  const progressMeta = el(documentObject, "div", "ordax-first-run-welcome-meta");
-  const progressAccessibility = el(documentObject, "span", "");
-  const progressAccessibilityLabel = documentObject.createTextNode("");
-  progressAccessibility.innerHTML = icon("eye", 14);
-  progressAccessibility.append(progressAccessibilityLabel);
-  const progressWifi = el(documentObject, "span", "");
-  progressWifi.innerHTML = icon("wifi", 14);
-  progressWifi.append(documentObject.createTextNode("Wi-Fi"));
-  progressMeta.append(progressAccessibility, progressWifi);
-  shell.append(progressMeta, progressGuidance);
+  shell.append(progressGuidance);
   overlay.append(shell);
   documentObject.body.append(overlay);
 
@@ -387,12 +381,20 @@ export function mountFirstRunExperience(
     }
   };
 
+  // The OrdaX ring (ring-look.css) is the one ornament of every step.
+  const ring = () => {
+    const node = el(documentObject, "span", "ordax-ring");
+    node.setAttribute("aria-hidden", "true");
+    return node;
+  };
+
   const heading = (eyebrow, title, detail) => {
     const header = el(documentObject, "header", "ordax-first-run-header");
     const titleNode = el(documentObject, "h1", "", title);
     titleNode.id = "ordax-first-run-title";
     titleNode.tabIndex = -1;
     header.append(
+      ring(),
       el(documentObject, "span", "ordax-first-run-eyebrow", eyebrow),
       titleNode,
       el(documentObject, "p", "", detail),
@@ -404,9 +406,7 @@ export function mountFirstRunExperience(
     progress.replaceChildren();
     const brand = el(documentObject, "div", "ordax-first-run-brand");
     const mark = el(documentObject, "div", "ordax-first-run-brand-mark");
-    const globe = el(documentObject, "span", "ordax-first-run-brand-globe");
-    globe.innerHTML = icon("globe", 20);
-    mark.append(globe, el(documentObject, "strong", "", "OrdaX"));
+    mark.append(ring(), el(documentObject, "strong", "", "OrdaX"));
     brand.append(mark, el(documentObject, "span", "", "Primeiro uso"));
     const list = el(documentObject, "ol", "ordax-first-run-steps");
     list.setAttribute("role", "list");
@@ -431,7 +431,6 @@ export function mountFirstRunExperience(
     });
     progressGuidance.textContent = translateFirstRunText(draft.locale,
       "Você pode mudar tudo isso depois em Ajustes.");
-    progressAccessibilityLabel.textContent = translateFirstRunText(draft.locale, "Acessibilidade");
     progress.append(brand, list);
   };
 
@@ -1039,7 +1038,9 @@ export function mountFirstRunExperience(
     body.append(heading(
       stepEyebrow("spaces", "Espaços"),
       "Como você vai usar o OrdaX?",
-      "Cada escolha vira um Espaço, com seus apps, arquivos e memória da Aura separados.",
+      localSpaces
+        ? "Cada escolha vira um Espaço, com a sua própria pasta de arquivos."
+        : "Cada escolha vira um Espaço, com seus apps, arquivos e memória da Aura separados.",
     ));
     const gallery = el(documentObject, "section", "ordax-first-run-spaces");
     gallery.setAttribute("aria-label", translateFirstRunText(draft.locale, "Escolha seus Espaços"));
@@ -1093,7 +1094,7 @@ export function mountFirstRunExperience(
     const emblem = el(documentObject, "span", "ordax-first-run-step-emblem ordax-first-run-aura-emblem");
     emblem.innerHTML = icon("aura", 38);
     emblem.setAttribute("aria-hidden", "true");
-    hero.prepend(emblem);
+    hero.querySelector(".ordax-ring").append(emblem);
     body.append(hero);
     const example = el(documentObject, "div", "ordax-first-run-aura-example");
     example.append(
@@ -1145,6 +1146,17 @@ export function mountFirstRunExperience(
     body.append(panel);
   };
 
+  // "Pessoal" is the computer's own Space and is always there.
+  const SPACE_NAMES = Object.freeze({ work: "Trabalho", creation: "Criação", study: "Estudo", family: "Família" });
+  const chosenSpaceNames = () => ["Pessoal", ...Object.keys(SPACE_NAMES).filter((id) => spacesChosen && selectedSpaces.has(id)).map((id) => SPACE_NAMES[id])]
+    .map((name) => translateFirstRunText(draft.locale, name));
+  const createChosenSpaces = async () => {
+    for (const name of localSpaces ? chosenSpaceNames().slice(1) : []) {
+      // One that cannot be made now never holds back the way in.
+      try { await localSpaces.create(name); } catch { /* it can be made later, on the top line */ }
+    }
+  };
+
   const renderReady = (body) => {
     const hero = heading(
       "Tudo pronto",
@@ -1155,7 +1167,7 @@ export function mountFirstRunExperience(
     );
     const emblem = el(documentObject, "span", "ordax-first-run-step-emblem ordax-first-run-ready-emblem", "✓");
     emblem.setAttribute("aria-hidden", "true");
-    hero.prepend(emblem);
+    hero.querySelector(".ordax-ring").append(emblem);
     body.append(hero);
     const panel = el(documentObject, "section", "ordax-first-run-step-panel ordax-first-run-ready-panel");
     panel.append(el(documentObject, "h2", "ordax-first-run-panel-title", "Seu OrdaX"));
@@ -1166,7 +1178,7 @@ export function mountFirstRunExperience(
       ["Fuso", draft.timeZone],
       ["Bloqueio", localSessionSnapshot?.credentialConfigured ? "PIN/senha local" : "Não configurado"],
       ["Conta", draft.accountMode === "identity" ? sessionSnapshot.displayName : "Somente local"],
-      ["Espaços", selectedSpaces.size === 1 ? "1 sugestão escolhida; ainda não criada" : `${selectedSpaces.size} sugestões escolhidas; ainda não criadas`],
+      ["Espaços", localSpaces ? chosenSpaceNames().join(", ") : selectedSpaces.size === 1 ? "1 sugestão escolhida; ainda não criada" : `${selectedSpaces.size} sugestões escolhidas; ainda não criadas`],
       ["Aura", "Prévia de preferências; permissões inalteradas"],
       ...(STEPS.includes("name") ? [["Dispositivo", deviceProfileSnapshot?.displayName ?? "Nome gerenciado pelo sistema"]] : []),
       ["Execução", productMode === "desktop" ? "OrdaX Desktop" : productMode === "native-disk" ? "OrdaX instalado" : "Pendrive USB"],
@@ -1406,6 +1418,7 @@ export function mountFirstRunExperience(
       identityValidationInvalid = false;
     }
     if (STEPS[stepIndex] === "spaces") spacesMessage = "";
+    if (STEPS[stepIndex] === "spaces" && nextIndex > stepIndex) spacesChosen = true;
     if (STEPS[stepIndex] === "name") deviceNameMessage = "";
     if (STEPS[stepIndex] === "security") {
       localSessionSecretDraft = "";
@@ -1878,6 +1891,7 @@ export function mountFirstRunExperience(
           || confirmed.systemTerms?.accepted !== draft.systemTerms?.accepted) {
         throw new Error("First Run completion receipt was not confirmed");
       }
+      await createChosenSpaces();
       close();
     } catch (error) {
       if (destroyed) return;

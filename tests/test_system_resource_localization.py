@@ -10,23 +10,21 @@ class SystemResourceLocalizationTests(unittest.TestCase):
     def test_memory_and_storage_views_use_shared_localization_owner(self):
         controls = CONTROLS.read_text(encoding="utf-8")
         for message_id in (
-            "system.resources.memory.kicker",
-            "system.resources.memory.title",
+            "system.page.memory",
             "system.resources.action.refresh",
-            "system.resources.memory.reading",
-            "system.resources.memory.unavailable",
-            "system.resources.stale",
-            "system.resources.memory.used",
             "system.resources.memory.availableOf",
-            "system.resources.storage.kicker",
-            "system.resources.storage.title",
-            "system.resources.storage.reading",
-            "system.resources.storage.unavailable",
+            "system.page.storage.free",
+            "system.resources.stale",
+            "system.page.storage.used",
+            "system.resources.memory.availableOf",
+            "system.page.storage",
+            "system.resources.waiting",
+            "system.page.storage.where",
             "system.resources.storage.used",
             "system.resources.storage.freeOf",
             "system.resources.storage.scope",
         ):
-            self.assertIn(f't("{message_id}"', controls)
+            self.assertIn(f'"{message_id}"', controls)
         for rendered_source_copy in (
             '"Uso do dispositivo"',
             '"Memória em uso"',
@@ -37,8 +35,8 @@ class SystemResourceLocalizationTests(unittest.TestCase):
 
     def test_resource_catalog_has_pt_br_and_en_us(self):
         catalog = CATALOG.read_text(encoding="utf-8")
-        self.assertIn('"system.resources.memory.used": "Memória em uso"', catalog)
-        self.assertIn('"system.resources.memory.used": "Memory in use"', catalog)
+        self.assertIn('"system.page.memory": "Memória"', catalog)
+        self.assertIn('"system.page.memory": "Memory"', catalog)
         self.assertIn('"system.resources.storage.used": "Espaço usado"', catalog)
         self.assertIn('"system.resources.storage.used": "Space used"', catalog)
         self.assertEqual(catalog.count('"system.resources.storage.scope"'), 2)

@@ -49,7 +49,7 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
   const remindersList = make(documentObject, "ul", "calendar-contacts-reminders");
   const eventsList = make(documentObject, "ul", "calendar-contacts-events");
   const contactsList = make(documentObject, "ul", "calendar-contacts-contacts");
-  section.append(status, remindersList, eventsList, contactsList);
+  section.append(status, remindersList);
 
   if (!port) {
     status.textContent = translate("calendarContacts.unavailable");
@@ -78,9 +78,21 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
   const importVcard = make(documentObject, "button", null, translate("calendarContacts.importVcard"));
   const exportVcard = make(documentObject, "button", null, translate("calendarContacts.exportVcard"));
   const actions = make(documentObject, "div", "calendar-contacts-actions");
-  actions.append(addEvent, addContact, importIcs, exportIcs, importVcard, exportVcard);
-  section.append(eventTitle.wrap, eventWhen.wrap, contactName.wrap,
-    contactPhone.wrap, transfer, actions);
+  actions.append(importIcs, exportIcs, importVcard, exportVcard);
+  // Events on one side, contacts on the other; files stay out of the way.
+  const side = (...children) => {
+    const column = make(documentObject, "div", "calendar-contacts-side");
+    column.append(...children);
+    return column;
+  };
+  const files = make(documentObject, "details", "calendar-contacts-files");
+  files.append(make(documentObject, "summary", null, translate("calendarContacts.files")), transfer, actions);
+  const columns = make(documentObject, "div", "calendar-contacts-columns");
+  columns.append(
+    side(eventTitle.wrap, eventWhen.wrap, addEvent, eventsList),
+    side(contactName.wrap, contactPhone.wrap, addContact, contactsList),
+  );
+  section.append(columns, files);
 
   const showError = (error) => {
     status.textContent = translate("calendarContacts.error", {
@@ -146,7 +158,11 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
       const data = await port.list();
       eventsList.textContent = "";
       for (const event of data.events ?? []) {
-        const when = event.occurrenceStart ?? event.start;
+        const start = event.occurrenceStart ?? event.start;
+        // As people read a date; whatever is not one is shown as it came.
+        const moment = new Date(start);
+        const when = Number.isNaN(moment.getTime()) ? start
+          : new Intl.DateTimeFormat(documentObject.documentElement?.lang || undefined, { dateStyle: "medium", timeStyle: "short", timeZone: options.getTimeZone?.() }).format(moment);
         eventsList.append(row(translate("calendarContacts.eventRow", { when, title: event.title }),
           () => port.deleteEvent(event.id)));
       }

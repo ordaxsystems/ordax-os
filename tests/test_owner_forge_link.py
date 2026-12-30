@@ -145,6 +145,31 @@ class ForgeLinkTests(unittest.TestCase):
         relay.call(type="call", id="2", tool="shell.run", args={"command": "true"})
         self.assertEqual(relay.result()["error"]["code"], "agent_frozen")
 
+    def test_the_owners_order_from_another_device_runs_once_and_no_ai_may_send_it(self):
+        relay = self.connect()
+        self.assertEqual(json.loads(relay.receive()[1])["state"]["pedido"], 1)
+        remote = link.owner_ask_remote
+        room = self.root / "room"
+        order = {"id": "pap_1", "texto": "abre o youtube", "de": "Celular", "aqui": "no Notebook"}
+        real = remote.deliver
+        with mock.patch.object(remote, "deliver", lambda args: real(args, room=room, take_seconds=2, total_seconds=4)):
+            for caller in (None, {"role": "client"}, {"role": "manager"}):
+                relay.call(type="call", id="0", tool="pedido.local", args=order, caller=caller)
+                self.assertEqual(relay.result()["error"]["code"], "forbidden")
+            owner = {"role": "owner"}
+            relay.call(type="call", id="1", tool="pedido.local", args=order, caller=owner)
+            got = remote.take(room=room, wait_seconds=5)
+            self.assertEqual(got, {"id": "pap_1", "text": "abre o youtube", "from": "Celular", "at": "no Notebook"})
+            self.assertTrue(remote.answer("pap_1", True, True, "Abri youtube no Notebook.", room=room))
+            self.assertEqual(relay.result()["result"], {"entendeu": True, "feito": True, "texto": "Abri youtube no Notebook."})
+            relay.call(type="call", id="2", tool="pedido.local", args=order, caller=owner)
+            self.assertIn("não é repetido", relay.result()["error"]["message"])
+            relay.call(type="control", action="freeze", by="dono")
+            relay.receive()
+            relay.call(type="call", id="3", tool="pedido.local", args={**order, "id": "pap_2"}, caller=owner)
+            self.assertEqual(relay.result()["error"]["code"], "agent_frozen")
+            self.assertIsNone(remote.take(room=room, wait_seconds=0))
+
     def test_a_revoked_key_is_told_apart_from_a_network_failure(self):
         for status, error in (("401 Unauthorized", link.Refused), ("503 Busy", ConnectionError)):
             relay = Relay()
@@ -154,6 +179,36 @@ class ForgeLinkTests(unittest.TestCase):
                 link.WebSocket(f"https://127.0.0.1:{relay.port}/v1/agent", KEY, Plain())
             thread.join()
             relay.listener.close()
+
+    def test_a_dropped_copy_gets_its_own_identity_and_the_old_key_survives_a_failure(self):
+        device = {"relayUrl": "https://relay.example", "name": "OrdaX USB", "key": KEY}
+        pairing.store(device, self.state)
+
+        def full(_request, timeout):
+            raise urllib.error.HTTPError("u", 403, "", {}, io.BytesIO(b"{}"))
+        with self.assertRaises(OSError):
+            link.split_identity(device, full)
+        self.assertEqual(link.load_device(), device)
+
+        def split(request, timeout):
+            self.assertEqual(request.full_url, "https://relay.example/v1/devices/separar")
+            self.assertEqual(request.get_header("Authorization"), f"Bearer {KEY}")
+            self.assertEqual(json.loads(request.data), {"name": pairing.device_name()})
+            return io.BytesIO(json.dumps({"device": {"id": "dev_2", "name": "OrdaX PC B75"},
+                                          "key": {"secret": "nova"}}).encode())
+        self.assertEqual(link.split_identity(device, split), "OrdaX PC B75")
+        self.assertEqual(link.load_device()["key"], "nova")
+        self.assertEqual((self.state / "device.json").stat().st_mode & 0o777, 0o600)
+
+    def test_only_a_copy_on_another_computer_counts(self):
+        proc = self.root / "proc"
+        for pid, words in ((str(os.getpid()), b"python3\0/x/forge_link.py\0"), ("99998", b"cat\0notes\0")):
+            (proc / pid).mkdir(parents=True)
+            (proc / pid / "cmdline").write_bytes(words)
+        self.assertFalse(link.another_copy_here(proc))
+        (proc / "99999").mkdir()
+        (proc / "99999/cmdline").write_bytes(b"/usr/bin/python3\0/srv/x/forge_link.py\0")
+        self.assertTrue(link.another_copy_here(proc))
 
     def test_an_unpaired_stick_runs_nothing(self):
         self.assertEqual(link.main(), 0)
@@ -170,7 +225,11 @@ class PairingTests(unittest.TestCase):
     def test_device_code_is_stored_privately(self):
         device = pairing.redeem(" abcd-1234 ", "https://relay.example", self.answer(
             {"kind": "device", "device": {"id": "dev_1", "name": "OrdaX USB"}, "key": {"secret": KEY}}))
-        self.assertEqual(self.sent, {"code": "ABCD-1234", "deviceName": "OrdaX USB"})
+        self.assertEqual(self.sent, {"code": "ABCD-1234", "deviceName": pairing.device_name(), "nomeado": False,
+                                     "tipo": "notebook" if pairing.portable() else "computador", "marca": pairing.machine_mark()})
+        pairing.redeem("ABCD1234", opener=self.answer(
+            {"kind": "device", "device": {"name": "Computador Casa", "id": "d"}, "key": {"secret": "k"}}), name=" Computador Casa ")
+        self.assertEqual((self.sent["deviceName"], self.sent["nomeado"]), ("Computador Casa", True))
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory) / "forge"
             pairing.store(device, state)
@@ -179,6 +238,36 @@ class PairingTests(unittest.TestCase):
             self.assertTrue(pairing.describe(state, state / "none")[0])
             pairing.forget(state)
             self.assertFalse(pairing.describe(state, state / "none")[0])
+
+    def test_the_mark_is_of_the_hardware_and_says_nothing_about_it(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            machine, net = Path(temporary) / "id", Path(temporary) / "net"
+            machine.mkdir(); net.mkdir()
+            mark = lambda: pairing.machine_mark(machine, net)
+            (machine / "board_serial").write_text("To be filled by O.E.M.\n")
+            (machine / "product_uuid").write_text("00000000-0000-0000-0000-000000000000\n")
+            self.assertEqual(mark(), "")  # nothing of its own: never confused with another
+            (machine / "product_uuid").write_text("03000200-0400-0500-0006-000700080009\n")
+            shared = mark()
+            for name, bus, address in (("eth0", "pci0", "aa:bb:cc:dd:ee:01"), ("eth1", "usb1", "aa:bb:cc:dd:ee:02")):
+                (Path(temporary) / bus / name).mkdir(parents=True); (net / name).mkdir()
+                (net / name / "device").symlink_to(Path(temporary) / bus / name)
+                (net / name / "address").write_text(address + "\n")
+            wired = mark()
+            self.assertRegex(wired, r"^[0-9a-f]{32}$"); self.assertNotEqual(wired, shared)
+            (net / "eth1" / "address").write_text("aa:bb:cc:dd:ee:99\n")
+            self.assertEqual(mark(), wired)  # an adapter that comes and goes is not the computer
+
+    def test_two_computers_never_share_a_name(self):
+        def machine(root, **items):
+            for name, value in items.items():
+                (Path(root) / name).write_text(value + "\n", encoding="utf-8")
+            return pairing.device_name(Path(root))
+        with tempfile.TemporaryDirectory() as notebook, tempfile.TemporaryDirectory() as desktop:
+            names = (machine(notebook, chassis_type="10", product_name="LOG-A143"),
+                     machine(desktop, chassis_type="3", product_name="To be filled by O.E.M.", board_name="B75"))
+        self.assertEqual(names, ("OrdaX Notebook LOG-A143", "OrdaX PC B75"))
+        self.assertEqual(pairing.device_name(Path("/nonexistent")), "OrdaX PC")
 
     def test_wrong_codes_explain_themselves(self):
         with self.assertRaisesRegex(ValueError, "8 letras"):

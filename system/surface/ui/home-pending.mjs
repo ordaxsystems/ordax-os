@@ -53,7 +53,8 @@ export function createHomePendingPresentation({
     }));
   }
 
-  if (syncSnapshot?.pendingMutationCount > 0) {
+  // Without an account there is nowhere to send them: nothing for the owner to do.
+  if (syncSnapshot?.pendingMutationCount > 0 && syncSnapshot.accountContinuity === "active") {
     const pending = syncSnapshot.pendingMutationCount;
     items.push(Object.freeze({
       key: "sync",

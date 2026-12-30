@@ -93,5 +93,5 @@ test("empty sync queue is never presented as backed up", () => {
   const account = readFileSync(
     join(root, "system/services/i18n/catalog/account.mjs"), "utf8",
   );
-  assert.match(account, /account\.card\.noPending\.detail[^]*não prova que exista uma conta ou nuvem sincronizada/);
+  assert.match(account, /account\.card\.noPending\.detail[^]*Isso não quer dizer que foi para a nuvem/);
 });

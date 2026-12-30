@@ -1,18 +1,19 @@
-"""Bluetooth needs a daemon, not just a client.
+"""Bluetooth and printing need daemons, started only when used.
 
-Root cause pinned here: the runtime shipped bluetoothctl + dbus, but
-nothing ever started a system bus or bluetoothd (the custom boot runs
-no init scripts), so the owner Bluetooth endpoint could only ever
-report unavailable. The launcher now owns both daemons inside the
-verified runtime chroot, fail-soft, with pairing state persisted.
+The custom boot runs no init scripts. The launcher prepares persistent
+state in the runtime chroot; the first Bluetooth or printing request
+starts the daemon (on_demand_services.py), so boot pays nothing.
 """
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "system/surface/runtime"))
+import on_demand_services as services  # noqa: E402
 from bluetooth_devices import BluetoothProvider  # noqa: E402
 
 LAUNCHER = (ROOT / "system/surface/bin/ordax-surface").read_text(encoding="utf-8")
@@ -28,72 +29,111 @@ class Result:
 
 
 class LauncherContractTests(unittest.TestCase):
-    def test_launcher_starts_system_bus_then_bluetoothd_in_chroot(self):
-        fn = function_source("start_system_bus_and_bluetooth")
-        self.assertIn("/usr/bin/dbus-daemon --system --nofork", fn)
-        self.assertIn("/usr/libexec/bluetooth/bluetoothd", fn)
-        self.assertIn('"$bluetoothd_path" -n', fn)
-        self.assertLess(fn.index("dbus-daemon --system"),
-                        fn.index('"$bluetoothd_path" -n'))
-        # Bounded readiness: socket poll, never an unbounded wait.
-        self.assertIn("[ -S /run/dbus/system_bus_socket ]", fn)
-        self.assertIn("remaining=20", fn)
-
-    def test_start_is_fail_soft_and_before_host_server(self):
-        self.assertIn(
-            'start_system_bus_and_bluetooth || echo "ordax-surface: '
-            'Bluetooth stack unavailable; continuing Surface startup"',
-            LAUNCHER)
-        self.assertLess(LAUNCHER.index("bind_runtime_mounts ||"),
-                        LAUNCHER.index("start_system_bus_and_bluetooth ||"))
-        self.assertLess(LAUNCHER.index("start_system_bus_and_bluetooth ||"),
-                        LAUNCHER.index("--bind 127.0.0.1 --port 8765"))
+    def test_boot_starts_neither_daemon(self):
+        self.assertFalse("/usr/bin/dbus-daemon" in LAUNCHER)
+        self.assertFalse("chroot \"$RUNTIME_ROOT\" /usr/sbin/cupsd" in LAUNCHER)
+        for step in ("prepare_bluetooth_state ||", "prepare_printing_state ||"):
+            self.assertLess(LAUNCHER.index("bind_runtime_mounts ||"), LAUNCHER.index(step))
+            self.assertLess(LAUNCHER.index(step),
+                            LAUNCHER.index("--bind 127.0.0.1 --port 8765"))
 
     def test_pairing_state_persists_and_unmounts(self):
-        fn = function_source("start_system_bus_and_bluetooth")
+        fn = function_source("prepare_bluetooth_state")
         self.assertIn('BLUETOOTH_STATE_DIR=$STATE_ROOT/bluetooth', LAUNCHER)
         self.assertIn('mount -o bind "$BLUETOOTH_STATE_DIR" '
                       '"$RUNTIME_ROOT/var/lib/bluetooth"', fn)
+        self.assertIn("ensure_machine_id", fn)
         cleanup = function_source("cleanup")
         self.assertIn('umount "$RUNTIME_ROOT/var/lib/bluetooth"', cleanup)
         clear = function_source("clear_runtime_mounts_at")
         self.assertIn('"$runtime_root/var/lib/bluetooth"', clear)
 
-    def test_daemons_are_owned_children(self):
-        quiesce = function_source("quiesce_surface_children")
-        self.assertIn('"$BLUETOOTH_DAEMON_PID"', quiesce)
-        self.assertIn('"$DBUS_SYSTEM_PID"', quiesce)
+    def test_printing_never_listens_on_the_network(self):
+        fn = function_source("prepare_printing_state")
+        listeners = [line for line in fn.splitlines() if line.startswith("Listen ")]
+        self.assertEqual(listeners, ["Listen /run/cups/cups.sock"])
+        self.assertNotIn("\nPort ", fn)
+        self.assertIn("Browsing No", fn)
+        # CUPS 2.4 reads its directories from cups-files.conf only.
+        files = fn.split("cups-files.conf\" <<", 1)[1].split("\nCUPS_CONF\n", 1)[0]
+        self.assertIn("RequestRoot /var/lib/cups/spool", files)
+        # cupsd gives lp the temporary directory only inside RequestRoot.
+        self.assertIn("TempDir /var/lib/cups/spool/tmp", files)
+        # Filters run as lp and cannot cross native-state (mode 700).
+        self.assertIn("cups_state=$STATE_ROOT/cups", fn)
+        self.assertIn('umount "$RUNTIME_ROOT/var/lib/cups"', function_source("cleanup"))
+        self.assertIn('"$runtime_root/var/lib/cups"', function_source("clear_runtime_mounts_at"))
 
-    def test_machine_id_and_stale_socket_handling(self):
+    def test_machine_id_is_a_persistent_random_id(self):
         fn = function_source("ensure_machine_id")
         self.assertIn("machine-id", fn)
         self.assertIn("/proc/sys/kernel/random/uuid", fn)
-        start = function_source("start_system_bus_and_bluetooth")
-        self.assertIn("runtime_process_running dbus-daemon", start)
-        self.assertIn("rm -f /run/dbus/system_bus_socket", start)
+
+    def test_webcam_gets_udev_properties(self):
+        self.assertIn("--subsystem-match=video4linux", function_source("prepare_input_stack"))
 
     def test_runtime_payload_gates_daemon_and_client(self):
-        # Lean profile (2026-12-14): the Bluetooth daemon/client are
-        # NOT in the boot-critical runtime (they return with the full
-        # profile layer); the provider code in system/ stays and
-        # reports provider-missing honestly. D-Bus stays (GTK/WebKit).
+        # Daily use (2026-12-28): daemon and client are in the runtime
+        # and only their screen starts them (OnDemandTests below).
         build = (ROOT / "bootstrap/surface-runtime/build.py").read_text(
             encoding="utf-8")
-        self.assertNotIn('"BR2_PACKAGE_BLUEZ5_UTILS=y"', build)
-        self.assertNotIn('"BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y"', build)
+        self.assertIn('"BR2_PACKAGE_BLUEZ5_UTILS=y"', build)
+        self.assertIn('"BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y"', build)
         defconfig = (ROOT / "bootstrap/surface-runtime/configs/"
                      "ordax_surface_defconfig").read_text(encoding="utf-8")
-        self.assertNotIn("BR2_PACKAGE_BLUEZ5_UTILS=y", defconfig)
+        self.assertIn("BR2_PACKAGE_BLUEZ5_UTILS=y", defconfig)
         self.assertIn("BR2_PACKAGE_DBUS=y", defconfig)
-        full = (ROOT / "bootstrap/surface-runtime/configs/"
-                "ordax_surface_full_defconfig.txt").read_text(encoding="utf-8")
-        self.assertIn("BR2_PACKAGE_BLUEZ5_UTILS=y", full)
         source = json.loads((ROOT / "bootstrap/surface-runtime/"
                              "source.json").read_text(encoding="utf-8"))
         self.assertIn("usr/bin/dbus-daemon", source["required_runtime_paths"])
         for path in ("usr/bin/bluetoothctl",
                      "usr/libexec/bluetooth/bluetoothd"):
-            self.assertNotIn(path, source["required_runtime_paths"])
+            self.assertIn(path, source["required_runtime_paths"])
+
+
+class OnDemandTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        services._daemons.clear()
+        self.addCleanup(services._daemons.clear)
+
+    def test_missing_daemons_start_nothing(self):
+        with mock.patch.object(services, "BLUETOOTHD", self.root / "none"), \
+                mock.patch.object(services, "CUPSD", self.root / "none"), \
+                mock.patch.object(services.subprocess, "Popen") as popen:
+            self.assertFalse(services.ensure_bluetooth())
+            self.assertFalse(services.ensure_printing())
+        popen.assert_not_called()
+
+    def test_a_dead_daemons_socket_is_replaced_and_one_daemon_serves_all(self):
+        sock = self.root / "run" / "cups.sock"
+        sock.parent.mkdir()
+        sock.touch()
+        daemon = [sys.executable, "-c",
+                  "import socket,sys,time\ns=socket.socket(socket.AF_UNIX)\n"
+                  "s.bind(sys.argv[1]);s.listen();time.sleep(30)", str(sock)]
+        self.assertTrue(services._spawn_listening("fake", daemon, sock))
+        first = services._daemons["fake"]
+        self.addCleanup(first.wait)
+        self.addCleanup(first.kill)
+        self.assertTrue(services._spawn_listening("fake", daemon, sock))
+        self.assertIs(services._daemons["fake"], first)
+
+    def test_a_daemon_that_exits_is_a_failure_not_a_wait(self):
+        started = services.time.monotonic()
+        self.assertFalse(services._spawn_listening("fake", ["/bin/false"], self.root / "s"))
+        self.assertLess(services.time.monotonic() - started, 3)
+
+    def test_only_a_paired_device_brings_bluetooth_back(self):
+        with mock.patch.object(services, "BONDS", self.root), \
+                mock.patch.object(services.threading, "Timer") as timer:
+            self.assertFalse(services.resume_paired_bluetooth())
+            timer.assert_not_called()
+            bond = self.root / "AA:BB:CC:DD:EE:FF" / "11:22:33:44:55:66"
+            bond.mkdir(parents=True)
+            (bond / "info").touch()
+            self.assertTrue(services.resume_paired_bluetooth())
+        timer.assert_called_once_with(services.RESUME_DELAY_SECONDS, services.ensure_bluetooth)
 
 
 class ProviderClassificationTests(unittest.TestCase):
@@ -110,6 +150,13 @@ class ProviderClassificationTests(unittest.TestCase):
             snap = self.provider(Result(text, returncode=1)).read()
             self.assertEqual(snap["reason"], "host-unavailable", text)
             self.assertFalse(snap["available"])
+
+    def test_a_daemon_that_cannot_run_answers_at_once(self):
+        def runner(argv, **kw):
+            raise AssertionError("bluetoothctl must not wait for a dead daemon")
+        snap = BluetoothProvider(binary="/usr/bin/bluetoothctl", runner=runner,
+                                 environ={}, ensure_daemon=lambda: False).read()
+        self.assertEqual(snap["reason"], "host-unavailable")
 
     def test_no_controller_stays_no_controller(self):
         snap = self.provider(

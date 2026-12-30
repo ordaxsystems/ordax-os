@@ -46,11 +46,11 @@ test("Native First Run offers hosted registration without spoofing account autho
 
 test("Native Account settings offers the same hosted flow only when direct register is unavailable", async () => {
   const source = await read("system/surface/ui/account-overview-controls.mjs");
-  assert.match(source, /if \(isIdentityActionSupported\(actionsSnapshot, "register"\)\) \{/);
-  assert.match(source, /hostedRegistration\.href = HOSTED_ACCOUNT_SIGNUP_URL/);
+  assert.match(source, /const canRegister = isIdentityActionSupported\(actionsSnapshot, "register"\);[\s\S]*?if \(canRegister\) \{/);
+  assert.match(source, /hostedRegistration = link\(t\("account\.action\.hostedRegister"\), HOSTED_ACCOUNT_SIGNUP_URL, \{ accountHostedSignup: "" \}\)/);
   assert.match(source, /hostedRegistration\.target = "_blank"/);
   assert.match(source, /hostedRegistration\.rel = "noopener noreferrer"/);
-  assert.match(source, /dataset\.accountHostedSignup/);
+  assert.match(source, /element\.href = href;/);
   assert.match(source, /else if \(hostedSignupAllowed\)/);
   assert.match(source, /hostedSignupAllowed = isHostedSignupEnabled\(policy\)/);
   assert.match(source, /t\("account.action.hostedRegister"\)/);

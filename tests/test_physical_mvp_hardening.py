@@ -87,32 +87,20 @@ class PhysicalMvpHardeningTests(unittest.TestCase):
         self.assertRegex(card, r"min-height\s*:\s*0")
         self.assertRegex(body, r"overflow\s*:\s*auto")
         self.assertRegex(footer, r"flex\s*:\s*0\s+0\s+auto")
-        # The shell remains viewport-bounded with a fixed or responsive
-        # gutter. The viewport term is the display-scale variable (whose
+        # The shell is exactly the viewport. The viewport term is the display-scale variable (whose
         # fallback is 100dvh): pinning the literal 100dvh here broke when
         # first-run adopted scaled viewports, even though the footer row
         # stayed exactly as bounded as before.
         viewport = r"(?:var\(--ordax-display-scale-viewport-height,\s*100dvh\)|100dvh)"
-        gutter = r"(?:\d+px|var\(--ordax-first-run-gutter\))"
-        self.assertRegex(
-            shell,
-            r"height\s*:\s*min\(\d+px,\s*calc\(" + viewport
-            + r"\s*-\s*" + gutter + r"(?:\s*-\s*" + gutter + r")?\)\)",
-        )
-        self.assertRegex(
-            shell,
-            r"max-height\s*:\s*calc\(" + viewport
-            + r"\s*-\s*" + gutter + r"(?:\s*-\s*" + gutter + r")?\)",
-        )
+        self.assertRegex(shell, r"(?<!-)height\s*:\s*" + viewport + r"\s*;")
+        self.assertRegex(shell, r"max-height\s*:\s*" + viewport + r"\s*;")
 
-        # USB/native First Run is desktop-only: its Meridian rail and content
-        # panel remain the same layout instead of switching to a phone flow.
-        # Height pressure may compact the desktop layout while the rail itself
-        # keeps its steps reachable through its own scroll region.
-        self.assertRegex(shell, r"min-width\s*:\s*900px")
-        self.assertRegex(shell, r"grid-template-columns\s*:\s*var\(--md-rail-width\)\s+minmax\(0,\s*1fr\)")
-        progress = declarations(".ordax-first-run-progress")
-        self.assertRegex(progress, r"overflow\s*:\s*auto")
+        # One centered page for every size: steps, page and closing line are
+        # rows of the shell. Height pressure compacts the page, and the steps
+        # stay reachable through their own scroll region.
+        self.assertRegex(shell, r"grid-template-rows\s*:\s*auto\s+minmax\(0,\s*1fr\)\s+auto")
+        steps = declarations(".ordax-first-run-steps")
+        self.assertRegex(steps, r"overflow-x\s*:\s*auto")
         self.assertRegex(text, r"@media\s*\(max-height:\s*800px\)")
         self.assertNotRegex(text, r"@media\s*\(max-width\s*:")
 

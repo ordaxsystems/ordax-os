@@ -130,7 +130,7 @@ test("both hosts ship the same static semantics and reduced motion stops the spi
       /data-ordax-boot-status role="status" aria-live="polite" aria-atomic="true"/,
       path,
     );
-    assert.match(html, /ordax-boot-spinner" aria-hidden="true"/, path);
+    assert.match(html, /(?:ordax-boot-spinner|ordax-ring)" aria-hidden="true"/, path);
   }
   const css = readFileSync(
     new URL("../system/surface/ui/boot-screen.css", import.meta.url),
@@ -139,4 +139,10 @@ test("both hosts ship the same static semantics and reduced motion stops the spi
   const reduced = css.slice(css.indexOf("prefers-reduced-motion"));
   assert.match(reduced, /\.ordax-boot-spinner \{\s*animation: none;/);
   assert.match(reduced, /\.ordax-boot-progress::after \{\s*animation: none;/);
+  // Native: the ring only turns when neither the system nor the person asked for less motion.
+  const ring = readFileSync(new URL("../system/surface/ui/ring-look.css", import.meta.url), "utf8");
+  const turning = [...ring.matchAll(/[^\n]*ordax-boot-screen[^\n]*animation:[^\n]*/g)];
+  assert.equal(turning.length, 1);
+  assert.match(turning[0][0], /:root:not\(\[data-ordax-motion="reduced"\]\)/);
+  assert.match(ring.slice(0, turning[0].index), /@media \(prefers-reduced-motion: no-preference\) \{\s*$/);
 });

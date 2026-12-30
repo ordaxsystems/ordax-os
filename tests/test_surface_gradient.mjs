@@ -47,15 +47,13 @@ test('inventory: every gradient in ui+workspace is counted', () => {
   const files = [...walk('system/surface/ui'), ...walk('system/surface/workspace')];
   let total = 0;
   for (const f of files) total += (read(f).match(/(?:linear|radial|conic)-gradient\s*\(/g) ?? []).length;
-  assert.ok(total >= 73, `gradient inventory shrank to ${total}`);
+  assert.ok(total >= 70, `gradient inventory shrank to ${total}`);
 });
 
 test('image scrims keep small text at 4.5:1 over a white image', () => {
   // [file, marker, scrim rgb, weakest text rgb, floor %]
   const cases = [
     ['system/surface/ui/central.css', 'linear-gradient(90deg, rgb(14 20 17', [14, 20, 17], hex('#cfc6b8'), 74],
-    ['system/surface/ui/first-run.css', 'linear-gradient(90deg, rgb(9 19 21', [12, 19, 22], hex('#d3cfc4'), 74],
-    ['system/surface/ui/first-run.css', 'linear-gradient(90deg,rgb(7 13 17', [8, 14, 18], hex('#d0ccc1'), 74],
     ['system/surface/ui/tokens.css', '--ordax-wallpaper-scrim: linear-gradient(90deg, rgba(10, 15, 31', [10, 15, 31], hex('#b8c7df'), 74],
   ];
   for (const [file, marker, scrim, text, floor] of cases) {
@@ -65,9 +63,15 @@ test('image scrims keep small text at 4.5:1 over a white image', () => {
     assert.ok(contrast(text, comp(scrim, Math.min(...stops) / 100, WHITE)) >= 4.5,
       `${marker}: muted contrast over white image below 4.5:1`);
   }
-  // Aura scrim is hex-alpha: weakest stop must stay >= 0xbd (74%).
-  const aura = read('system/surface/ui/first-run.css').match(/#070a14([0-9a-f]{2}) 100%/);
-  assert.ok(aura && parseInt(aura[1], 16) >= 0xbd, 'aura scrim weakest stop below 74%');
+  // Loading, first run and lock stand on the ring ground, not on a picture: its muted
+  // text must clear every light at full strength over the lighter end of the ground.
+  const ground = read('system/surface/ui/tokens.css').match(/--ordax-ring-ground:([^;]*);/)[1];
+  assert.doesNotMatch(ground, /url\(/);
+  const lights = [...ground.matchAll(/rgb\((\d+) (\d+) (\d+) \/ (\d+)%\)/g)];
+  assert.equal(lights.length, 3);
+  let lit = hex('#06231f');
+  for (const [, r, g, b, a] of lights) lit = comp([+r, +g, +b], a / 100, lit);
+  assert.ok(contrast(hex('#c3d0cf'), lit) >= 4.5, `muted on the lit ground ${contrast(hex('#c3d0cf'), lit)}`);
 });
 
 test('hero overlay and spaces cover floors hold in both themes', () => {
@@ -83,8 +87,8 @@ test('hero overlay and spaces cover floors hold in both themes', () => {
     '.md-spaces-hero.has-cover .md-spaces-hero-identity::before');
   assert.ok(Math.min(...spaces) >= 94, `spaces cover scrim ${spaces}`);
   // md-muted needs 94% surface over black (light) / 82% over white (dark).
-  assert.ok(contrast(hex('#676b63'), comp(hex('#fffcf7'), 0.94, BLACK)) >= 4.5);
-  assert.ok(contrast(hex('#b2bcaf'), comp(hex('#29332c'), 0.94, WHITE)) >= 4.5);
+  assert.ok(contrast(hex('#676b63'), comp(hex('#fbfcfa'), 0.94, BLACK)) >= 4.5);
+  assert.ok(contrast(hex('#abbfbf'), comp(hex('#0c272e'), 0.94, WHITE)) >= 4.5);
 });
 
 test('space cards, ready tiles and tinted radials keep muted text legible', () => {
@@ -97,7 +101,6 @@ test('space cards, ready tiles and tinted radials keep muted text legible', () =
   // Accent tint over the light panel: muted drops below 4.5:1 past 20%.
   for (const [file, marker] of [
     ['system/surface/ui/store.css', 'radial-gradient(ellipse at 90% 35%'],
-    ['system/surface/ui/account.css', 'radial-gradient(circle at 34% 30%'],
   ]) {
     const stops = alphas(read(file), marker);
     assert.ok(stops[0] <= 18, `${marker}: accent tint ${stops[0]}%`);
@@ -109,5 +112,5 @@ test('space cards, ready tiles and tinted radials keep muted text legible', () =
     const stops = alphas(journeys, marker);
     assert.ok(stops[0] <= 50, `${marker}: soft tint ${stops[0]}%`);
   }
-  assert.ok(contrast(hex('#676b63'), comp(hex('#f1ded3'), 0.5, hex('#f4f2ed'))) >= 4.5);
+  assert.ok(contrast(hex('#676b63'), comp(hex('#f8e3c8'), 0.5, hex('#eef3f1'))) >= 4.5);
 });

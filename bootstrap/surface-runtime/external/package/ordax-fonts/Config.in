@@ -1,0 +1,8 @@
+config BR2_PACKAGE_ORDAX_FONTS
+	bool "ordax-fonts (colour emoji and CJK fallback)"
+	help
+	  Two fallback fonts DejaVu lacks, the lightest that cover them:
+	  Twemoji Mozilla (colour emoji, vector COLR, 1.5 MB) and
+	  Droid Sans Fallback (Chinese, Japanese kana and Korean,
+	  3.5 MB). Noto Color Emoji and Noto Sans CJK, the usual picks,
+	  are 5 to 11 MB and 19 MB.

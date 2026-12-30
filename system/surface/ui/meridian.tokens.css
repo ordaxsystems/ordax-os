@@ -4,26 +4,26 @@
 [data-meridian], [data-meridian] [data-material-preview] {
   --md-focus-clip-room:6px;
   overflow-wrap: anywhere;
-  --md-canvas:#f4f2ed;
-  --md-surface:#fffcf7;
-  --md-subtle:#eae7df;
-  --md-ink:#282c29;
+  --md-canvas:#eef3f1;
+  --md-surface:#fbfcfa;
+  --md-subtle:#dfe9e6;
+  --md-ink:#12292d;
   /* #5d6159: muted text on --md-subtle was 4.40:1 (#676b63), below
      WCAG AA 4.5:1 for normal text; now 5.12:1 on subtle, 5.65:1 canvas. */
-  --md-muted:#5d6159;
-  --md-border:#dcded4;
+  --md-muted:#4a5f62;
+  --md-border:#cbd8d5;
   --md-surface-alt:var(--md-subtle);
   --md-border-strong:color-mix(in srgb,var(--md-border) 50%,var(--md-ink));
   --md-clay-soft:var(--md-accent-soft);
-  --md-accent:#a44426;
-  --md-accent-hover:#87351f;
-  --md-accent-soft:#f1ded3;
+  --md-accent:#9a4f0c;
+  --md-accent-hover:#7d3f08;
+  --md-accent-soft:#f8e3c8;
   --md-accent-text:#fffaf5;
-  --md-rail:#272e2b;
-  --md-rail-text:#e8e9df;
-  --md-rail-muted:#b4bcb3;
-  --md-rail-border:#747a72;
-  --md-rail-selected:#3e4840;
+  --md-rail:#04161f;
+  --md-rail-text:#eef3ee;
+  --md-rail-muted:#adc0c0;
+  --md-rail-border:#5d7c80;
+  --md-rail-selected:#17393f;
   --md-sage:#45674a;
   /* Switch off-track: hairline border measured 1.33:1 (light) / 1.55:1 (dark)
      against the panel, so the off state vanished. Muted at 75% clears 3:1
@@ -50,7 +50,23 @@
   --md-desktop-shortcut-label:#f6f3e7de;
   --md-desktop-wordmark:#263a2e;
   --md-desktop-edge:#28382f20;
-  --md-focus:#296680;
+  --md-focus:#1f6a80;
+  /* The room behind everything: light over deep water. Windows open in it. */
+  --md-backdrop:radial-gradient(70% 60% at 90% 92%,rgb(20 92 52 / 14%),transparent 74%),radial-gradient(76% 70% at 6% 8%,rgb(8 88 140 / 12%),transparent 76%),var(--md-canvas);
+  /* App pictures: white drawing on a full color, >=4.5:1 in both schemes. */
+  --md-tile-ink:#ffffff;
+  --md-tile-neutral:#54646b;
+  --md-tile-blue:#1e6fd9;
+  --md-tile-orange:#a8630a;
+  --md-tile-olive:#7a6610;
+  --md-tile-teal:#17786a;
+  --md-tile-red:#b5452c;
+  --md-tile-violet:#6a4bc4;
+  /* The field where one asks, searches or types an address. */
+  --md-field:#ffffff;
+  --md-field-ink:#1c2422;
+  --md-field-muted:#5d6663;
+  --md-field-glow:rgb(154 79 12 / 16%);
   --md-shadow:0 20px 70px #252e2938;
   --md-shadow-small:0 3px 12px #252e291f;
   --md-window-edge:color-mix(in srgb,var(--md-accent) 38%,var(--md-border));
@@ -58,8 +74,8 @@
   --md-chrome-active:color-mix(in srgb,var(--md-surface) 75%,var(--md-accent-soft));
   /* rem geometry follows the shared display/text scale across Web and Native. */
   --md-radius-xs:.25rem;
-  --md-radius-small:.5625rem;
-  --md-radius:1rem;
+  --md-radius-small:.75rem;
+  --md-radius:1.125rem;
   --md-radius-large:1.5rem;
   --md-space-1:.25rem;
   --md-space-2:.5rem;
@@ -108,13 +124,12 @@
   /* Rail utility targets are a physical CSS-pixel contract, independent of
      the product's 13px body type scale and any host font preference. */
   --md-sidebar-utility-size:44px;
-  --ordax-window-titlebar-height:3.375rem;
-  --ordax-window-titlebar-padding:.25rem .75rem .25rem .9375rem;
-  --ordax-window-mark-size:2.125rem;
-  --ordax-window-control-size:2.75rem;
+  --ordax-window-titlebar-height:2.75rem;
+  --ordax-window-titlebar-padding:0 .5rem 0 1rem;
+  --ordax-window-mark-size:1.625rem;
+  --ordax-window-control-size:2.5rem;
   --md-window-radius:.875rem;
-  --md-window-title-size:.875rem;
-  --md-window-subtitle-size:.6875rem;
+  --md-window-title-size:.9375rem;
   --md-window-control-glyph-size:1rem;
   --ordax-window-width:clamp(52.5rem,60vw,96rem);
   --ordax-window-gutter:clamp(2rem,3vw,6rem);
@@ -144,36 +159,39 @@
 [data-meridian][data-ordax-motion="reduced"],
 [data-ordax-motion="reduced"] [data-meridian] [data-material-preview] { --md-duration:0ms; }
 [data-meridian][data-theme="dark"], [data-meridian][data-theme="native"], [data-meridian][data-ordax-theme="dark"], [data-meridian][data-material="ink"], [data-meridian] [data-material-preview="ink"] {
-  --md-canvas:#202824;
-  --md-surface:#29332c;
-  --md-subtle:#333e35;
-  --md-ink:#eeeede;
-  --md-muted:#b2bcaf;
-  --md-border:#465045;
-  --md-accent:#edaa87;
-  --md-accent-hover:#f7c2a1;
-  --md-accent-soft:#513d30;
-  --md-accent-text:#28251e;
-  --md-rail:#17211b;
-  --md-rail-text:#e8e9df;
-  --md-rail-muted:#b4bcb3;
-  --md-rail-border:#6b7468;
-  --md-rail-selected:#334735;
-  --md-sage:#bdd5a8;
-  --md-sage-soft:#394b32;
-  --md-blue:#adcddb;
-  --md-blue-soft:#2e4652;
-  --md-amber:#dec994;
-  --md-amber-soft:#4b412b;
-  --md-rose:#e8b5c1;
-  --md-rose-soft:#4d3541;
-  --md-slate:#c2cabe;
-  --md-slate-soft:#3b463b;
-  --md-danger:#f3b5ad;
-  --md-danger-soft:#4e3430;
-  --md-focus:#b4dbe3;
+  --md-canvas:#061a20;
+  --md-surface:#0c272e;
+  --md-subtle:#15363d;
+  --md-ink:#f3f4ee;
+  --md-muted:#abbfbf;
+  --md-border:#2a4a50;
+  --md-accent:#f4b26a;
+  --md-accent-hover:#ffcb92;
+  --md-accent-soft:#3d3423;
+  --md-accent-text:#2a1704;
+  --md-rail:#04161f;
+  --md-rail-text:#eef3ee;
+  --md-rail-muted:#adc0c0;
+  --md-rail-border:#5d7c80;
+  --md-rail-selected:#17393f;
+  --md-sage:#94d8ab;
+  --md-sage-soft:#173f30;
+  --md-blue:#92c6ee;
+  --md-blue-soft:#143a56;
+  --md-amber:#f0cf87;
+  --md-amber-soft:#463a1a;
+  --md-rose:#f0b6c8;
+  --md-rose-soft:#4a2b3b;
+  --md-slate:#bdcccc;
+  --md-slate-soft:#1e3b41;
+  --md-danger:#ffb3a7;
+  --md-danger-soft:#552820;
+  --md-focus:#a5dfee;
+  --md-backdrop:radial-gradient(70% 60% at 90% 92%,rgb(20 92 52 / 55%),transparent 74%),radial-gradient(76% 70% at 6% 8%,rgb(8 58 104 / 60%),transparent 76%),var(--md-canvas);
+  --md-field:#f7f5ef;
+  --md-field-glow:rgb(244 160 80 / 24%);
   --md-shadow:0 24px 80px #0009;
-  --md-shadow-small:0 3px 12px #0004;
+  --md-shadow-small:0 3px 12px #0005;
   color-scheme:dark;
 }
 
@@ -280,6 +298,19 @@
     --md-desktop-wordmark: CanvasText;
     --md-desktop-edge: CanvasText;
     --md-focus: Highlight;
+    --md-backdrop: Canvas;
+    --md-tile-ink: CanvasText;
+    --md-tile-neutral: Canvas;
+    --md-tile-blue: Canvas;
+    --md-tile-orange: Canvas;
+    --md-tile-olive: Canvas;
+    --md-tile-teal: Canvas;
+    --md-tile-red: Canvas;
+    --md-tile-violet: Canvas;
+    --md-field: Field;
+    --md-field-ink: FieldText;
+    --md-field-muted: CanvasText;
+    --md-field-glow: transparent;
     --md-shadow: none;
     --md-shadow-small: none;
     --md-window-edge: CanvasText;
@@ -353,7 +384,7 @@
 :where([data-meridian] button) { background: transparent; border: 0; }
 /* One look for every action inside an app window: it must read as a button
    before the pointer finds it, and be easy to hit on a small touchpad. */
-.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"]) {
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"], [class*="-icon"]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -369,16 +400,19 @@
   line-height: 1.2;
   cursor: pointer;
 }
-.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"]):hover:not(:disabled) {
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"], [class*="-icon"]):hover:not(:disabled) {
   border-color: var(--md-accent);
   background: var(--md-accent-soft);
 }
-.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"]):is([class*="primary"], [data-primary], [type="submit"], .ordax-store-action) {
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"], [class*="-icon"]):is([class*="primary"], [data-primary], [type="submit"], .ordax-store-action) {
   border-color: var(--md-accent);
   background: var(--md-accent);
   color: var(--md-accent-text);
 }
-.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"]):disabled {
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"], [class*="-icon"]):is([class*="primary"], [data-primary], [type="submit"], .ordax-store-action):hover:not(:disabled) {
+  background: var(--md-accent-hover);
+}
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"], [class*="-icon"]):disabled {
   border-style: dashed;
   background: transparent;
   color: var(--md-muted);
@@ -402,7 +436,7 @@
 
 /* Meridian placeholder policy: muted token at full opacity (see tokens.css). */
 [data-meridian] :is(input, textarea)::placeholder {
-  color: var(--md-muted);
+  color: var(--ordax-placeholder, var(--md-muted));
   opacity: 1;
 }
 [data-meridian] progress,[data-meridian] meter{display:block;width:100%;height:.375rem;border:0;border-radius:999px;background:var(--md-subtle);accent-color:var(--md-accent)}

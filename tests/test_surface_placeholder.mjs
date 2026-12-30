@@ -8,7 +8,7 @@ const read = (rel) => readFileSync(join(root, rel), "utf8");
 
 const owners = [
   ["system/surface/ui/tokens.css", /input::placeholder,\s*textarea::placeholder\s*\{[^}]*color:\s*var\(--ordax-muted\);[^}]*opacity:\s*1;/],
-  ["system/surface/ui/meridian.tokens.css", /\[data-meridian\] :is\(input, textarea\)::placeholder\s*\{[^}]*color:\s*var\(--md-muted\);[^}]*opacity:\s*1;/],
+  ["system/surface/ui/meridian.tokens.css", /\[data-meridian\] :is\(input, textarea\)::placeholder\s*\{[^}]*color:\s*var\(--ordax-placeholder, var\(--md-muted\)\);[^}]*opacity:\s*1;/],
   ["system/surface/workspace/components/store/presentation/styles.css", /input::placeholder,textarea::placeholder\{\s*color:var\(--md-muted\);\s*opacity:1\s*\}/],
 ];
 
@@ -64,8 +64,8 @@ test("muted placeholder tokens stay readable at full opacity", () => {
   // Dark muted on dark surface, light/HC muted on light surface, md pairs.
   assert.ok(ratio(ordaxMuted[0], "#121b2d") >= 4.5, ordaxMuted[0]);
   assert.ok(ratio(ordaxMuted[1], "#f1f6fd") >= 4.5, ordaxMuted[1]);
-  assert.ok(ratio(mdMuted[0], "#fffcf7") >= 4.5, mdMuted[0]);
-  assert.ok(ratio(mdMuted[1], "#29332c") >= 4.5, mdMuted[1]);
+  assert.ok(ratio(mdMuted[0], "#fbfcfa") >= 4.5, mdMuted[0]);
+  assert.ok(ratio(mdMuted[1], "#0c272e") >= 4.5, mdMuted[1]);
 });
 
 test("placeholder sites keep a label or aria-label, never placeholder alone", () => {

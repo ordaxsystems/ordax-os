@@ -156,6 +156,17 @@ function recoverWorkspaceWindows(workspace, capabilityIds, appCatalog) {
   return windows;
 }
 
+// Reading panels keep nothing open worth bringing back: one the owner had
+// already put away used to return at every start, forever, as a parked window.
+const PARKED_PANELS = new Set(["settings", "store", "account", "system"]);
+
+function withoutParkedPanels(area) {
+  return {
+    ...area,
+    windows: area.windows.filter((item) => !(item.minimized && PARKED_PANELS.has(item.appId))),
+  };
+}
+
 function recoverArea(area, capabilityIds, appCatalog) {
   const windows = recoverWorkspaceWindows(area, capabilityIds, appCatalog);
   const highestOrdinal = windows.reduce(
@@ -213,7 +224,7 @@ export function createSurfaceState(snapshot, preferenceSeed = {}, workspaceSeed 
     capabilityIds: safeSnapshot.capabilityIds,
     activeAreaId: workspace.activeAreaId,
     nextAreaOrdinal: workspace.nextAreaOrdinal,
-    areas: workspace.areas.map((area) => recoverArea(area, safeSnapshot.capabilityIds, appCatalog)),
+    areas: workspace.areas.map((area) => recoverArea(withoutParkedPanels(area), safeSnapshot.capabilityIds, appCatalog)),
     preferences,
   });
 }
@@ -284,7 +295,10 @@ export function reduceSurfaceState(state, action, appCatalog = defaultAppRuntime
         launcherOpen: false,
         activeAreaId: workspace.activeAreaId,
         nextAreaOrdinal: workspace.nextAreaOrdinal,
-        areas: workspace.areas.map((area) => recoverArea(area, state.capabilityIds, appCatalog)),
+        areas: workspace.areas.map((area) => recoverArea(
+          // A record another live instance just saved is adopted as it is.
+          action.opening ? withoutParkedPanels(area) : area, state.capabilityIds, appCatalog,
+        )),
       });
     }
     case "preferences.restore": {

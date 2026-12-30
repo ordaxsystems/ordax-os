@@ -132,7 +132,7 @@ export function createSurfaceBootScreen(documentObject = globalThis.document) {
         if (view && view.getComputedStyle(element).position !== "fixed") {
           Object.assign(element.style, {
             position: "fixed", inset: "0", zIndex: "10000", display: "grid",
-            placeItems: "center", background: "#f4f2ed", color: "#1c1a17",
+            placeItems: "center", background: "#eef3f1", color: "#1c1a17",
             fontFamily: "system-ui, sans-serif", textAlign: "center",
           });
         }

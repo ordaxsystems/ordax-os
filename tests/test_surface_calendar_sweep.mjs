@@ -14,6 +14,8 @@ const ALLOWED = new Map([
   // Owner-direct local calendar/contacts controls, backed by the
   // calendarContacts port in owner-direct.mjs (verified below).
   ["system/surface/ui/calendar-contacts-controls.mjs", /calendar|agenda|compromisso|appointment/i],
+  // Its page among the System tools.
+  ["system/surface/ui/system-tools.mjs", /calendar/],
   // Fictional, opt-in Space presentation example (featured app id only).
   ["system/surface/ui/spaces/presentation/examples.mjs", /"calendar"/],
   // Honest unavailable state: no authorized agenda in this session.

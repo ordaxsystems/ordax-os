@@ -61,7 +61,7 @@ class IndependentBaseTest(unittest.TestCase):
     def test_qemu_direct_initramfs_memory_budget_is_explicit_per_profile(self):
         qemu_proof = self._load_qemu_proof()
         self.assertEqual(qemu_proof.qemu_memory_mib("minimal"), 384)
-        self.assertEqual(qemu_proof.qemu_memory_mib("owner-development"), 768)
+        self.assertEqual(qemu_proof.qemu_memory_mib("owner-development"), 1024)
         self.assertEqual(qemu_proof.qemu_memory_mib("stable-mvp"), 768)
         with self.assertRaises(qemu_proof.BaseError):
             qemu_proof.qemu_memory_mib("unknown")

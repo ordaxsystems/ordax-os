@@ -29,7 +29,10 @@ class OwnerUsbSuperblockSealTests(unittest.TestCase):
         seal = extract_function(source, "owner_usb_seal_root_for_power")
         restore = extract_function(source, "owner_usb_restore_root_after_abort")
         self.assertIn('sys=/sys/class/block/$name', root)
-        self.assertIn('[ "$partition" = 2 ] && [ "$removable" = 1 ]', root)
+        self.assertIn('[ "$partition" = 2 ] && [ "$removable" = "$expected_removable" ]', root)
+        # Only the boot entry of the copy on the internal disk may accept one.
+        self.assertIn("expected_removable=1\n", root)
+        self.assertIn('cmdline_value ordax.root 2>/dev/null || true)" != internal ] || expected_removable=0', root)
         self.assertIn('[ "$root_id" = "$device_id" ]', root)
         self.assertIn('[ -b "$device" ]', root)
         self.assertIn('ordax-usb-mountattr superblock-ro "$device" /', seal)

@@ -46,7 +46,7 @@
 .ordax-product-sidebar button:focus-visible { outline: 2px solid var(--ordax-focus); outline-offset: 2px; }
 @container sidebar-chrome (max-width: 100px) {
   [data-sidebar-slot="brand"] :is(.brand, .ordax-brand) { justify-content: center; width: 100%; gap: 0; }
-  [data-sidebar-slot="brand"] :is(.brand-wordmark, .ordax-brand-word) { display: none; }
+  [data-sidebar-slot="brand"] .brand-wordmark { display: none; }
   .meridian-nav-label { display: none !important; }
   :is(.ordax-rail-button, .os-nav-item) { justify-content: center !important; padding-inline: 0 !important; }
   :is(.ordax-rail-button, .os-nav-item) > span:not(.ordax-rail-icon) { display: none; }

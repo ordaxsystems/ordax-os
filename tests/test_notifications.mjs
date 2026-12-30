@@ -208,7 +208,7 @@ test("notification draft and policy validate bounded sources and app destination
   );
 });
 
-test("notification source catalog exposes only the real integrated producer", () => {
+test("notification source catalog exposes only the real integrated producers", () => {
   assert.deepEqual(listNotificationSources(), [
     {
       id: SYSTEM_UPDATES_NOTIFICATION_SOURCE_ID,
@@ -216,6 +216,13 @@ test("notification source catalog exposes only the real integrated producer", ()
       label: "Sistema",
       topic: "Atualizações",
       description: "Avisos de atualização aplicada, falha, rollback e atualização de base pendente.",
+    },
+    {
+      id: "system-resources",
+      appId: "system",
+      label: "Sistema",
+      topic: "Memória, disco e bateria",
+      description: "Avisos quando memória, disco ou bateria estão acabando, ou o computador esquenta ou trabalha no limite.",
     },
   ]);
 });
@@ -496,4 +503,16 @@ test("a throwing notification subscriber breaks neither publish nor other subscr
   assert.ok(entry.id);
   assert.deepEqual(seen, [1]);
   assert.equal(runtime.getSnapshot().entries.length, 1);
+});
+
+test("a newer applied update replaces the unread older one, and nothing else", () => {
+  let clock = 1;
+  const center = createNotificationsRuntime({ now: () => clock++ });
+  const applied = (deliveryNumber) => ({
+    sourceId: "system-updates", level: "success", title: "Atualização aplicada", message: `Entrega ${deliveryNumber}`,
+    presentation: { id: "system-updates.applied", values: { deliveryNumber } }, destination: { appId: "system", target: "updates" },
+  });
+  center.publish({ sourceId: "owner-reminder", level: "info", title: "Lembrete", message: "Testar o pendrive" });
+  for (const number of [1, 2, 3]) center.publish(applied(number));
+  assert.deepEqual(center.getSnapshot().entries.map(({ message }) => message), ["Entrega 3", "Testar o pendrive"]);
 });

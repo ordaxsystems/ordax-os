@@ -99,7 +99,10 @@ class BrowserSessionIntegrationContractTests(unittest.TestCase):
         self.assertIn("self.activate_browser_session()", NAVIGATION.read_text(encoding="utf-8"))
         self.assertIn('context.connect("download-started", self.download_started)', external)
         self.assertNotIn("register_script_message_handler", external)
-        self.assertNotIn("get_user_content_manager", external)
+        # The page's own manager only ever receives the network filter.
+        self.assertEqual(external.count("get_user_content_manager()"),
+                         external.count("get_user_content_manager().add_filter(self._filter)"))
+        self.assertNotIn("add_script", external)
 
     def test_browser_restore_has_failure_rollback_before_any_session_write(self):
         host = HOST.read_text(encoding="utf-8")

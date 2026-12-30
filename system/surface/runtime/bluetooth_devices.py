@@ -1,7 +1,7 @@
 """Owner Bluetooth pairing via bluetoothctl. The client alone is not
-Bluetooth: the Surface launcher starts the system bus and bluetoothd
-inside the runtime chroot before the host server, and this provider
-talks to that daemon. Bounded, fail-soft, honest unavailable reasons; no
+Bluetooth: ``on_demand_services`` starts the system bus and bluetoothd
+inside the runtime chroot on the first request, and this provider talks
+to that daemon. Bounded, fail-soft, honest unavailable reasons; no
 account or grant in the owner's path. Pairing confirms on the device
 itself; this provider never auto-accepts unknown pairing requests.
 """
@@ -12,6 +12,8 @@ import re
 import shutil
 import subprocess
 from typing import Any, Callable
+
+from on_demand_services import ensure_bluetooth
 
 BLUETOOTH_SCHEMA = "ordax.bluetooth-devices/1"
 MAC = re.compile(r"^[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}$")
@@ -62,14 +64,20 @@ def _parse_devices(text: str) -> list[dict[str, Any]]:
 class BluetoothProvider:
     def __init__(self, *, binary: str | None = None,
                  runner: Callable[..., Any] = subprocess.run,
-                 environ: dict[str, str] | None = None):
+                 environ: dict[str, str] | None = None,
+                 ensure_daemon: Callable[[], bool] | None = None):
         self.environ = dict(os.environ if environ is None else environ)
         self.binary = binary or shutil.which("bluetoothctl", path=self.environ.get("PATH"))
         self.runner = runner
+        self.ensure_daemon = ensure_daemon or (
+            ensure_bluetooth if runner is subprocess.run else lambda: True)
 
     def _run(self, args: list[str], timeout: float = 10.0) -> Any:
         if not self.binary:
             raise FileNotFoundError("bluetoothctl is not installed")
+        if not self.ensure_daemon():
+            # bluetoothctl would wait ten seconds for a daemon that cannot run.
+            raise OSError("bluetoothd is not running")
         env = {k: v for k, v in self.environ.items()
                if k in {"PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
                          "DBUS_SYSTEM_BUS_ADDRESS"}}

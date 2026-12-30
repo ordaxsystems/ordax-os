@@ -119,8 +119,6 @@ class PowerQuiescenceTests(unittest.TestCase):
                 "NETWORK_BROKER_PID=$!",
                 "/bin/busybox sleep 30 >>\"$HOST_LOG\" 2>&1 &",
                 "TIME_SYNC_PID=$!",
-                "BLUETOOTH_DAEMON_PID=''",
-                "DBUS_SYSTEM_PID=''",
                 "POWER_BROKER_PID=''",
                 "KEYBOARD_SESSION_RESTART_BROKER_PID=''",
                 "GRAPHICS_PID=''",

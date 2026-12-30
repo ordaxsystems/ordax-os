@@ -8,7 +8,7 @@ Não prova: reuso de objeto em cache/R2, imagem de distribuição completa, escr
 
 `bootstrap/surface-runtime/` is the only producer of the verified Surface EROFS. The exact source identity is computed by `tools/ci/independent_surface_component_cache.py` from the builder, Buildroot source/configuration, kernel headers and pinned environment.
 
-The canonical producer workflow is `.github/workflows/independent-surface-runtime.yml`. The artifact is consumed only after its SHA-256, source commit, provenance and manifest are checked by the receiving OS build/proof.
+The canonical producer workflow is `.github/workflows/independent-surface-runtime.yml`. Both it (on `main`) and `dev-base-channel.yml` compile through `.github/workflows/surface-compile-attempt.yml`. The artifact is consumed only after its SHA-256, source commit, provenance and manifest are checked by the receiving OS build/proof.
 
 ## Cache policy
 
@@ -19,6 +19,19 @@ The canonical producer workflow is `.github/workflows/independent-surface-runtim
 5. Never restore by a loose prefix or re-label an artifact from another source commit.
 
 The producer builds in a bounded environment, restores the original Buildroot configuration, emits provenance and verifies the resulting EROFS before publishing. Cache hits do not skip verification.
+
+## A cold build spans several jobs
+
+A cold Surface (host and target LLVM, then WebKitGTK) needs more than six hours on a hosted runner, the limit of one job. `surface-compile-attempt.yml` is one bounded attempt; callers chain two or three. Rules:
+
+- Every attempt compiles in the same absolute workspace, `$RUNNER_TEMP/ordax-independent-surface-build`. Absolute paths reach the compiler, so a random workspace turns every restored object into a miss.
+- An attempt that runs out of the builder's own time budget saves its compiler cache and reports `ready=false`; the next one continues. Any other failure stops the chain.
+- The compiler cache is saved for unfinished builds, and once (`-complete`) for a finished one. It is capped at 3 GiB. It speeds up compilation and never vouches for artifact bytes.
+- The Base job only restores and verifies. It never compiles the Surface.
+
+The kernel configuration, patches and modules are not Surface inputs. The kernel **version** is: Buildroot builds the toolchain against that version's headers.
+
+A push that changes no Base bytes still publishes when `main` owes one (a failed or replaced earlier run). `tools/ci/dev_base_publication_debt.py` asks the resolver the devices use.
 
 ## Symbol sidecar (optional evidence)
 

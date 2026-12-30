@@ -75,18 +75,20 @@ test("the only startup choice is the opening presentation", () => {
 
 test("no settings section is dedicated to startup apps", () => {
   // Sections live in their canonical owner module now; the Settings view
-  // and the navigation search both render/index from it. Exactly nine.
+  // and the navigation search both render/index from it. The whole list.
   const sections = SETTINGS_SECTIONS.map((section) => section.id);
   assert.deepEqual(sections, [
     "appearance",
-    "audio",
     "display",
-    "accessibility",
-    "regional",
+    "audio",
     "network",
-    "intelligence",
-    "security",
+    "devices",
     "notifications",
+    "security",
+    "backup",
+    "regional",
+    "accessibility",
+    "intelligence",
   ]);
   // The canonical section owner is what Settings renders: prove the
   // wiring, then check the real section ids.
@@ -98,6 +100,6 @@ test("no settings section is dedicated to startup apps", () => {
     controls,
     /import \{ SETTINGS_SECTIONS, isSettingsSection as validSettingsSection \} from "..\/..\/services\/surface\/settings-sections\.mjs";/,
   );
-  assert.match(controls, /for \(const section of SETTINGS_SECTIONS\)/);
+  assert.match(controls, /items: SETTINGS_SECTIONS\.map\(/);
   assert.ok(!sections.some((id) => /startup|autostart|login/.test(id)));
 });

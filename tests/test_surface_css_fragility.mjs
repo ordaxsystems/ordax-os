@@ -90,7 +90,9 @@ function allImportant() {
 // - print must drop shell chrome and shadows regardless of screen rules;
 // - the coarse-pointer 16px field floor (virtual keyboard rule) must beat
 //   every component's smaller field size, and the deliberately larger
-//   first-run security field re-asserts its size under the same query.
+//   first-run security field re-asserts its size under the same query;
+// - hiding a button of an owner app that leads nowhere on this device must
+//   beat the display its own component sheet sets on it.
 function isLegitimate(entry) {
   if (entry.context.includes("prefers-reduced-motion")) return true;
   if (entry.context.includes("prefers-reduced-transparency") &&
@@ -107,6 +109,8 @@ function isLegitimate(entry) {
   if (entry.prop === "display" && entry.value === "none" && entry.selector.includes("[hidden]")) return true;
   if (entry.file === "system/surface/ui/sidebar-layout.css" && entry.context.includes("@container sidebar-chrome")) return true;
   if (entry.file === "system/surface/ui/surface.css" && entry.prop === "--ordax-window-offset") return true;
+  if (entry.file === "system/surface/ui/central.css" && entry.prop === "display" && entry.value === "none" &&
+      entry.selector.startsWith(".ordax-owner-app ") && entry.selector.includes("[data-")) return true;
   if (entry.prop === "font-size" && entry.value === "max(16px, 1em)") return true;
   if (entry.prop === "font-size" && entry.value === "1.5rem" &&
       entry.context.includes("pointer: coarse") &&

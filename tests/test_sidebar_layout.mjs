@@ -81,7 +81,7 @@ test("Web and Native share the Meridian rail destination order and grouping", as
   assert.deepEqual(MERIDIAN_RAIL_DESTINATIONS.filter(item => item.group === "ecossistema").map(item => item.key), ["devices", "store"]);
   assert.match(webConfig, /MERIDIAN_RAIL_DESTINATIONS/);
   assert.match(nativeShell, /MERIDIAN_RAIL_DESTINATIONS/);
-  assert.equal((nativeShell.match(/ICONS\[destination\.glyph\]/g) ?? []).length, 6, "Native home, navigation, and overflow menu use canonical Meridian glyph metadata, including their unavailable-destination branches");
+  assert.equal((nativeShell.match(/ICONS\[destination\.glyph\]/g) ?? []).length, 3, "Native home, navigation, and overflow menu use canonical Meridian glyph metadata");
   assert.ok(nativeShell.includes('<p class="meridian-nav-label" data-nav-group-label="ecossistema">${t("desktopShell.groupEcosystem")}</p>'));
   assert.match(sharedSidebarStyles, /\.meridian-workspace \.ordax-product-sidebar \.meridian-native-nav-group \{ display:flex; flex-direction:column; gap:var\(--md-sidebar-nav-gap\);/);
   assert.match(tokens, /--md-sidebar-nav-gap:\.3125rem;/);
@@ -332,9 +332,9 @@ test("Web and Native windows share the Meridian chrome and titlebar control scal
     readFile(new URL("../system/surface/workspace/components/central/window-layer.tsx", import.meta.url), "utf8"),
     readFile(new URL("../system/surface/ui/surface.mjs", import.meta.url), "utf8"),
   ]);
-  assert.ok(tokens.includes("--ordax-window-titlebar-height:3.375rem"));
-  assert.ok(tokens.includes("--ordax-window-control-size:2.75rem"));
-  assert.ok(tokens.includes("--ordax-window-mark-size:2.125rem"));
+  assert.ok(tokens.includes("--ordax-window-titlebar-height:2.75rem"));
+  assert.ok(tokens.includes("--ordax-window-control-size:2.5rem"));
+  assert.ok(tokens.includes("--ordax-window-mark-size:1.625rem"));
   assert.ok(sharedStyles.includes(":is(.workspace-window,.ordax-window)"));
   assert.ok(sharedStyles.includes('[data-active="false"] {opacity:1'));
   assert.ok(sharedStyles.includes(':is([data-maximized="true"],[data-mode="maximized"])'));

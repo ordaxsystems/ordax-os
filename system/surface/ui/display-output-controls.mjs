@@ -56,7 +56,6 @@ export function mountDisplayOutputControls(container, {
 
   const section = make(documentObject, "section", "ordax-settings-section ordax-settings-display-capability");
   section.append(
-    make(documentObject, "span", "ordax-settings-section-kicker", translate("settings.display.host.kicker")),
     make(documentObject, "h4", "ordax-settings-section-title", translate("settings.display.host.title")),
     make(documentObject, "p", "ordax-settings-section-copy", translate("settings.display.host.description")),
   );
@@ -97,7 +96,8 @@ export function mountDisplayOutputControls(container, {
   examplesButton.type = "button";
   examplesButton.dataset.settingsDisplayExamples = "true";
   controls.append(outputLabel, modeLabel, scaleLabel, actionRow, previewNote);
-  section.append(status, retryButton, controls, examplesButton);
+  section.append(status, retryButton, controls);
+  if (onExamples) section.append(examplesButton);
   container.replaceChildren(section);
 
   const selectedOutput = () => snapshot?.outputs.find((output) => output.id === outputSelect.value) ?? null;

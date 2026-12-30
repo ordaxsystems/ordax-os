@@ -10,7 +10,6 @@ PRODUCT_CONTROL_PLANE_URL=${ORDAX_PRODUCT_CONTROL_PLANE_URL:-}
 PRODUCT_CONTROL_PLANE_CONFIG=$WORKTREE/bootstrap/base-update/owner-development/product-control-plane-origin
 STATE_DIR=${ORDAX_STATE_DIR:-/state/ordax}
 CURRENT_FILE=$STATE_DIR/current-commit
-CHECKOUT_DIRTY_FILE=$STATE_DIR/boot-checkout-dirty
 OWNER_UPDATE_STAGE_TIMEOUT=${ORDAX_STAGE_TIMEOUT_SECONDS:-60}
 ENTRY_PID=""
 TAIL_PID=""
@@ -347,37 +346,13 @@ if [ "$recorded_sha" != "$source_sha" ]; then
     bb mkdir -p "$STATE_DIR" 2>/dev/null || true
     printf '%s\n' "$source_sha" >"$CURRENT_FILE" 2>/dev/null || true
 fi
-case "${ORDAX_BOOT_CHECKOUT_DIRTY:-}" in
-    0) ;;
-    1)
+# Only a manual run scans for local edits. At boot dev-init hands HEAD over
+# and the desktop does not wait seconds of USB reads for a warning.
+if ! is_sha "${ORDAX_BOOT_HEAD_SHA:-}"; then
+    checkout_status=$("$GIT_BIN" -C "$WORKTREE" status --porcelain 2>/dev/null || true)
+    [ -z "$checkout_status" ] || \
         echo "ordax-run: aviso: checkout com edicoes locais; iniciando como esta" >&2
-        ;;
-    *)
-        # dev-init no longer scans synchronously (F2338/P1): its
-        # background probe leaves a HEAD-tagged verdict when it
-        # finishes in time. Consume it only inside a dev-init
-        # handoff (env HEAD present) and only when the tag matches
-        # the SHA being booted; anything else -- manual run, probe
-        # still running, stale or foreign verdict -- falls back to
-        # asking git directly, exactly as before.
-        probe_verdict=""
-        if is_sha "${ORDAX_BOOT_HEAD_SHA:-}"; then
-            probe_verdict=$(read_state_value "$CHECKOUT_DIRTY_FILE")
-        fi
-        case "$probe_verdict" in
-            "$source_sha 1")
-                echo "ordax-run: aviso: checkout com edicoes locais; iniciando como esta" >&2
-                ;;
-            "$source_sha 0")
-                ;;
-            *)
-                checkout_status=$("$GIT_BIN" -C "$WORKTREE" status --porcelain 2>/dev/null || true)
-                [ -z "$checkout_status" ] || \
-                    echo "ordax-run: aviso: checkout com edicoes locais; iniciando como esta" >&2
-                ;;
-        esac
-        ;;
-esac
+fi
 
 prepare_status_log
 resolve_product_control_plane_url
@@ -417,6 +392,13 @@ trap 'forward_signal TERM' TERM
 trap cleanup_runtime EXIT
 
 # The optional service does not participate in boot-health or update gates.
+# Its start reads the whole 568 MB model from the stick: after the first
+# healthy screen, or two minutes, never beside the desktop's own reads.
+first_screen_wait=120
+while [ "$first_screen_wait" -gt 0 ] && process_alive "$ENTRY_PID" && [ ! -s "$UPDATE_RUN_DIR/healthy-sha" ]; do
+    bb sleep 1
+    first_screen_wait=$((first_screen_wait - 1))
+done
 local_ai_lifecycle start
 
 # Observe late signed Aura staging only after the Surface has started.

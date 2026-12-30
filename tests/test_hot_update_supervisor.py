@@ -689,6 +689,13 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
                         env=env, check=True, text=True, capture_output=True,
                     )
                     self.assertEqual(result.stdout, expected)
+                    if expected == "reload:0":
+                        # A Surface served from a release slot cannot be reloaded into new files.
+                        slot = subprocess.run(
+                            ["sh", "-ec", fn + '\nclassify_changes "$1" "$2"\nprintf "%s" "$APPLY_MODE"', "classify", base, head],
+                            env=dict(env, SURFACE_SYSTEM_ROOT="/state/ordax/releases/x/system"),
+                            check=True, text=True, capture_output=True)
+                        self.assertEqual(slot.stdout, "surface-restart")
 
     def test_supervisor_local_commit_gate_and_dirty_quarantine(self):
         text = SYSTEM_SUPERVISOR.read_text(encoding="utf-8")
@@ -1067,7 +1074,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn("Surface heartbeat recovery restart acknowledged healthy state", text)
         self.assertIn("check_owner_initial_surface_health", text)
         self.assertIn("recover_stale_surface_if_needed", text)
-        self.assertIn("    check_for_update", text)
+        self.assertIn("    first_screen_owns_the_disk || check_for_update", text)
 
         recovery = text.split("recover_stale_surface_if_needed() {", 1)[1].split("\n}\n", 1)[0]
         self.assertEqual(recovery.count('stop_surface'), 1)
@@ -1151,10 +1158,10 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn("BASE_PHASE_MESSAGE_IDS", overview)
         self.assertIn("baseUpdatePhase", overview)
         self.assertIn("baseUpdateSha", overview)
-        self.assertIn('t("system.updates.fact.baseProgress")', overview)
+        self.assertIn('add("baseProgress", t(BASE_PHASE_MESSAGE_IDS[updateSnapshot.baseUpdatePhase]', overview)
         self.assertIn("targetSha", overview)
-        self.assertIn('t("system.updates.fact.attempt")', overview)
-        self.assertIn('t("system.updates.fact.diagnostic")', overview)
+        self.assertIn('add("attempt", updateSnapshot.attemptId)', overview)
+        self.assertIn('updateDiagnosticText(updateSnapshot, t)', overview)
         self.assertIn("lastError", overview)
 
     def test_guardian_owns_supervisor_lifetime_without_git_or_network(self):

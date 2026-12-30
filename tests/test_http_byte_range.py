@@ -1,11 +1,15 @@
+import http.client
 import io
+import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "system/surface/runtime"))
 from http_byte_range import (  # noqa: E402
@@ -126,6 +130,89 @@ class NativeMediaStreamTest(unittest.TestCase):
             (root / "escape.mp4").symlink_to(outside)
             with self.assertRaises(OSError):
                 native_host.open_user_media_preview(str(root), "/escape.mp4")
+
+
+class OwnerDevFileTest(unittest.TestCase):
+    """The viewers' files are streamed on the Owner USB and exist nowhere else."""
+
+    def test_streamed_only_with_the_owner_apps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "conta.pdf").write_bytes(b"%PDF-1.7 abc")
+            (root / "a.mp3").write_bytes(b"ID3\x04\x00\x00\x00\x00\x00\x02xx" + b"\xff\xfbsom")
+            (root / "senha.txt").write_bytes(b"x")
+            server = native_host.NativeHostServer(
+                ("127.0.0.1", 0), native_host.NativeHostHandler, user_root=tmp,
+                power_request_path=str(root / "power"), network_session_dir=tmp)
+            server.local_session_locked = False
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+
+            def ask(path, method="GET", **headers):
+                connection = http.client.HTTPConnection(*server.server_address, timeout=5)
+                try:
+                    connection.request(method, f"/__ordax/native/dev-file?path=/{path}", headers=headers)
+                    response = connection.getresponse()
+                    return response.status, response.headers["Content-Type"], response.read()
+                finally:
+                    connection.close()
+
+            try:
+                self.assertEqual(ask("conta.pdf")[0], 404)
+                server.owner_dev_apps = object()
+                self.assertEqual(ask("conta.pdf", "HEAD"), (200, "application/pdf", b""))
+                self.assertEqual(ask("conta.pdf", Range="bytes=9-"), (206, "application/pdf", b"abc"))
+                self.assertEqual(ask("a.mp3"), (200, "audio/mpeg", b"\xff\xfbsom"))
+                self.assertEqual(ask("a.mp3", Range="bytes=2-3"), (206, "audio/mpeg", b"so"))
+                self.assertEqual(ask("senha.txt")[0], 415)
+                self.assertEqual(ask("../conta.pdf")[0], 400)
+            finally:
+                server.shutdown()
+                server.server_close()
+                worker.join(timeout=5)
+
+
+class OwnerDevDataTest(unittest.TestCase):
+    """Notes keeps its data in a drawer apart from the signed apps' store."""
+
+    def test_notes_are_kept_and_nothing_else_is(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            system = Path(__file__).resolve().parents[1] / "system"
+            server = native_host.NativeHostServer(
+                ("127.0.0.1", 0), native_host.NativeHostHandler, user_root=tmp,
+                power_request_path=f"{tmp}/power", network_session_dir=tmp)
+            server.local_session_locked = False
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+
+            def ask(app, body, kind="application/json"):
+                connection = http.client.HTTPConnection(*server.server_address, timeout=5)
+                try:
+                    connection.request("POST", f"/__ordax/native/dev-app-data/{app}", json.dumps(body), {"Content-Type": kind})
+                    response = connection.getresponse()
+                    return response.status, response.read()
+                finally:
+                    connection.close()
+
+            put = {"action": "put", "key": "head", "valueBase64": "b2k=", "expectedRevision": 0}
+            try:
+                self.assertEqual(ask("notes", put)[0], 404)
+                apps = native_host.owner_dev_apps
+                server.owner_dev_apps = apps.create("owner-development", str(system), f"{tmp}/store")
+                with mock.patch.object(apps, "DATA_ROOT", f"{tmp}/data"):
+                    self.assertEqual(ask("notes", put)[0], 200)
+                    self.assertIn(b'"valueBase64"', ask("notes", {"action": "get", "key": "head"})[1])
+                    status, conflict = ask("notes", put)
+                    self.assertEqual((status, json.loads(conflict)["actualRevision"]), (409, 1))
+                    self.assertEqual(ask("notes", {"action": "list", "appId": "files"})[0], 400)
+                    self.assertEqual(ask("notes", put, "text/plain")[0], 400)
+                    self.assertEqual(ask("files", put)[0], 404)
+                    server.local_session_locked = True
+                    self.assertEqual(ask("notes", {"action": "list"})[0], 423)
+            finally:
+                server.shutdown()
+                server.server_close()
+                worker.join(timeout=5)
 
 
 class LanShareRangeTest(unittest.TestCase):

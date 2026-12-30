@@ -32,21 +32,12 @@ test("store toast and feature artwork never intercept clicks", async () => {
   assert.match(ruleBody(css, ".orbital"), /pointer-events:none/);
 });
 
-test("first-run gradient scrim and spaces count never intercept clicks", async () => {
+test("first-run has no overlay to click through and its marks never intercept clicks", async () => {
   const css = await read(FIRST_RUN);
-  assert.match(
-    ruleBody(css, '[data-first-run-step="welcome"]::before'),
-    /pointer-events:none/,
-  );
-  assert.match(
-    ruleBody(css, ':not([data-first-run-step="welcome"])::before'),
-    /pointer-events:none/,
-  );
-  const counts = [...css.matchAll(/([^{}]*ordax-first-run-spaces-count[^{}]*)\{([^{}]*)\}/g)]
-    .filter((match) => match[2].includes("position:absolute"));
-  assert.ok(counts.length >= 2);
-  for (const [, , body] of counts) {
-    assert.match(body.replace(/\s+/g, ""), /pointer-events:none/);
+  // The ground is the overlay's own background: no scrim sits over the page.
+  assert.doesNotMatch(css, /\.ordax-first-run(?:\[[^\]]*\])*::(?:before|after)/);
+  for (const mark of [".ordax-first-run-spaces-count", ".ordax-first-run-space-marker", ".ordax-first-run-field-check"]) {
+    assert.match(ruleBody(css, mark), /pointer-events:none/, mark);
   }
 });
 

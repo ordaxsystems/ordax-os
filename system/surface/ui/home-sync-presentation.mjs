@@ -8,6 +8,10 @@ export function projectHomeSyncStatus(snapshot, sourceState, identity, translate
     return message(sourceState === "loading"
       ? "home.status.loading" : "home.status.unavailable",sourceState);
   }
+  if (identity?.state === "signed-out") {
+    // An account is optional: what stays on this device is not late.
+    return message("home.status.account.signedOut","neutral");
+  }
   // A pending device queue remains relevant even during a session transition;
   // do not suppress queued work just because its remote transport is offline.
   if (snapshot.pendingMutationCount > 0) {
@@ -15,9 +19,6 @@ export function projectHomeSyncStatus(snapshot, sourceState, identity, translate
     const noun = translate(snapshot.pendingMutationCount === 1
       ? "home.status.sync.pendingOne" : "home.status.sync.pendingMany");
     return Object.freeze({text:count+" "+noun,state:"pending"});
-  }
-  if (identity?.state === "signed-out") {
-    return message("home.status.account.signedOut","neutral");
   }
   if (identity?.state !== "signed-in") {
     return message("home.status.unavailable","unavailable");

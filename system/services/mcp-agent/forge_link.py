@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 from datetime import datetime, timezone
 import hashlib
+import importlib
 import json
 import os
 from pathlib import Path
@@ -32,6 +33,10 @@ import sys
 import threading
 import time
 from urllib.parse import urlsplit
+import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "surface/runtime"))
+import owner_ask_remote  # noqa: E402
 
 STATE = Path(os.environ.get("ORDAX_FORGE_DIR", "/ordax/state/ordax/forge"))
 DEVICE_FILE = STATE / "device.json"
@@ -46,7 +51,7 @@ MAX_MESSAGE = 16 * 1024 * 1024
 # Credentials of this machine: the shell can reach them, but a file tool must
 # not carry them into an AI conversation by accident.
 SENSITIVE = re.compile(
-    r"^/(?:state|ordax/state|mnt/ordax-device/state)/ordax/(?:mcp/(?:key|github-token|lan-tls)|forge)(?:/|$)"
+    r"^/(?:state|ordax/state|mnt/ordax-device/state)/ordax/(?:mcp/(?:key|github-token|lan-tls)|forge|credentials)(?:/|$)"
     r"|/etc/shadow|/\.ssh/|wpa_supplicant[^/]*\.conf$|/wifi-credentials")
 
 
@@ -86,6 +91,7 @@ class Machine:
 
     def __init__(self, secret: str = "") -> None:
         self.secret = secret
+        self.mark = importlib.import_module("owner_remote_access").machine_mark()
         self.lock = threading.Lock()
         self.inflight: set[subprocess.Popen] = set()
         self.services: dict[str, dict] = {}
@@ -97,6 +103,7 @@ class Machine:
             "process.list": self.process_list, "process.logs": self.process_logs,
             "process.list_all": self.process_list_all,
             "git.status": self.git_status, "git.log": self.git_log, "git.diff": self.git_diff,
+            owner_ask_remote.TOOL: self.order_from_afar,
         }
 
     def run(self, tool: str, args: dict, timeout_ms: int | None = None) -> object:
@@ -110,6 +117,14 @@ class Machine:
         if tool == "shell.run":
             return handler(args, timeout_ms)
         return handler(args)
+
+    @staticmethod
+    def order_from_afar(args: dict) -> dict:
+        """What the owner asked on another device; the desktop's own rules decide."""
+        try:
+            return owner_ask_remote.deliver(args)
+        except owner_ask_remote.RemoteRefused as exc:
+            raise ToolError("invalid_argument", str(exc)) from None
 
     def clean(self, data: bytes) -> str:
         text = data.decode("utf-8", "replace")
@@ -342,7 +357,8 @@ class Machine:
                            "roots": ["/"], "rootsConfigured": True, "approval": "always",
                            "approvalWaitMs": 120_000, "approvalsPending": 0},
                 "permissions": {"general": True, "destructive": False, "git": True, "publish": False},
-                "info": {"hostname": socket.gethostname(), "platform": "linux"}}
+                "pedido": 1,  # takes the owner's orders from other devices (owner_ask_remote.py)
+                "info": {"hostname": socket.gethostname(), "platform": "linux", "marca": self.mark}}
 
 
 # -------------------------------------------------------------------- transport
@@ -463,6 +479,8 @@ def serve(device: dict, machine: Machine, context: ssl.SSLContext | None = None)
         reply = {"type": "result", "id": call.get("id")}
         try:
             arguments = call.get("args") or {}
+            if call.get("tool") == owner_ask_remote.TOOL and (call.get("caller") or {}).get("role") != "owner":
+                raise ToolError("forbidden", "Só a pessoa dona da conta pede isto, nunca uma IA.")
             result = machine.run(call.get("tool"), arguments, call.get("timeoutMs"))
             reply.update(ok=True, result=result)
         except ToolError as exc:
@@ -502,8 +520,45 @@ def serve(device: dict, machine: Machine, context: ssl.SSLContext | None = None)
         link.close()
 
 
+def another_copy_here(proc: Path = Path("/proc")) -> bool:
+    """A second link of this same machine, as during a desktop restart."""
+    for item in proc.glob("[0-9]*/cmdline"):
+        try:
+            words = item.read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if int(item.parent.name) != os.getpid() and any(word.endswith(b"/forge_link.py") for word in words[:3]):
+            return True
+    return False
+
+
+def split_identity(device: dict, opener=urllib.request.urlopen) -> str:
+    """Give this computer its own name and key; returns the new name.
+
+    One stick started on two computers is one key twice, and each copy drops
+    the other. The one that was dropped asks for an identity of its own. The
+    old key keeps working for the other copy, and stays here if this fails.
+    """
+    pairing = importlib.import_module("owner_remote_access")
+    request = urllib.request.Request(
+        device["relayUrl"].rstrip("/") + "/v1/devices/separar", method="POST",
+        data=json.dumps({"name": pairing.device_name()}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {device['key']}",
+                 "User-Agent": f"ordax-forge-link/{VERSION}"})
+    with opener(request, timeout=20) as response:
+        answer = json.load(response)
+    fresh = {"relayUrl": device["relayUrl"], "name": answer["device"]["name"],
+             "id": answer["device"]["id"], "key": answer["key"]["secret"]}
+    if not all(isinstance(value, str) and value for value in fresh.values()):
+        raise ValueError("resposta incompleta")
+    if load_device() == device:  # the owner may have paired or unpaired meanwhile
+        pairing.store(fresh, STATE)
+    return fresh["name"]
+
+
 def main() -> int:
     backoff = 2
+    born = time.monotonic()
     while True:
         device = load_device()
         if device is None:
@@ -519,6 +574,12 @@ def main() -> int:
                 # Another copy of this same computer took over: do not fight.
                 wait = 600
                 detail = "outra cópia deste computador assumiu a conexão"
+                if not another_copy_here():
+                    try:
+                        detail = f"este computador agora se chama {split_identity(device)}"
+                        wait = 2
+                    except (OSError, ValueError, KeyError, TypeError) as exc:
+                        print(f"ordax-forge-link: sem nome próprio ainda ({type(exc).__name__})", flush=True)
         except Refused:
             wait = 600
             detail = "o Forge recusou este computador; conecte de novo com um código"
@@ -527,7 +588,10 @@ def main() -> int:
         machine.halt()
         write_status("disconnected", detail)
         print(f"ordax-forge-link: {detail}", flush=True)
-        backoff = 2 if time.monotonic() - started > 60 else min(backoff * 2, 60)
+        # Nobody waits a minute to be reachable because the network was late:
+        # the long steps are for a Forge that is down, not for a fresh boot.
+        ceiling = 8 if time.monotonic() - born < 600 else 60
+        backoff = 2 if time.monotonic() - started > 60 else min(backoff * 2, ceiling)
         deadline = time.monotonic() + (wait or backoff)
         # A new pairing must not sit out the long wait of the old key.
         while time.monotonic() < deadline and load_device() == device:

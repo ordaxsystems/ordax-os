@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   NATIVE_HOST_BRIDGE_READY_VALUE,
 } from "../system/adapters/native/host-bridge.mjs";
-import { mountOwnerToolShortcuts } from "../system/adapters/native/owner-tools.mjs";
+import { mountOwnerToolShortcuts, needsChrome } from "../system/adapters/native/owner-tools.mjs";
 
 function fixture(ready) {
   const children = [];
@@ -15,7 +15,7 @@ function fixture(ready) {
     postMessage: (message) => posted.push(JSON.parse(message)),
     document: {
       documentElement: { getAttribute: () => (ready ? NATIVE_HOST_BRIDGE_READY_VALUE : null) },
-      createElement: () => Object.assign(new EventTarget(), { dataset: {}, setAttribute() {} }),
+      createElement: () => Object.assign(new EventTarget(), { dataset: {}, setAttribute() {}, lastElementChild: {} }),
     },
   });
   const announce = () => windowRef.dispatchEvent(
@@ -57,4 +57,68 @@ test("a folder link opens the plain Files window only while the app is not insta
   installed = {};
   click();
   assert.deepEqual(posted, [{ type: "owner-files.open", target: "/Downloads", timeZone: "UTC" }]);
+});
+
+test("once Forge is here it is the browser: the shelf, the assistant and the machine's keys", () => {
+  const { windowRef, posted, announce } = fixture(true);
+  const shell = { dataset: {} };
+  const shelf = { dataset: {} };
+  const root = Object.assign(new EventTarget(), { dataset: {},
+    querySelector: (selector) => (selector === "[data-ordax-shell]" ? shell : null), querySelectorAll: () => [shelf] });
+  windowRef.KeyboardEvent = class extends Event { constructor(type, options) { super(type, options); this.key = options.key; } };
+  const keys = [];
+  windowRef.document.dispatchEvent = (event) => keys.push(event.key);
+  mountOwnerToolShortcuts(windowRef, root);
+  announce();
+  const host = (detail) => windowRef.dispatchEvent(new CustomEvent("ordax-browser-host", { detail }));
+  const link = { closest: (selector) => (selector.includes('"internet"') ? link : null) };
+  const click = () => {
+    const event = new Event("click", { cancelable: true });
+    Object.defineProperty(event, "target", { value: link });
+    root.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const site = () => windowRef.dispatchEvent(new CustomEvent("ordax:open-site", { detail: { url: "https://a.test/" }, cancelable: true }));
+  assert.equal(click(), false);
+  assert.equal(site(), true);
+  assert.deepEqual(posted, []);
+  host({ type: "owner-forge.state", ready: true });
+  assert.equal(root.dataset.forgeBrowser, "true");
+  assert.equal(click(), true);
+  assert.equal(site(), false);
+  assert.deepEqual(posted, [{ type: "owner-forge.open" }, { type: "owner-forge.open", url: "https://a.test/" }]);
+  host({ type: "owner-panel.state", visible: "forge" });
+  assert.deepEqual([shell.dataset.ownerFront, shelf.dataset.front], ["forge", "true"]);
+  host({ type: "owner-panel.state", visible: null });
+  assert.deepEqual([shell.dataset.ownerFront, shelf.dataset.front], ["", "false"]);
+  host({ type: "owner-forge.key", key: "MonBrightnessUp" });
+  assert.deepEqual(keys, ["BrightnessUp"]);
+});
+
+test("Chrome appears only where it can run, tells the download and takes Google's pages", () => {
+  const { windowRef, children, posted, announce, root } = fixture(true);
+  const tell = (detail) => windowRef.dispatchEvent(new CustomEvent("ordax-browser-host", { detail }));
+  const chrome = (state) => tell({ type: "owner-chrome.state", available: true, ready: false, percent: null, failed: false, ...state });
+  mountOwnerToolShortcuts(windowRef, root);
+  chrome({ available: false });
+  announce();
+  assert.equal(children.length, 3);
+  chrome({});
+  const button = children[3];
+  assert.match(button.title, /150 MB/);
+  chrome({ percent: 40 });
+  assert.equal(button.lastElementChild.textContent, "Chrome 40%");
+  chrome({ failed: true });
+  assert.match(button.lastElementChild.textContent, /tentar de novo/);
+  button.dispatchEvent(new Event("click"));
+  tell({ type: "owner-forge.state", ready: true });
+  const site = (url) => windowRef.dispatchEvent(new CustomEvent("ordax:open-site", { detail: { url }, cancelable: true }));
+  site("https://www.youtube.com/");
+  chrome({ ready: true });
+  site("https://www.youtube.com/");
+  site("https://notyoutube.com/");
+  assert.deepEqual(posted, [{ type: "owner-chrome.open" }, { type: "owner-forge.open", url: "https://www.youtube.com/" },
+    { type: "owner-chrome.open", url: "https://www.youtube.com/" }, { type: "owner-forge.open", url: "https://notyoutube.com/" }]);
+  assert.deepEqual(["https://studio.youtube.com/x", "https://accounts.google.com/", "https://google.com.evil.test/", "x"].map(needsChrome),
+    [true, true, false, false]);
 });

@@ -144,25 +144,6 @@ svg {
   gap: 12px;
 }
 
-.ordax-brand-symbol {
-  position: relative;
-  display: block;
-  width: 3.625rem;
-  height: 2.125rem;
-}
-
-.ordax-brand-word {
-  font-family: var(--ordax-font-display);
-  font-size: 2rem;
-  letter-spacing: -0.035em;
-}
-
-.ordax-brand-rule {
-  width: 40px;
-  height: 1px;
-  background: var(--ordax-muted);
-}
-
 .ordax-desktop {
   position: absolute;
   inset: 0;
@@ -381,12 +362,16 @@ kbd {
   font-weight: 760;
 }
 
+.ordax-app-mark > svg {
+  width: 56%;
+  height: 56%;
+}
+
 .ordax-window-title-group {
   min-width: 0;
 }
 
-.ordax-window-title-group .ordax-window-title-text,
-.ordax-window-title-group small {
+.ordax-window-title-group .ordax-window-title-text {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -398,12 +383,6 @@ kbd {
   font-weight: 650;
 }
 
-.ordax-window-title-group small {
-  max-width: 440px;
-  margin-top: 2px;
-  color: var(--ordax-muted);
-  font-size: 0.7rem;
-}
 
 .ordax-window-controls {
   display: flex;
@@ -428,12 +407,6 @@ kbd {
   background: var(--ordax-hover-bg);
   outline: 2px solid var(--ordax-focus);
   outline-offset: 1px;
-}
-
-.ordax-window-close:hover,
-.ordax-window-close:focus-visible {
-  background: var(--ordax-danger-bg);
-  color: var(--ordax-danger);
 }
 
 .ordax-window-body {
@@ -593,10 +566,6 @@ kbd {
   font-size: 1rem;
 }
 
-.ordax-launcher-search input::placeholder {
-  color: var(--ordax-muted);
-}
-
 .ordax-launcher-search:focus-within {
   box-shadow: inset 0 0 0 2px var(--ordax-focus);
 }
@@ -703,7 +672,6 @@ kbd {
 }
 
 .ordax-area-button,
-.ordax-status-action,
 .ordax-running-app {
   min-height: 30px;
   border: 0;
@@ -782,20 +750,6 @@ kbd {
   width: 10px;
   border-radius: 999px;
   background: var(--ordax-accent);
-}
-
-.ordax-status-actions {
-  display: flex;
-  align-items: center;
-}
-
-.ordax-status-action {
-  padding: 0 9px;
-  font-size: 0.7rem;
-}
-
-.ordax-status-action[data-alerting="true"] {
-  color: var(--ordax-accent-strong);
 }
 
 .ordax-system-tray {
@@ -1254,8 +1208,6 @@ button.ordax-tray-item:focus-visible {
 
 .ordax-area-button:hover:not(:disabled),
 .ordax-area-button:focus-visible:not(:disabled),
-.ordax-status-action:hover,
-.ordax-status-action:focus-visible,
 .ordax-running-app:hover,
 .ordax-running-app:focus-visible {
   background: var(--ordax-hover-bg);
@@ -1264,8 +1216,7 @@ button.ordax-tray-item:focus-visible {
   outline-offset: 1px;
 }
 
-.ordax-power-menu,
-.ordax-update-menu {
+.ordax-power-menu {
   left: 50%;
   top: 50%;
 }

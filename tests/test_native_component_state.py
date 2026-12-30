@@ -152,11 +152,11 @@ class NativeComponentStateTests(unittest.TestCase):
         self.assertNotIn("createNativeComponentStateStore", web)
 
         self.assertIn("assertComponentManager", view)
-        self.assertIn('"system.components.releaseMode.componentSlot"', view)
-        self.assertIn('"system.components.releaseMode.gitApp"', view)
-        self.assertIn('"system.components.releaseMode.bundled"', view)
-        self.assertIn('"system.components.version.detail.gitApp"', view)
-        self.assertIn('"system.components.version.detail.bundled"', view)
+        self.assertIn('"system.components.channel.independent"', view)
+        self.assertIn('"system.components.channel.developmentGit"', view)
+        self.assertIn('"system.components.channel.systemBundle"', view)
+        self.assertIn('"system.components.channel.systemBase"', view)
+        self.assertIn("createComponentUpdateScopes(componentSnapshot)", view)
 
 
 if __name__ == "__main__":

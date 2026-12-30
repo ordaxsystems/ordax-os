@@ -103,13 +103,10 @@ write_state() {
 # hand it to ordax-run through the environment; a manual ordax-run
 # (no env) still asks git itself. The full status scan is NOT part
 # of the gate (F2338/P1): it gated nothing and cost seconds of USB
-# time on the critical path. launch_checkout_dirty_probe runs it
-# in background instead and leaves a HEAD-tagged verdict in
-# CHECKOUT_DIRTY_FILE; ordax-run consumes the verdict when it is
-# ready and falls back to its own scan otherwise.
+# time on the critical path. A boot never scans: its only product
+# was a warning, and the Supervisor looks at local edits anyway
+# before every update.
 BOOT_HEAD_SHA=""
-BOOT_CHECKOUT_DIRTY=""
-CHECKOUT_DIRTY_FILE=$STATE_DIR/boot-checkout-dirty
 
 # Deferred hardware initialization (F2343/P2): on the graphical
 # paths the hardware legs (network coldplug + optional modules)
@@ -137,34 +134,6 @@ local_checkout_bootable() {
     # checkout boots as-is: local edits are the owner's work, not a
     # boot blocker, so the scan's only product was a warning, and
     # it cost seconds of USB time on the critical path.
-    # BOOT_CHECKOUT_DIRTY stays empty (unknown); the deferred probe
-    # answers it in background and ordax-run consumes the verdict
-    # or scans itself, exactly as it already did when the env was
-    # absent.
-    BOOT_CHECKOUT_DIRTY=""
-    return 0
-}
-
-# Deferred dirty-checkout probe (F2338/P1): launched in background
-# the moment a checkout verifies, while hardware initialization
-# runs. The verdict -- "<HEAD sha> 0|1" -- lands in
-# CHECKOUT_DIRTY_FILE through a tmp+mv so a reader never sees a
-# partial line, tagged with the HEAD it describes so a stale or
-# foreign verdict cannot be consumed for another checkout.
-# Fire-and-forget and fail-soft: a probe that never writes leaves
-# ordax-run to its own scan, the pre-P1 fallback.
-launch_checkout_dirty_probe() {
-    rm -f "$CHECKOUT_DIRTY_FILE" 2>/dev/null || true
-    (
-        probe_status=$(git -C "$WORKTREE" status --porcelain 2>/dev/null || true)
-        if [ -n "$probe_status" ]; then
-            probe_dirty=1
-        else
-            probe_dirty=0
-        fi
-        printf '%s %s\n' "$BOOT_HEAD_SHA" "$probe_dirty" >"$CHECKOUT_DIRTY_FILE.tmp.$$" 2>/dev/null || exit 0
-        mv -f "$CHECKOUT_DIRTY_FILE.tmp.$$" "$CHECKOUT_DIRTY_FILE" 2>/dev/null || true
-    ) >/dev/null 2>&1 &
     return 0
 }
 
@@ -462,6 +431,11 @@ provision_swap_resume() {
     # stick whose hibernate can never activate.
     removable_flag=$(cat "${ORDAX_SYS_DEV_BLOCK:-/sys/dev/block}/$media_majmin/../removable" 2>/dev/null || true)
     [ -n "$removable_flag" ] || removable_flag=$(cat "${ORDAX_SYS_DEV_BLOCK:-/sys/dev/block}/$media_majmin/removable" 2>/dev/null || true)
+    # `noresume` in the boot entry: the initramfs will not look for an image,
+    # so writing one would only cost space and wear.
+    case " $(cat "${ORDAX_CMDLINE_FILE:-/proc/cmdline}" 2>/dev/null || true) " in
+        *" noresume "*) removable_flag=1 ;;
+    esac
     if [ "$removable_flag" = 1 ]; then
         awk -v path="$swap_file" '$1 == path { found=1 } END { exit !found }' \
             "$swaps_file" 2>/dev/null || rm -f "$swap_file" 2>/dev/null || true
@@ -739,7 +713,6 @@ start_local_surface() {
     say 'OrdaX: iniciando a Surface local sem internet...'
     boot_timing_mark surface_start
     if ORDAX_BOOT_HEAD_SHA=${BOOT_HEAD_SHA:-} \
-       ORDAX_BOOT_CHECKOUT_DIRTY=${BOOT_CHECKOUT_DIRTY:-} \
        "$BIN_DIR/ordax-run"; then
         say 'OrdaX: sessao grafica encerrada; manutencao disponivel.'
     else
@@ -1098,7 +1071,6 @@ if [ -s "$PINNED_FILE" ]; then
     current=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
     if is_commit_sha "$pinned" && [ "$current" = "$pinned" ] && [ -x "$WORKTREE/system/entrypoint" ]; then
         BOOT_HEAD_SHA=$current
-        launch_checkout_dirty_probe
         boot_timing_mark checkout_verified
         launch_hardware_init
         start_local_surface pinned-graphical
@@ -1113,7 +1085,6 @@ fi
 # Neither wireless association nor a Git remote is allowed on this path.
 if local_checkout_bootable; then
     current=$BOOT_HEAD_SHA
-    launch_checkout_dirty_probe
     say "Checkout local verificado: $current"
     boot_timing_mark checkout_verified
     launch_hardware_init
@@ -1130,7 +1101,6 @@ if [ -x "$BIN_DIR/ordax-pull" ]; then
     "$BIN_DIR/ordax-pull" || say_err 'OrdaX: aviso: atualizacao automatica falhou; seguindo.'
 fi
 if local_checkout_bootable; then
-    launch_checkout_dirty_probe
     start_local_surface recovered-graphical
 fi
 maintenance_shell

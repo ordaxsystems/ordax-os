@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { SYSTEM_SOURCE_MESSAGES } from "../system/services/i18n/catalog/system.mjs";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
@@ -42,6 +43,9 @@ class FakeElement {
     this.ownText = String(value ?? "");
     for (const child of this.children) child.parent = null;
     this.children = [];
+  }
+  get classList() {
+    return { add: (name) => { this.className = `${this.className ?? ""} ${name}`.trim(); } };
   }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   getAttribute(name) { return this.attributes[name] ?? null; }
@@ -105,6 +109,7 @@ function fakeDocument() {
     activeElement: null,
     body: null,
     createElement(tag) { return new FakeElement(tag, document); },
+    createElementNS(_space, tag) { return new FakeElement(tag, document); },
     addEventListener(name, fn) { (listeners[name] ??= []).push(fn); },
     removeEventListener(name, fn) {
       listeners[name] = (listeners[name] ?? []).filter((item) => item !== fn);
@@ -122,7 +127,7 @@ function localization() {
     getLocale: () => "pt-BR",
     getProfile: () => createLocaleProfile("pt-BR"),
     translate(id, values = {}) {
-      const message = SYSTEM_DIAGNOSTICS_SOURCE_MESSAGES[id];
+      const message = SYSTEM_DIAGNOSTICS_SOURCE_MESSAGES[id] ?? SYSTEM_SOURCE_MESSAGES[id];
       if (typeof message !== "string") throw new TypeError(`unknown ${id}`);
       return message.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
     },
@@ -202,7 +207,7 @@ test("diagnostic copy returns focus to the copy button and announces in a persis
   const env = await mountedCopy();
   const statusBefore = env.status();
   assert.ok(statusBefore, "live region exists before any copy outcome");
-  assert.match(statusBefore.textContent, /preparada/);
+  assert.equal(statusBefore.textContent, "");
   env.copyButton().focus();
   env.clickCopy();
   await tick();

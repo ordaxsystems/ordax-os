@@ -13,9 +13,13 @@ import fcntl
 import os
 import stat
 import sys
+import threading
 from contextlib import contextmanager
 from functools import partial
 
+import owner_dev_apps
+import owner_disk_copy
+import owner_external_disks
 from native_app_data_host import NativeAppDataHostHandler, NativeAppDataHostServer
 from native_app_data_port_bootstrap import (
     DEFAULT_APP_DATA_PORT_BOOTSTRAP_PATH,
@@ -32,10 +36,13 @@ from native_host_server import (
     SURFACE_HOST_RECOVERY_GENERATION,
     ensure_standard_user_directories,
     expected_surface_authority,
+    install_termination_cleanup,
     parse_args,
     read_device_profile,
+    remove_state_temporaries,
     start_telemetry_heartbeat,
 )
+from on_demand_services import resume_paired_bluetooth
 from product_device_runtime import compose_product_device_account_gateway
 
 TRUSTED_STATE_UID = 0
@@ -176,6 +183,12 @@ def _serve_native_host(args) -> int:
         app_data_expected_uid=TRUSTED_STATE_UID,
         app_data_defer_listener_activation=True,
     )
+    server.owner_dev_apps = owner_dev_apps.create(args.distribution_profile, args.directory)
+    if server.owner_dev_apps is not None:
+        server.owner_dev_apps.start()
+        server.external_disks = owner_external_disks.ExternalDisks(args.user_root)
+        threading.Thread(target=server.external_disks.open_windows, name="ordax-windows-disk", daemon=True).start()
+        server.disk_copy = owner_disk_copy.DiskCopy(args.user_root)
 
     if server.account_gateway is not None:
         server.account_gateway = compose_product_device_account_gateway(
@@ -243,6 +256,7 @@ def _serve_native_host(args) -> int:
         server.server_close()
         return 3
 
+    resume_paired_bluetooth()
     telemetry_started = start_telemetry_heartbeat(args.telemetry_config)
     print(
         "ordax-native-host: serving %s on %s:%d; user root=%s; power actions=%s; recovery-generation=%d; telemetry=%s; private-app-data-bindings=%d"
@@ -296,6 +310,9 @@ def main() -> int:
                 DEFAULT_APP_DATA_PORT_BOOTSTRAP_PATH,
                 expected_uid=os.geteuid(),
             )
+            # Sole writer from here on: any unfinished copy is a leftover.
+            remove_state_temporaries()
+            install_termination_cleanup()
             try:
                 return _serve_native_host(args)
             finally:

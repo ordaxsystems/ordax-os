@@ -140,6 +140,9 @@ export function mountNetworkQuickPanel(
   };
 
   const captureInteraction = () => {
+    // A closed panel has no scroll or focus to keep, and asking for its scroll
+    // position forces a layout of the whole page during startup.
+    if (panel.hidden && !focusPasswordRequested) return null;
     const activeElement = documentObject.activeElement;
     const activeInside = activeElement && content.contains(activeElement);
     const passwordInput = content.querySelector("[data-quick-wifi-password]");
@@ -280,7 +283,8 @@ export function mountNetworkQuickPanel(
     }
     content.append(actions);
 
-    if (messageId) {
+    if (messageId && !(managementSnapshot === null
+        && messageId === "network.quick.managementTemporaryUnavailable")) {
       const status = node(documentObject, "p", "ordax-quick-message", t(messageId));
       status.setAttribute("role", "status");
       status.setAttribute("aria-live", "polite");

@@ -91,6 +91,9 @@ SUPERVISOR_POWER_QUIESCED_FILE=$UPDATE_RUN_DIR/supervisor-power-quiesced
 GUARDIAN_LOG=$UPDATE_RUN_DIR/guardian.log
 HOST_POWER_REQUEST=$UPDATE_RUN_DIR/host-power-request
 ACPI_ACTION_SOURCE=$SYSTEM_ROOT/services/power/acpi-button-action.sh
+THERMAL_GUARD_SOURCE=$SYSTEM_ROOT/services/power/thermal-guard.sh
+THERMAL_GUARD=$UPDATE_RUN_DIR/thermal-guard.sh
+THERMAL_GUARD_PID=""
 ACPI_DIR=$UPDATE_RUN_DIR/acpi
 ACPI_BUTTON_PID=""
 ACPI_LISTENER_FAILURES=0
@@ -678,7 +681,10 @@ owner_usb_root_source() {
     [ -f "$sys/partition" ] && [ -f "$sys/dev" ] || return 1
     partition=$(/bin/busybox cat "$sys/partition" 2>/dev/null || true)
     removable=$(/bin/busybox cat "$sys/../removable" 2>/dev/null || true)
-    [ "$partition" = 2 ] && [ "$removable" = 1 ] || return 1
+    # The copy on the machine's own disk is named by its boot entry.
+    expected_removable=1
+    [ "$(cmdline_value ordax.root 2>/dev/null || true)" != internal ] || expected_removable=0
+    [ "$partition" = 2 ] && [ "$removable" = "$expected_removable" ] || return 1
     root_id=$(/bin/busybox awk '$5 == "/" { print $3; exit }' /proc/self/mountinfo 2>/dev/null || true)
     device_id=$(/bin/busybox cat "$sys/dev" 2>/dev/null || true)
     [ -n "$root_id" ] && [ "$root_id" = "$device_id" ] || return 1
@@ -954,6 +960,11 @@ start_acpi_button_listener() {
         # been recycled by an unrelated process.
         wait "$ACPI_BUTTON_PID" 2>/dev/null || true
         ACPI_BUTTON_PID=""
+    elif [ -f "$ACPI_DIR/listener.pid" ]; then
+        # A Guardian that was replaced without stopping its listener leaves it
+        # behind, and every key press or lid close would then count twice.
+        ACPI_BUTTON_PID=$(/bin/busybox cat "$ACPI_DIR/listener.pid" 2>/dev/null || true)
+        stop_acpi_button_listener
     fi
     [ -f "$ACPI_ACTION_SOURCE" ] && [ ! -L "$ACPI_ACTION_SOURCE" ] || return 1
     /bin/busybox acpid --help >/dev/null 2>&1 || return 1
@@ -983,6 +994,7 @@ start_acpi_button_listener() {
         ACPI_BUTTON_PID=""
         return 1
     fi
+    printf '%s\n' "$ACPI_BUTTON_PID" >"$ACPI_DIR/listener.pid" 2>/dev/null || true
     log "physical ACPI power button and lid close now route to Guardian power authority"
 }
 
@@ -996,6 +1008,58 @@ stop_acpi_button_listener() {
     wait "$ACPI_BUTTON_PID" 2>/dev/null || true
     ACPI_BUTTON_PID=""
     ACPI_LISTENER_RETRY_AT=0
+}
+
+thermal_guard_alive() {
+    is_pid "$THERMAL_GUARD_PID" || return 1
+    guard_cmdline=$(/bin/busybox tr '\0' ' ' <"/proc/$THERMAL_GUARD_PID/cmdline" 2>/dev/null || true)
+    case "$guard_cmdline" in *"$THERMAL_GUARD"*) return 0 ;; esac
+    return 1
+}
+
+# By default a fifth of the memory may wait to be written: 3 GB on a 16 GB
+# computer, behind a stick that takes 65 KB/s. Then one save stops everything
+# for minutes. A short queue writes sooner and never blocks for long.
+limit_write_queue() {
+    vm=${ORDAX_VM_ROOT:-/proc/sys/vm}
+    echo 16777216 2>/dev/null >"$vm/dirty_background_bytes" || true
+    echo 67108864 2>/dev/null >"$vm/dirty_bytes" || true
+}
+
+ensure_thermal_guard() {
+    # Runs from tmpfs: an update may replace the release under it, and the
+    # power seal must not find its script open on the ORDAX filesystem.
+    [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
+    [ "$STOPPING" -eq 0 ] || return 0
+    thermal_guard_alive && return 0
+    [ -z "$THERMAL_GUARD_PID" ] || wait "$THERMAL_GUARD_PID" 2>/dev/null || true
+    THERMAL_GUARD_PID=""
+    [ -f "$THERMAL_GUARD_SOURCE" ] && [ ! -L "$THERMAL_GUARD_SOURCE" ] || return 0
+    /bin/busybox cp "$THERMAL_GUARD_SOURCE" "$THERMAL_GUARD" 2>/dev/null || return 0
+    ( cd / && exec /bin/busybox sh "$THERMAL_GUARD" ) </dev/null >/dev/null 2>>"$GUARDIAN_LOG" 8>&- &
+    THERMAL_GUARD_PID=$!
+    log "thermal guard started pid=$THERMAL_GUARD_PID"
+    limit_write_queue
+    return 0
+}
+
+stop_thermal_guard() {
+    if thermal_guard_alive; then
+        kill "$THERMAL_GUARD_PID" >/dev/null 2>&1 || true
+    fi
+    [ -z "$THERMAL_GUARD_PID" ] || wait "$THERMAL_GUARD_PID" 2>/dev/null || true
+    THERMAL_GUARD_PID=""
+}
+
+lid_close_keeps_running() {
+    # Closing the lid suspends only on battery. Plugged in, the owner expects
+    # the machine to stay on, and a USB root may not survive the suspend.
+    # An adapter the kernel cannot see leaves the old behaviour.
+    for supply in "$POWER_SUPPLY_DIR"/*; do
+        [ "$(/bin/busybox cat "$supply/type" 2>/dev/null || true)" = Mains ] || continue
+        [ "$(/bin/busybox cat "$supply/online" 2>/dev/null || true)" = 1 ] && return 0
+    done
+    return 1
 }
 
 ensure_acpi_button_listener() {
@@ -1165,6 +1229,7 @@ perform_host_power_transition() {
     fi
 
     stop_acpi_button_listener
+    stop_thermal_guard
     record_host_power_stage host-agents || true
     if ! terminate_persistent_host_agents; then
         restore_runtime_after_power_failure "$action" "persistent host agent did not quiesce for $action" host-agents-failed
@@ -1260,6 +1325,7 @@ wait_guardian_interval() {
 cleanup() {
     STOPPING=1
     stop_acpi_button_listener || true
+    stop_thermal_guard || true
     terminate_supervisor || true
     close_host_power_channel || true
     rm -f "$SUPERVISOR_PID_FILE" "$GUARDIAN_PID_FILE" >/dev/null 2>&1 || true
@@ -1440,7 +1506,7 @@ trap pid1_exit_guard EXIT
 trap terminate HUP INT TERM
 
 prepare_host_power_channel || fail_closed "host power request channel could not be initialized"
-ensure_acpi_button_listener
+ensure_thermal_guard || true
 write_pid "$GUARDIAN_PID_FILE" "$$" || log "guardian pid file could not be recorded" || true
 log "guardian started pid=$$" || true
 ensure_base_boot_id || fail_closed "boot session id could not be initialized"
@@ -1450,14 +1516,24 @@ consecutive_failures=0
 
 while :; do
     start_supervisor || fail_closed "supervisor script is missing or invalid"
+    # After the supervisor: proving acpid alive takes a full second, which
+    # the desktop must not wait for.
+    ensure_acpi_button_listener
 
     started_at=$(epoch_now)
     stale_restart=0
+    # A notebook without a clock battery gets the real time from the network
+    # seconds after boot, often before the first check below: that jump counts too.
+    case "$started_at" in ''|*[!0-9]*) ;; *) LAST_GUARDIAN_NOW=$started_at ;; esac
 
     while is_pid "$SUPERVISOR_PID" && kill -0 "$SUPERVISOR_PID" >/dev/null 2>&1; do
         if wait_guardian_interval; then
             if [ "$HOST_POWER_ACTION" = "suspend" ]; then
-                perform_guardian_suspend || true
+                if lid_close_keeps_running; then
+                    log "lid closed on mains power; staying on"
+                else
+                    perform_guardian_suspend || true
+                fi
             else
                 perform_host_power_transition "$HOST_POWER_ACTION" || true
             fi
@@ -1466,6 +1542,7 @@ while :; do
         check_critical_battery
         [ "$STOPPING" -eq 0 ] || pid1_quiescent_wait "Guardian PID1 reached STOPPING after host power transition"
         ensure_acpi_button_listener
+        ensure_thermal_guard || true
 
         now=$(epoch_now)
         case "$now" in ''|*[!0-9]*) now=0 ;; esac
@@ -1546,6 +1623,10 @@ while :; do
             esac
         fi
         trap - EXIT HUP INT TERM
+        # The next image starts with empty PID variables: children left
+        # running here would be duplicated, not adopted.
+        stop_acpi_button_listener || true
+        stop_thermal_guard || true
         exec "$SYSTEM_ENTRYPOINT"
     fi
 

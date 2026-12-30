@@ -105,7 +105,8 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("nativeStylesheetPaths(bundleDir)", smoke)
         self.assertNotIn("const CSS_FILES = [", smoke)
         hrefs = [line for line in native_html.splitlines() if '.css"' in line]
-        self.assertIn("central.css", hrefs[-1])
+        self.assertIn("central.css", hrefs[-2])
+        self.assertIn("ring-look.css", hrefs[-1])
         # central.css references the wallpaper JPEG, and the proof inlines
         # CSS url() assets as data URIs, so JPEG must be a supported type.
         self.assertIn("image/jpeg", smoke)
@@ -120,7 +121,7 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("let metricsPrimed = false", source)
         self.assertIn("let historyPrimed = false", source)
         self.assertIn("let recoveryPrimed = false", source)
-        self.assertIn('["overview", "storage", "diagnostics"].includes(activeSection)', source)
+        self.assertIn('["overview", "storage", "diagnostics", "about"].includes(activeSection)', source)
         self.assertIn('if (activeSection === "updates")', source)
         self.assertIn("historyPrimed = false;\n      refreshVisibleSection();", source)
         tail = source.split("const unsubscribeUpdate = updatePort?.subscribe(", 1)[1]
@@ -360,16 +361,16 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("assertUpdateStatusPort", overview)
         self.assertIn("assertUpdateHistoryPort", overview)
         self.assertIn("assertSystemMetricsPort", overview)
-        self.assertIn('t("system.history.title")', overview)
-        self.assertIn('t("system.about.delivery.kicker")', overview)
+        self.assertIn('t("system.page.releases")', overview)
+        self.assertIn('t("system.about.delivery.unavailable")', overview)
         self.assertIn("assertComponentManager", overview)
         self.assertIn("validateComponentManagerSnapshot", overview)
-        self.assertIn('t("system.components.versionsTitle")', overview)
-        self.assertIn('"system.components.releaseMode.bundled"', overview)
-        self.assertIn('"system.components.releaseMode.componentSlot"', overview)
-        self.assertIn('"system.components.version.detail.bundled"', overview)
+        self.assertIn('t("system.components.scope.title")', overview)
+        self.assertIn('"system.components.channel.systemBundle"', overview)
+        self.assertIn('"system.components.channel.independent"', overview)
+        self.assertIn('"system.components.channel.developmentGit"', overview)
         self.assertIn("services/update/presentation.mjs", overview)
-        self.assertIn(".ordax-system-view", css)
+        self.assertIn("createSectionPage(", overview)
         self.assertIn("../../surface/ui/system.css", native_html)
 
     def test_settings_uses_live_preference_runtime_and_shared_overview(self):
@@ -392,14 +393,12 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("assertPreferenceRuntimePort", overview)
         self.assertIn("assertNetworkManagementPort", overview)
         self.assertIn("listPreferenceDefinitions", overview)
-        self.assertIn('t("settings.eyebrow")', overview)
-        self.assertIn('"settings.eyebrow": "Ajustes"', settings_i18n)
+        self.assertIn("createSectionPage(", overview)
         self.assertIn('id: "appearance"', sections_owner)
         self.assertIn('id: "accessibility"', sections_owner)
         self.assertIn('id: "network"', sections_owner)
         self.assertIn("definition.sectionId !== sectionId", overview)
         self.assertIn("validSettingsSection", overview)
-        self.assertIn("ordax-settings-navigation", css)
         self.assertNotIn("CAPABILITY_LABELS", overview)
         self.assertNotIn("Capacidades disponíveis", overview)
         self.assertIn('"network.quick.action.scan"', overview)
@@ -407,7 +406,7 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn('"network.quick.action.disconnect"', overview)
         self.assertIn('"settings.network.action.forget"', overview)
         self.assertIn('"network.quick.action.reconnect"', overview)
-        self.assertIn('input.type = "password"', overview)
+        self.assertIn('type: "password"', overview)
         self.assertIn('input.value = ""', overview)
         self.assertIn("shouldSubmitTextInputOnEnter(event)", overview)
         self.assertIn('event.key === "Escape"', overview)
@@ -424,7 +423,6 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("PREFERENCE_RUNTIME_SCHEMA", surface)
         self.assertIn("dataset.ordaxContrast", surface)
         self.assertIn("dataset.ordaxMotion", surface)
-        self.assertIn(".ordax-settings-view", css)
         self.assertIn("surface.preferences", native_main)
         self.assertIn("networkManagement,", native_main)
         self.assertIn("createPreferenceSyncRuntime", native_main)
@@ -468,19 +466,19 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("assertWorkspaceMetadataSource", overview)
         self.assertIn("lifecycle.localization", overview)
         self.assertIn('t("account.card.workspace")', overview)
-        self.assertIn('t("account.card.queueDurable.detail")', overview)
-        self.assertIn('t(`account.section.${activeSection}.subtitle`)', overview)
+        self.assertIn('"account.card.queueDurable.detail" : "account.card.queueSession.detail"', overview)
+        self.assertIn('t(`account.section.${activeSection}.title`)', overview)
         account_catalog = ACCOUNT_LOCALIZATION_CATALOG.read_text(encoding="utf-8")
         self.assertIn('"account.card.workspace": "Áreas e apps"', account_catalog)
         self.assertIn(
-            "posição, tamanho, maximização e minimização continuam locais",
+            "o tamanho e o lugar das janelas ficam aqui",
             account_catalog,
         )
-        self.assertIn("sobrevive a reload/reinício", account_catalog)
-        self.assertIn("sem afirmar envio à nuvem", account_catalog)
+        self.assertIn("Continuam aqui mesmo depois de reiniciar", account_catalog)
+        self.assertIn("Isso não quer dizer que foi para a nuvem", account_catalog)
         self.assertNotIn('"Sincronização segura"', overview)
         self.assertNotIn('"Ativa"', overview)
-        self.assertIn("ordax-account-navigation", css)
+        self.assertIn("createSectionPage(", overview)
         self.assertIn("ordax.identity-session/1", session_contract)
         self.assertIn("ordax.identity-actions/1", actions_contract)
         self.assertIn('state: "unavailable"', session_adapter)
@@ -492,9 +490,8 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("registrationPolicy", overview)
         self.assertIn("registrationLegalAccepted", overview)
         self.assertIn("data-account-registration-legal-acceptance", overview)
-        self.assertIn('t("account.registration.legal.privacy")', overview)
-        self.assertIn('t("account.registration.legal.terms")', overview)
-        self.assertIn(".ordax-account-view", css)
+        self.assertIn('legalLink(registrationPolicy.privacy, "account.registration.legal.privacy")', overview)
+        self.assertIn('legalLink(registrationPolicy.terms, "account.registration.legal.terms")', overview)
         self.assertIn("../../surface/ui/account.css", native_html)
         self.assertNotIn("adapters/native", overview)
         self.assertNotIn("adapters/web", overview)
@@ -560,7 +557,7 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("updateSnapshot.runtimeSurfaceSha", overview)
         self.assertIn('t("system.overview.delivery.number"', overview)
         self.assertIn("America/Bahia", overview)
-        self.assertIn('t("system.updates.fact.runtimeSurface")', overview)
+        self.assertIn('add("runtimeSurface", updateSnapshot.runtimeSurfaceSha', overview)
         self.assertIn('target: "updates"', controls)
 
     def test_shared_preference_path_has_no_platform_storage_shortcut(self):
@@ -704,6 +701,8 @@ class SurfaceUiContractTests(unittest.TestCase):
                 # ordax.local), shown as text for the owner to type on
                 # another device; never fetched or loaded as an asset.
                 text = text.replace('"https://ordax.local:17641"', '""')
+            # The name of the SVG language, never an address to fetch.
+            text = text.replace('"http://www.w3.org/2000/svg"', '""')
             self.assertNotIn("http://", text, path)
             self.assertNotIn("https://", text, path)
             self.assertNotIn("cdn.", text.lower(), path)
@@ -769,7 +768,7 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertNotIn('data-native-store-catalog-preview="home"', shell)
         self.assertIn("data-show-desktop", shell)
         self.assertIn("ordax-home-action-grid", shell)
-        self.assertIn("--md-accent:#a44426;", tokens)
+        self.assertIn("--md-accent:#9a4f0c;", tokens)
         self.assertIn('--md-font:Inter,"Inter Fallback",system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Sans Arabic", "Noto Naskh Arabic", "Noto Nastaliq Urdu", "Noto Sans Hebrew", "Geeza Pro", "Arial Hebrew", Tahoma, "Noto Sans", "Noto Sans Symbols 2", "Noto Sans Symbols", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;', tokens)
         self.assertIn("--ordax-accent:var(--md-accent)", meridian)
         self.assertIn("--ordax-font:var(--md-font)", meridian)
@@ -931,15 +930,16 @@ class SurfaceUiContractTests(unittest.TestCase):
                 contrast(values["--md-muted"], values[background]), 4.5,
                 f"muted on {background}")
         # Keyboard focus is visible on the space links, the window
-        # titlebar (Alt+arrows move target) and the command card.
+        # titlebar (Alt+arrows move target) and the ask field.
         surface_css = (SURFACE / "surface.css").read_text(encoding="utf-8")
         self.assertIn(".ordax-space-link:focus-visible", surface_css)
         self.assertIn("box-shadow: inset 0 0 0 2px var(--ordax-focus)",
                       surface_css)
         self.assertIn(".ordax-window-titlebar:focus-visible", surface_css)
-        meridian_css = (SURFACE / "meridian.css").read_text(
-            encoding="utf-8")
-        self.assertIn(".meridian-command:focus-within", meridian_css)
+        ring_css = (SURFACE / "ring-look.css").read_text(encoding="utf-8")
+        self.assertRegex(
+            ring_css,
+            r"\.ordax-ask-bar:focus-within \{ box-shadow:0 0 0 3px var\(--ring-amber\)")
         # Placeholder-only fields carry a real accessible name.
         shell = DESKTOP_SHELL.read_text(encoding="utf-8")
         self.assertIn("data-meridian-navigation-query", shell)

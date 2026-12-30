@@ -15,7 +15,7 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
         self.assertIn('id: "overview"', controls)
         self.assertIn('id: "spaces"', controls)
         self.assertNotIn('id: "profiles"', controls)
-        self.assertIn("renderProfiles(advanced)", controls)
+        self.assertIn("renderProfiles(place)", controls)
         self.assertIn("data-space-profile-details", controls)
         self.assertIn('id: "memory"', controls)
         self.assertIn('id: "sync"', controls)
@@ -45,33 +45,30 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
         self.assertNotIn('"Sincronização segura"', controls)
         self.assertNotIn('"Ativa"', controls)
         self.assertNotIn("SYNC_CORE_STATUS", controls)
-        self.assertIn("account.continuity.subtitle", controls)
+        self.assertIn("account.page.sync.off", controls)
         self.assertIn('syncSnapshot?.accountContinuity === "active"', controls)
         self.assertIn('syncSnapshot?.transport === "available"', controls)
-        self.assertIn('syncSnapshot.transport === "host-required"', controls)
-        self.assertIn("account.card.accountContinuity", controls)
-        self.assertIn("account.card.continuityActive.detail", controls)
-        self.assertIn("account.card.continuityHostRequired.detail", controls)
-        self.assertIn("account.card.continuityInactive.detail", controls)
+        self.assertIn('syncSnapshot?.transport === "host-required"', controls)
+        self.assertIn("account.page.sync.on", controls)
+        self.assertIn("t(`account.card.continuity${key}.detail`)", controls)
+        for key in ("Active", "HostRequired", "Inactive", "Unavailable"):
+            self.assertIn(f'"{key}"', controls)
+            self.assertIn(f'"account.card.continuity{key}.detail"', catalog)
         self.assertIn("account.card.noPending.detail", controls)
         self.assertIn("account.card.pending.detail", controls)
         self.assertIn(
-            "Nada é chamado de sincronizado sem confirmação de um transporte autenticado.",
+            "Tudo só neste computador",
             catalog,
         )
         self.assertIn(
-            "A fila local está vazia; isso não prova que exista uma conta ou nuvem sincronizada.",
+            "Nada esperando aqui. Isso não quer dizer que foi para a nuvem.",
             catalog,
         )
         self.assertIn(
-            "A sessão autenticada concluiu a reconciliação inicial das classes suportadas neste dispositivo.",
+            "Tudo fica guardado neste computador. Nada é enviado.",
             catalog,
         )
-        self.assertIn(
-            "Isso não substitui a prova física nem o rollout público.",
-            catalog,
-        )
-        self.assertIn("nada foi anunciado como enviado à nuvem", catalog)
+        self.assertIn("Ainda só neste computador; nada foi enviado.", catalog)
 
     def test_spaces_section_uses_real_read_only_catalog_and_clears_on_sign_out(self):
         controls = ACCOUNT.read_text(encoding="utf-8")
@@ -81,16 +78,16 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
 
         self.assertIn("assertSpacesPort", controls)
         self.assertIn("validateSpacesSnapshot", controls)
-        self.assertIn("dataset.accountSpacesRefresh", controls)
+        self.assertIn('data: { accountSpacesRefresh: "" }', controls)
         self.assertIn('sessionSnapshot.state !== "signed-in"', controls)
         self.assertIn("spacesPort?.reset()", controls)
         self.assertIn("describeSpacePresentation", controls)
         self.assertIn("account.spaces.card.detailType", controls)
         self.assertNotIn("account.spaces.card.detailPack", controls)
-        self.assertIn('"account.section.spaces": "Spaces"', catalog)
-        self.assertIn('"account.spaces.title": "Seus Spaces"', catalog)
-        self.assertIn("Nenhum Space local fictício é criado.", catalog)
-        self.assertIn("No fake local Space is created.", catalog)
+        self.assertIn('"account.section.spaces": "Espaços"', catalog)
+        self.assertIn('"account.spaces.title": "Seus espaços"', catalog)
+        self.assertIn("Nenhum espaço ainda.", catalog)
+        self.assertIn("No spaces yet.", catalog)
         for composition in (native,):
             self.assertIn("createWebSpacesCatalog", composition)
             # Owner-direct wraps the read-only catalog with the owner subject.
@@ -115,8 +112,8 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
         self.assertIn('"account.profiles.state.blocked": "Coming soon"', catalog)
         self.assertIn('"account.section.profiles": "Perfis"', catalog)
         self.assertIn('"account.section.profiles": "Profiles"', catalog)
-        self.assertIn("nenhuma instalação é simulada", catalog)
-        self.assertIn("installation is never simulated", catalog)
+        # The button exists only for a plan the provisioner lets activate.
+        self.assertIn("selectedSpace && plan.mayActivate === true", controls)
         for composition in (native,):
             self.assertIn("createProfileProvisioningRuntime", composition)
             self.assertIn("createLocalProfileDistributions", composition)
@@ -201,17 +198,17 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
         web = WEB.read_text(encoding="utf-8")
 
         self.assertIn("mountMemoryReviewControls", controls)
-        self.assertIn("account.memory.review.description", controls)
+        self.assertIn("account.memory.autoCapture.detail", controls)
         self.assertIn("dataset.accountMemoryAutoCapture", controls)
         self.assertIn("MEMORY_AUTO_CAPTURE_PREFERENCE_ID", controls)
         self.assertIn("memoryAutoCaptureEnabled", controls)
         self.assertIn("memoryReviewControls?.dispose()", controls)
         self.assertIn('"account.section.memory": "Memória"', catalog)
         self.assertIn('"account.section.memory": "Memory"', catalog)
-        self.assertIn('"account.memory.autoCapture.label": "Memória automática"', catalog)
-        self.assertIn('"account.memory.autoCapture.label": "Automatic memory"', catalog)
-        self.assertIn("não envia memória automaticamente para a IA", catalog)
-        self.assertIn("does not automatically send memory to AI", catalog)
+        self.assertIn('"account.memory.autoCapture.label": "Lembrar sozinho"', catalog)
+        self.assertIn('"account.memory.autoCapture.label": "Remember by itself"', catalog)
+        self.assertIn("Nada disso vai sozinho para uma IA", catalog)
+        self.assertIn("None of it goes to an AI by itself", catalog)
         self.assertIn('"account.memory.review.removePrompt": "Apagar esta memória? Não há como desfazer."', catalog)
         self.assertIn('"account.memory.review.removeConfirm": "Confirmar exclusão"', catalog)
         self.assertIn('"account.memory.review.removeCancel": "Cancelar"', catalog)
@@ -268,9 +265,8 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
         controls = ACCOUNT.read_text(encoding="utf-8")
         catalog = ACCOUNT_CATALOG.read_text(encoding="utf-8")
         self.assertIn('sessionSnapshot.state === "signed-in"', controls)
-        self.assertIn('exportLink.href = "/account/export"', controls)
+        self.assertIn('"/account/export", { accountExport: "" }', controls)
         self.assertIn('exportLink.download = "ordax-account-export.json"', controls)
-        self.assertIn('exportLink.dataset.accountExport = ""', controls)
         self.assertIn('"account.action.exportData"', catalog)
         self.assertIn('"Exportar meus dados"', catalog)
         self.assertIn('"Export my data"', catalog)
@@ -287,14 +283,14 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
             controls,
         )
         self.assertIn('dataset.accountClosePassword = ""', controls)
-        self.assertIn('dataset.accountCloseConfirmation = ""', controls)
-        self.assertIn('dataset.accountCloseAction = ""', controls)
+        self.assertIn('data: { accountCloseConfirmation: "" }', controls)
+        self.assertIn('data: { accountCloseAction: "" }', controls)
         self.assertIn('confirmation: "close-account"', controls)
         self.assertIn('closePasswordDraft = ""', controls)
         self.assertNotIn("localStorage", controls)
         self.assertNotIn("sessionStorage", controls)
-        self.assertIn('"account.lifecycle.close.title": "Fechar Conta OrdaX"', catalog)
-        self.assertIn('"account.lifecycle.close.title": "Close OrdaX Account"', catalog)
+        self.assertIn('"account.lifecycle.close.title": "Fechar a conta"', catalog)
+        self.assertIn('"account.lifecycle.close.title": "Close the account"', catalog)
         for composition in (native,):
             self.assertIn("createSameOriginAccountLifecycle", composition)
             self.assertIn("accountLifecycle,", composition)
@@ -303,10 +299,8 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
     def test_navigation_is_responsive_and_privacy_debug_list_was_removed(self):
         css = CSS.read_text(encoding="utf-8")
         controls = ACCOUNT.read_text(encoding="utf-8")
-        self.assertIn(".ordax-account-navigation {", css)
-        self.assertIn(".ordax-account-navigation-item", css)
-        self.assertIn("overflow-x: auto", css)
-        self.assertIn("flex: 0 0 auto", css)
+        self.assertIn("createSectionPage(", controls)
+        self.assertNotIn(".ordax-account-navigation", css)
         self.assertNotIn("ordax-account-facts", css)
         self.assertNotIn("renderPrivacy", controls)
 

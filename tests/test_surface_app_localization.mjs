@@ -64,9 +64,9 @@ test("Settings and System navigation consume the same localization owner", async
     assert.match(source, /const t = localization\.translate/);
   }
   assert.match(settings, /t\("settings\.navigation\.aria"\)/);
-  assert.match(settings, /t\(section\.messageId\)/);
+  assert.match(settings, /label: t\(messageId\)/);
   assert.match(system, /t\("system\.navigation\.aria"\)/);
-  assert.match(system, /t\(section\.messageId\)/);
+  assert.match(system, /label: t\(messageId\)/);
 });
 
 test("Account consumes the shared localization owner end to end", async () => {
@@ -83,10 +83,10 @@ test("Account consumes the shared localization owner end to end", async () => {
   assert.match(account, /const t = localization\.translate/);
   assert.match(account, /t\("account\.navigation\.aria"\)/);
   assert.match(account, /t\("account\.identity\.title"\)/);
-  assert.match(account, /t\("account\.card\.offlineQueue"\)/);
+  assert.match(account, /"account\.card\.queueDurable\.detail"/);
   assert.match(accountCatalog, /"account\.section\.overview": "Overview"/);
   assert.match(accountCatalog, /"account\.action\.signIn": "Sign in"/);
-  assert.match(accountCatalog, /"account\.card\.queueDurable": "Persistent on this device"/);
+  assert.match(accountCatalog, /"account\.card\.queueDurable\.detail": "They stay here even after a restart\."/);
   assert.doesNotMatch(
     account,
     /Conta|Sessão ativa|Sincronização|Nenhuma pendência|Fila offline|Aparência/,

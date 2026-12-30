@@ -28,14 +28,11 @@ class InternetBrowserContractTests(unittest.TestCase):
         names = {
             "MAX_URI_LENGTH",
             "TOP_LEVEL_NETWORK_SCHEMES",
-            "RESOURCE_NETWORK_SCHEMES",
-            "INTERNAL_RESOURCE_SCHEMES",
             "LOCAL_HOST_SUFFIXES",
         }
         functions = {
             "public_network_uri",
             "allowed_external_uri",
-            "allowed_external_resource_uri",
         }
         selected = []
         for node in tree.body:
@@ -198,10 +195,18 @@ class InternetBrowserContractTests(unittest.TestCase):
             'host == "localhost"',
             'TOP_LEVEL_NETWORK_SCHEMES = frozenset({"http", "https"})',
             'socket.inet_aton(host)', 'return address.is_global',
-            'resource-load-started', 'resource.connect("send-request"',
-            'request.set_uri("about:blank")', 'request.deny()',
+            'self.external_content.guard(tab.view, ready)', 'self.page_tools.attach(view)',
         ):
             self.assertIn(required, external)
+        # Only the microphone and camera are ever offered to the owner.
+        page_tools = (ROOT / "system/surface/runtime/browser_page_tools.py").read_text(encoding="utf-8")
+        self.assertIn('''if not isinstance(request, WebKit2.UserMediaPermissionRequest):
+            request.deny()''', page_tools)
+        self.assertNotIn("get_user_content_manager", page_tools)
+        # WebKit2.WebResource has no veto signal: relying on one left every
+        # subresource free to reach the loopback control server.
+        self.assertNotIn('send-request', external)
+        self.assertNotIn('resource-load-started', external)
         self.assertIn("class InternetDownloadHost:", downloads)
         self.assertIn('download.cancel()', downloads)
         self.assertIn("self.allowed_untrusted_uri = allowed_external_uri", host)
@@ -217,15 +222,11 @@ class InternetBrowserContractTests(unittest.TestCase):
     def test_external_uri_policy_rejects_local_and_non_public_targets(self):
         policy = self.browser_uri_policy()
         allowed_navigation = policy["allowed_external_uri"]
-        allowed_resource = policy["allowed_external_resource_uri"]
 
         self.assertTrue(allowed_navigation("https://example.com/path"))
         self.assertTrue(allowed_navigation("https://bücher.de/docs"))
         self.assertTrue(allowed_navigation("https://example。com/docs"))
         self.assertTrue(allowed_navigation("https://8.8.8.8/"))
-        self.assertTrue(allowed_resource("wss://example.com/socket"))
-        self.assertTrue(allowed_resource("data:text/plain,ok"))
-        self.assertTrue(allowed_resource("about:blank"))
 
         rejected = (
             "http://localhost/",
@@ -263,11 +264,9 @@ class InternetBrowserContractTests(unittest.TestCase):
         for uri in rejected:
             with self.subTest(uri=uri):
                 self.assertFalse(allowed_navigation(uri))
-                self.assertFalse(allowed_resource(uri))
 
     def test_native_policy_rejects_credential_and_parser_ambiguity(self):
         navigation = self.browser_uri_policy()["allowed_external_uri"]
-        resource = self.browser_uri_policy()["allowed_external_resource_uri"]
         rejected = (
             "https://user:password@example.com/",
             "https://user@example.com/",
@@ -281,7 +280,6 @@ class InternetBrowserContractTests(unittest.TestCase):
         for url in rejected:
             with self.subTest(url=repr(url)):
                 self.assertFalse(navigation(url))
-                self.assertFalse(resource(url))
 
     def test_invalid_native_target_fails_before_tab_creation_or_activation(self):
         host = self.text(NAVIGATION_HOST)

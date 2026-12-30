@@ -133,6 +133,9 @@ class OwnerP1HostTests(unittest.TestCase):
         status, body = self.post("/__ordax/native/owner-backup", {"action": "export"})
         self.assertEqual(status, 200); self.assertTrue(body["ok"], body)
         archive = body["archive"]
+        status, body = self.post("/__ordax/native/owner-backup", {"action": "list"})
+        self.assertEqual([entry["archive"] for entry in body["backups"]], [archive])
+        self.assertGreater(body["backups"][0]["bytes"], 0)
         status, body = self.post("/__ordax/native/owner-backup", {"action": "inspect", "archive": archive})
         self.assertTrue(body["ok"], body)
         (self.state / "ordax" / "dados.txt").write_text("mudou", encoding="utf-8")

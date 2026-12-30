@@ -56,6 +56,7 @@ export function mountSpaceSwitcherControls(
   appActivation,
   surfaceLifecycle,
   profileActivationState = null,
+  localSpaces = null,
 ) {
   const identityPort = assertIdentitySessionPort(identitySession);
   const spacesPort = assertSpacesPort(spaces);
@@ -111,6 +112,11 @@ export function mountSpaceSwitcherControls(
   let loading = false;
   let error = false;
   let selectionFailed = false;
+  // Spaces of this computer: the name being typed, and which one is renamed.
+  let localName = "";
+  let renaming = null;
+  let localProblem = null;
+  let localPending = false;
   let searchQuery = "";
   let destroyed = false;
   let refreshRevision = 0;
@@ -135,6 +141,60 @@ export function mountSpaceSwitcherControls(
     if (empty) empty.hidden = matching > 0 || searchQuery.trim() === "";
   };
 
+  const renderLocal = (active) => {
+    const area = element("form", "ordax-space-switcher-local");
+    area.dataset.localSpaces = "";
+    area.noValidate = true;
+    const input = element("input", "ordax-space-switcher-search");
+    input.type = "text";
+    input.maxLength = 40;
+    input.autocomplete = "off";
+    input.dataset.localSpaceName = "";
+    input.value = localName;
+    input.placeholder = t(renaming === null ? "spaces.local.new" : "spaces.local.newName");
+    input.setAttribute("aria-label", input.placeholder);
+    input.setAttribute("aria-invalid", String(localProblem !== null));
+    const save = button("ordax-space-switcher-manage", t(renaming === null ? "spaces.local.create" : "spaces.local.save"));
+    save.type = "submit";
+    save.disabled = localPending;
+    area.append(input, save);
+    const parts = [area];
+    if (localProblem !== null) {
+      const problem = element("p", "ordax-space-switcher-feedback", t(localProblem));
+      problem.setAttribute("role", "alert");
+      parts.push(problem);
+    }
+    const own = localSpaces.list().find((space) => space.id === active?.id) ?? null;
+    if (own && renaming === null) {
+      const rename = button("ordax-space-switcher-manage", t("spaces.local.rename", { name: own.name }));
+      rename.dataset.localSpaceRename = own.id;
+      const remove = button("ordax-space-switcher-manage", t("spaces.local.remove", { name: own.name }));
+      remove.dataset.localSpaceRemove = own.id;
+      remove.append(element("small", "", t("spaces.local.removeNote")));
+      parts.push(rename, remove);
+    }
+    return parts;
+  };
+  const forgetLocalForm = () => { localName = ""; renaming = null; localProblem = null; };
+  const localFailure = (reason) => (reason === "space-name-taken" ? "spaces.local.taken"
+    : reason === "space-limit" ? "spaces.local.limit" : "spaces.local.failed");
+  const submitLocal = async () => {
+    if (localPending) return;
+    localPending = true;
+    localProblem = null;
+    render();
+    try {
+      if (renaming !== null) localSpaces.rename(renaming, localName);
+      else selectionPort?.select((await localSpaces.create(localName)).id);
+      forgetLocalForm();
+    } catch (failure) {
+      localProblem = localFailure(failure?.message);
+    } finally {
+      localPending = false;
+      render();
+    }
+  };
+
   const render = () => {
     if (destroyed) return;
     // Capture the original focus before menu visibility or children change.
@@ -145,6 +205,7 @@ export function mountSpaceSwitcherControls(
       ? focusedElement?.dataset?.spaceSwitcherSelect ?? null : null;
     const hadSearchFocus = hadMenuFocus
       && focusedElement?.hasAttribute?.("data-space-switcher-search");
+    const hadLocalFocus = hadMenuFocus && Boolean(focusedElement?.closest?.("[data-local-spaces]"));
     const searchCaret = hadSearchFocus && Number.isInteger(focusedElement.selectionStart)
       ? focusedElement.selectionStart : null;
     const hadManageFocus = hadMenuFocus
@@ -171,7 +232,7 @@ export function mountSpaceSwitcherControls(
     };
 
     const english = lifecycle.localization.getLocale().toLowerCase().startsWith("en");
-    const nextTitle = active ? active.name : english ? "Choose space" : "Escolher espaço";
+    const nextTitle = active ? active.name : t("spaces.local.choose");
     const nextKicker = english ? "YOUR SPACE" : "SEU ESPAÇO";
     if (title.textContent !== nextTitle) title.textContent = nextTitle;
     if (title.title !== nextTitle) title.title = nextTitle;
@@ -198,16 +259,18 @@ export function mountSpaceSwitcherControls(
       return;
     }
 
+    // Without an account the list is this computer's own, managed right here.
+    const local = localSpaces !== null && spacesPort.ownerLocalFallback === true;
     menu.replaceChildren();
     const head = element("div", "ordax-space-switcher-head");
     head.append(
       element("strong", "", t("account.spaces.switcher.title")),
-      element("span", "", t("account.spaces.switcher.subtitle")),
+      element("span", "", t(local ? "spaces.local.note" : "account.spaces.switcher.subtitle")),
     );
     menu.append(head);
 
     const showSearch = identity.state === "signed-in" && ready
-      && selectionPort !== null && spacesVisible.length > 1;
+      && selectionPort !== null && spacesVisible.length > (local ? 6 : 1);
     let searchInput = null;
     if (showSearch) {
       searchInput = element("input", "ordax-space-switcher-search");
@@ -251,7 +314,8 @@ export function mountSpaceSwitcherControls(
           : null;
         const optionName = element("strong", "", space.name);
         optionName.title = space.name;
-        const optionDetail = element("small", "", [
+        const folder = local ? localSpaces.folderOf(space.id).slice(1) : "";
+        const optionDetail = element("small", "", local ? t(folder ? "spaces.local.folder" : "spaces.local.all", { name: folder }) : [
           semanticTypeLabel(space),
           t(`account.spaces.state.${space.state}`),
           technicalProfile,
@@ -284,9 +348,14 @@ export function mountSpaceSwitcherControls(
     }
     const manage = button("ordax-space-switcher-manage", t("account.spaces.switcher.manage"));
     manage.dataset.spaceSwitcherManage = "";
-    menu.append(manage);
+    if (local) menu.append(...renderLocal(active));
+    else menu.append(manage);
     filterSearchResults();
     if (previousListScroll > 0) list.scrollTop = previousListScroll;
+    if (hadLocalFocus) {
+      menu.querySelector("[data-local-space-name]")?.focus({ preventScroll: true });
+      return;
+    }
     if (hadSearchFocus && searchInput) {
       searchInput.focus({ preventScroll: true });
       if (searchCaret !== null) searchInput.setSelectionRange(searchCaret, searchCaret);
@@ -330,9 +399,25 @@ export function mountSpaceSwitcherControls(
     if (trigger.contains(event.target)) {
       open = !open;
       if (open) { error = false; selectionFailed = false; }
+      forgetLocalForm();
       searchQuery = "";
       render();
       if (open && spacesPort.getSnapshot().state !== "ready") refreshCatalog();
+      return;
+    }
+    const { localSpaceRename: renameId, localSpaceRemove: removeId } = event.target.closest("[data-local-space-rename], [data-local-space-remove]")?.dataset ?? {};
+    if (renameId) {
+      renaming = renameId;
+      localName = localSpaces.list().find((space) => space.id === renameId)?.name ?? "";
+      render();
+      menu.querySelector("[data-local-space-name]")?.select();
+      return;
+    }
+    if (removeId) {
+      const [first] = spacesPort.getSnapshot().spaces;
+      if (first && first.id !== removeId) selectionPort?.select(first.id);
+      localSpaces.remove(removeId);
+      render();
       return;
     }
     const manage = event.target.closest("[data-space-switcher-manage]");
@@ -395,7 +480,7 @@ export function mountSpaceSwitcherControls(
     }
     if (!control.contains(event.target)) return;
     // Home/End should move the text caret while typing, not jump to a Space.
-    if (event.target.matches?.("[data-space-switcher-search]")
+    if (event.target.matches?.("[data-space-switcher-search], [data-local-space-name]")
       && (event.key === "Home" || event.key === "End")) return;
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
@@ -413,10 +498,20 @@ export function mountSpaceSwitcherControls(
     if (open && !originatedInside(event)) close();
   };
   const onInput = (event) => {
+    if (open && event.target.matches?.("[data-local-space-name]")) {
+      localName = event.target.value;
+      return;
+    }
     if (!open || !event.target.matches?.("[data-space-switcher-search]")) return;
     searchQuery = event.target.value;
     filterSearchResults();
   };
+  const onSubmit = (event) => {
+    if (!event.target.closest?.("[data-local-spaces]")) return;
+    event.preventDefault();
+    void submitLocal();
+  };
+  control.addEventListener("submit", onSubmit);
   control.addEventListener("click", onClick);
   control.addEventListener("input", onInput);
   doc.addEventListener("click", onOutside);
@@ -452,6 +547,7 @@ export function mountSpaceSwitcherControls(
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      control.removeEventListener("submit", onSubmit);
       control.removeEventListener("click", onClick);
       control.removeEventListener("input", onInput);
       doc.removeEventListener("click", onOutside);

@@ -741,7 +741,7 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertIn("/dev/input/event*", text)
         self.assertIn("/sbin/udevd --daemon", text)
         self.assertIn("/bin/udevadm control --reload-rules", text)
-        self.assertIn("/bin/udevadm trigger --subsystem-match=input --subsystem-match=sound --action=add", text)
+        self.assertIn("/bin/udevadm trigger --subsystem-match=input --subsystem-match=sound --subsystem-match=video4linux --action=add", text)
         self.assertIn("/bin/udevadm settle --timeout=5", text)
         self.assertIn("eudev input classification complete", text)
         self.assertNotIn("WLR_LIBINPUT_NO_DEVICES=1", text)

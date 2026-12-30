@@ -159,7 +159,13 @@ class AccountPortalNativeTests(unittest.TestCase):
         portal.surface_context = object()
         portal.external_context = object()
         portal.account_portal_window = None
+        guarded = []
+        portal.external_content = SimpleNamespace(
+            guard=lambda view, done: guarded.append((view, done)))
         portal.open_official_account_portal()
+        self.assertEqual(getattr(created["views"][0], "loaded", []), [])
+        self.assertIs(guarded[0][0], created["views"][0])
+        guarded[0][1](True)
         self.assertEqual(len(created["views"]), 1)
         self.assertEqual(len(created["windows"]), 1)
         self.assertIs(created["views"][0].context, portal.external_context)

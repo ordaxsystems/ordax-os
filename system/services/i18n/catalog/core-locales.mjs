@@ -49,14 +49,15 @@ export const SURFACE_CORE_SPANISH_MESSAGES = Object.freeze({
   "space.type.education.school": "Escuela",
   "space.type.development.software": "Desarrollo de software",
   "localSession.lock.title": "Sesión bloqueada",
-  "localSession.lock.description": "Introduce tu PIN o contraseña local para continuar. Este bloqueo protege la sesión en ejecución y no cifra los archivos de la memoria USB.",
+  "localSession.lock.description": "Introduce tu PIN o contraseña para continuar.",
   "localSession.lock.secretLabel": "PIN o contraseña local",
   "localSession.lock.action.verifying": "Verificando…",
   "localSession.lock.action.unlock": "Desbloquear",
   "localSession.lock.message.minLength": "Introduce al menos 6 caracteres.",
   "localSession.lock.message.rateLimited": "Demasiados intentos. Espera unos segundos e inténtalo de nuevo.",
   "localSession.lock.message.incorrect": "PIN o contraseña local incorrectos.",
-  "localSession.lock.recoveryHint": "¿Olvidaste tu PIN? Introduce aquí el código de recuperación del propietario (xxxx-xxxx-xxxx-xxxx-xxxx-xxxx, derivado de la clave sembrada) o pide al agente MCP que reinicie Surface (restart_surface)."
+  "localSession.lock.forgot": "Olvidé mi PIN",
+  "localSession.lock.recoveryHint": "Introduce en el mismo campo el código de recuperación del propietario (xxxx-xxxx-xxxx-xxxx-xxxx-xxxx) o pide al agente MCP que reinicie la pantalla (restart_surface). Este bloqueo protege la sesión abierta; no cifra los archivos."
 });
 export const SURFACE_CORE_GERMAN_MESSAGES = Object.freeze({
   "sidebar.account.unavailable": "Konto nicht verbunden",
@@ -108,14 +109,15 @@ export const SURFACE_CORE_GERMAN_MESSAGES = Object.freeze({
   "space.type.education.school": "Schule",
   "space.type.development.software": "Softwareentwicklung",
   "localSession.lock.title": "Sitzung gesperrt",
-  "localSession.lock.description": "Gib deine lokale PIN oder dein Passwort ein, um fortzufahren. Diese Sperre schützt die laufende Sitzung und verschlüsselt keine Dateien auf dem USB-Stick.",
+  "localSession.lock.description": "Gib deine PIN oder dein Passwort ein, um fortzufahren.",
   "localSession.lock.secretLabel": "Lokale PIN oder Passwort",
   "localSession.lock.action.verifying": "Wird überprüft…",
   "localSession.lock.action.unlock": "Entsperren",
   "localSession.lock.message.minLength": "Gib mindestens 6 Zeichen ein.",
   "localSession.lock.message.rateLimited": "Zu viele Versuche. Warte einige Sekunden und versuche es erneut.",
   "localSession.lock.message.incorrect": "Lokale PIN oder Passwort falsch.",
-  "localSession.lock.recoveryHint": "PIN vergessen? Gib hier den Wiederherstellungscode des Eigentümers ein (xxxx-xxxx-xxxx-xxxx-xxxx-xxxx, aus dem hinterlegten Schlüssel abgeleitet) oder bitte den MCP-Agenten, Surface neu zu starten (restart_surface)."
+  "localSession.lock.forgot": "PIN vergessen",
+  "localSession.lock.recoveryHint": "Gib im selben Feld den Wiederherstellungscode des Eigentümers ein (xxxx-xxxx-xxxx-xxxx-xxxx-xxxx) oder bitte den MCP-Agenten, den Bildschirm neu zu starten (restart_surface). Diese Sperre schützt die offene Sitzung; sie verschlüsselt keine Dateien."
 });
 export const SURFACE_CORE_FRENCH_MESSAGES = Object.freeze({
   "sidebar.account.unavailable": "Compte non connecté",
@@ -167,12 +169,13 @@ export const SURFACE_CORE_FRENCH_MESSAGES = Object.freeze({
   "space.type.education.school": "École",
   "space.type.development.software": "Développement logiciel",
   "localSession.lock.title": "Session verrouillée",
-  "localSession.lock.description": "Saisissez votre code PIN ou mot de passe local pour continuer. Ce verrou protège la session en cours et ne chiffre pas les fichiers de la clé USB.",
+  "localSession.lock.description": "Saisissez votre code PIN ou mot de passe pour continuer.",
   "localSession.lock.secretLabel": "Code PIN ou mot de passe local",
   "localSession.lock.action.verifying": "Vérification…",
   "localSession.lock.action.unlock": "Déverrouiller",
   "localSession.lock.message.minLength": "Saisissez au moins 6 caractères.",
   "localSession.lock.message.rateLimited": "Trop de tentatives. Attendez quelques secondes puis réessayez.",
   "localSession.lock.message.incorrect": "Code PIN ou mot de passe local incorrect.",
-  "localSession.lock.recoveryHint": "Code PIN oublié ? Saisissez ici le code de récupération du propriétaire (xxxx-xxxx-xxxx-xxxx-xxxx-xxxx, dérivé de la clé amorcée) ou demandez à l’agent MCP de redémarrer Surface (restart_surface)."
+  "localSession.lock.forgot": "Code PIN oublié",
+  "localSession.lock.recoveryHint": "Saisissez dans le même champ le code de récupération du propriétaire (xxxx-xxxx-xxxx-xxxx-xxxx-xxxx) ou demandez à l’agent MCP de redémarrer l’écran (restart_surface). Ce verrou protège la session ouverte ; il ne chiffre pas les fichiers."
 });

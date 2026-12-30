@@ -7,18 +7,21 @@ import json
 import os
 import stat
 import tempfile
-from dataclasses import dataclass
-from typing import Callable, Iterable
+from dataclasses import dataclass, field
+from typing import Callable, Iterable, Mapping
 
 SESSION_VERSION = 1
 DEFAULT_MAX_TABS = 16
 MAX_SESSION_BYTES = 128 * 1024
+MAX_TITLE_CHARS = 200
 
 
 @dataclass(frozen=True)
 class StoredBrowserSession:
     urls: tuple[str, ...]
     active_index: int | None
+    # Only a name to show before the page is loaded again.
+    titles: Mapping[str, str] = field(default_factory=dict)
 
 
 def empty_session() -> StoredBrowserSession:
@@ -81,15 +84,18 @@ def normalize_session(
             active_index -= 1
     if not urls:
         return empty_session()
-    return StoredBrowserSession(urls=tuple(urls), active_index=active_index)
+    named = payload.get("titles")
+    titles = {
+        url: named[url][:MAX_TITLE_CHARS] for url in urls
+        if isinstance(named.get(url), str) and named[url]
+    } if isinstance(named, dict) else {}
+    if _serialized_size(urls, active_index, titles) > MAX_SESSION_BYTES:
+        titles = {}
+    return StoredBrowserSession(urls=tuple(urls), active_index=active_index, titles=titles)
 
 
-def _serialized_size(urls: list[str], active_index: int | None) -> int:
-    payload = {
-        "version": SESSION_VERSION,
-        "urls": urls,
-        "activeIndex": active_index,
-    }
+def _serialized_size(urls: list[str], active_index: int | None, titles: Mapping[str, str] | None = None) -> int:
+    payload = _session_payload(urls, active_index, titles)
     encoded = json.dumps(
         payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True
     )
@@ -126,11 +132,12 @@ def load_browser_session(
     return normalize_session(payload, allow_url=allow_url, max_tabs=max_tabs)
 
 
-def _session_payload(urls: Iterable[str], active_index: int | None) -> dict:
+def _session_payload(urls: Iterable[str], active_index: int | None, titles: Mapping[str, str] | None = None) -> dict:
     return {
         "version": SESSION_VERSION,
         "urls": list(urls),
         "activeIndex": active_index,
+        "titles": dict(titles or {}),
     }
 
 
@@ -141,9 +148,10 @@ def save_browser_session(
     *,
     allow_url: Callable[[str], bool],
     max_tabs: int = DEFAULT_MAX_TABS,
+    titles: Mapping[str, str] | None = None,
 ) -> StoredBrowserSession:
     session = normalize_session(
-        _session_payload(urls, active_index),
+        _session_payload(urls, active_index, titles),
         allow_url=allow_url,
         max_tabs=max_tabs,
     )
@@ -151,6 +159,7 @@ def save_browser_session(
         "version": SESSION_VERSION,
         "urls": list(session.urls),
         "activeIndex": session.active_index,
+        "titles": dict(session.titles),
     }
 
     directory = os.path.abspath(os.path.dirname(path) or ".")

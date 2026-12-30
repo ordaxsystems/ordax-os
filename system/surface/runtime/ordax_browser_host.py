@@ -40,11 +40,12 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import GLib, Gtk, WebKit2  # type: ignore  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, WebKit2  # type: ignore  # noqa: E402
 
 from external_web_content import ExternalWebContent
 from browser_session_runtime import InternetBrowserSession
 from browser_tab_registry import InternetTabRegistry
+from browser_page_tools import PageTools, prepare_media_folder
 from browser_extensions import BrowserExtensionRegistry, ExtensionError
 from browser_password_vault import (
     BrowserPasswordVault,
@@ -52,11 +53,18 @@ from browser_password_vault import (
     build_autofill_script,
 )
 from native_internet_downloads import InternetDownloadHost
+from owner_activity import OwnerActivity
+from owner_ai_courier import AiCourier, CourierPage
 from owner_browser import OWNER_BROWSER_TAB_ID, OwnerBrowserWindow
 from owner_files import OwnerFilesWindow
+from overlay_placement import ExactPlacement  # type: ignore  # noqa: E402
+from owner_chrome import OwnerChrome  # type: ignore  # noqa: E402
+from owner_forge import OwnerForge  # type: ignore  # noqa: E402
+from owner_keys import VARIABLE as KEYS_VARIABLE, OwnerKeys  # type: ignore  # noqa: E402
 from owner_panel import OwnerPanels, checked_area
 from owner_remote_access import OwnerRemoteAccessWindow
-from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri
+from owner_screenshot import OwnerScreenshot
+from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri, page_made_uri
 from native_app_data_port_bootstrap import (
     DEFAULT_APP_DATA_PORT_BOOTSTRAP_PATH,
     NativeAppDataPortBootstrapError,
@@ -393,7 +401,6 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         component_slot_root: str,
         cache_root: str,
         distribution_profile: str,
-        surface_cache_root: str | None = None,
     ) -> None:
         self.start_uri = start_uri
         self.surface_origin = native_surface_origin(start_uri)
@@ -438,8 +445,11 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         )
         # Existing WebKit callbacks consume the one registry-owned mapping.
         self.tabs: dict[str, BrowserTab] = self.tab_registry.tabs
+        self.page_tools = PageTools(self)
         self.owner_browser = OwnerBrowserWindow(self)
         self.owner_remote_access = OwnerRemoteAccessWindow(self)
+        self.owner_forge: OwnerForge | None = None
+        self.owner_chrome: OwnerChrome | None = None
         self.account_portal_window = None
         self.find_active_tab_id: str | None = None
         self.find_query = ""
@@ -447,6 +457,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.download_user_root = os.path.dirname(self.profile_root)
         self.owner_files = OwnerFilesWindow(self.download_user_root, self)
         self.allowed_untrusted_uri = allowed_external_uri
+        # A web app also hands over files it built in the page itself.
+        self.allowed_download_uri = lambda uri: allowed_external_uri(uri) or page_made_uri(uri)
         self.viewport = {"visible": False, "x": 0, "y": 0, "width": 0, "height": 0}
         self.accelerator_callbacks = []
         self.profile_consent_ipc = ProfileConsentIpcServer()
@@ -471,8 +483,9 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         # The trusted Surface has a dedicated persistent WebKit profile.
         # External sites retain their separate context and cannot read this data.
         surface_profile_data = os.path.join(self.profile_root, "surface", "data")
-        surface_profile_cache = os.path.abspath(
-            surface_cache_root or os.path.join(self.cache_root, "surface"))
+        # Never on the stick: the pages come from this machine's own server, so
+        # a cold boot read every file twice more and rewrote hundreds of records.
+        surface_profile_cache = os.path.join(self.cache_root, "surface")
         os.makedirs(surface_profile_data, mode=0o700, exist_ok=True)
         os.makedirs(surface_profile_cache, mode=0o700, exist_ok=True)
         surface_data_manager = WebKit2.WebsiteDataManager(
@@ -480,6 +493,9 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             base_cache_directory=surface_profile_cache,
         )
         self.surface_context = WebKit2.WebContext.new_with_website_data_manager(surface_data_manager)
+        # Process-wide in WebKit. The caches live in RAM (/run): the default
+        # model fills up to 200 MB of it with web files, this one stops at 20.
+        self.surface_context.set_cache_model(WebKit2.CacheModel.DOCUMENT_BROWSER)
         self.surface_view = WebKit2.WebView.new_with_context(self.surface_context)
         self.manager = self.surface_view.get_user_content_manager()
         self.manager.connect(f"script-message-received::{BRIDGE_NAME}", self.on_surface_message)
@@ -499,6 +515,10 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             None,
         )
         self.manager.add_script(bridge_script)
+        # WebKit paints white until the page has its first frame: start on the page's own ground.
+        ground = Gdk.RGBA()
+        ground.parse("#04161f")
+        self.surface_view.set_background_color(ground)
         self.surface_view.set_hexpand(True)
         self.surface_view.set_vexpand(True)
         self.surface_view.connect("load-changed", self.on_surface_load_changed)
@@ -508,24 +528,86 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
 
         self.overlay = Gtk.Overlay()
         self.overlay.add(self.surface_view)
+        self.placement = ExactPlacement(self.overlay)
 
         self.window = Gtk.Window(title="OrdaX")
         self.window.set_default_size(1366, 768)
         self.window.add(self.overlay)
         self.owner_panels = OwnerPanels(
-            self.overlay, self.window,
-            lambda name: self.emit_host_event({"type": "owner-panel.state", "visible": name}))
+            self.placement, self.window,
+            self.on_panel_shown)
+        self.owner_keys = OwnerKeys(
+            self.owner_panels, tell=lambda key: self.emit_host_event({"type": "owner-key", "key": key}),
+            ask=lambda: self.send_shortcut("focus-ask", True), close=self.close_panel, on_machine_key=self.on_forge_key)
         self.window.connect("destroy", self.on_window_destroy)
         self.accel_group = Gtk.AccelGroup()
         self.window.add_accel_group(self.accel_group)
         for accelerator, action, focus_surface in HOST_SHORTCUTS:
             self.register_shortcut(accelerator, action, focus_surface)
+        if self.distribution_profile == "owner-development":
+            self.register_shortcut("<Primary>space", "focus-ask", True)
+            self.owner_screenshot = OwnerScreenshot(
+                os.path.join(self.download_user_root, "Imagens"),
+                lambda name: GLib.idle_add(self.emit_host_event, {"type": "owner-screenshot", "name": name}))
+            self.window.connect("key-press-event", self.owner_screenshot.on_key)
+        self.window.connect("key-press-event", self.page_tools.on_key)
         # This window is the system: GTK's own bar only offered to close it.
         self.window.set_decorated(False)
         self.window.fullscreen()
         self.window.show_all()
         if self.distribution_profile == "owner-development":
             self.start_profile_consent_listener()
+            self.owner_activity = OwnerActivity(self.owner_is_playing)
+            self.owner_activity.start()
+            self.owner_forge = OwnerForge(
+                self.owner_panels,
+                tell=lambda ready: self.emit_host_event({"type": "owner-forge.state", "ready": ready}),
+                on_key=self.on_forge_key, on_use=self.owner_activity.on_input,
+                later=lambda run: GLib.idle_add(lambda: run() and False), on_chrome=self.open_chrome)
+            self.owner_forge.start()
+            self.owner_chrome = OwnerChrome(
+                self.owner_panels, self.owner_forge.parts,
+                tell=lambda state: self.emit_host_event({"type": "owner-chrome.state", **state}),
+                later=lambda run: GLib.idle_add(lambda: run() and False))
+            self.owner_chrome.start()
+            self.owner_keys.listen(os.environ.get(KEYS_VARIABLE, ""), lambda descriptor, run: GLib.io_add_watch(
+                descriptor, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN, lambda *_event: run() or True))
+            self.ai_courier = AiCourier("/ordax/state", CourierPage(
+                lambda: self.external_context, lambda: self.placement, self.external_content.guard))
+            self.ai_courier.start()
+
+    def open_chrome(self, url: str | None) -> None:
+        if url is not None and not allowed_external_uri(url):
+            raise ValueError("the page for Chrome is invalid")
+        if self.owner_chrome is None:
+            raise PermissionError("Chrome is an Owner Development tool")
+        self.owner_chrome.open(url)
+
+    def on_panel_shown(self, name: str | None) -> None:
+        self.owner_keys.shown(name)
+        self.emit_host_event({"type": "owner-panel.state", "visible": name})
+
+    def close_panel(self, name: str) -> None:
+        """Alt+F4: a program of its own ends; the desktop's own windows only leave the front."""
+        if name == OwnerForge.NAME:
+            self.owner_forge.leave()
+        elif name == OwnerChrome.NAME:
+            self.owner_chrome.leave()
+
+    def on_forge_key(self, key: str) -> None:
+        """Volume, brightness and PrintScreen pressed while Forge has the keyboard."""
+        if key == "PrintScreen":
+            self.owner_screenshot.start()
+        else:
+            self.emit_host_event({"type": "owner-forge.key", "key": key})
+
+    def owner_is_playing(self) -> bool:
+        """Sound on any page or a download under way."""
+        if self.owner_forge is not None and self.owner_forge.playing:
+            return True
+        tabs = [*self.tabs.values(), *filter(None, (self.owner_browser.tab,))]
+        return (any(view.is_playing_audio() for view in (self.surface_view, *(tab.view for tab in tabs)))
+                or any(item["status"] == "downloading" for item in self.downloads.values()))
 
     @property
     def external_context(self) -> WebKit2.WebContext:
@@ -1043,6 +1125,9 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             raise ValueError("Surface shell ready fields are invalid")
         if self.distribution_profile == "owner-development":
             self.emit_host_event({"type": "owner-tools.available"})
+            self.emit_host_event({"type": "owner-forge.state", "ready": self.owner_forge.is_ready()})
+            self.owner_chrome.announce()
+            self.owner_forge.desktop_works()
         if self.component_probation_started:
             return
         # This notification comes through the existing isolated, same-origin
@@ -1170,9 +1255,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             # belongs only to a visible Internet viewport.
             if action == "focus-page-find" and not self.viewport["visible"]:
                 return False
-            if focus_surface:
-                self.surface_view.grab_focus()
-            self.emit_host_event({"type": "shortcut", "action": action})
+            self.send_shortcut(action, focus_surface)
             return True
 
         self.accelerator_callbacks.append(callback)
@@ -1193,6 +1276,23 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             return None
         return payload if isinstance(payload, dict) else None
 
+    def send_shortcut(self, action: str, focus_surface: bool) -> None:
+        if focus_surface:
+            self.surface_view.grab_focus()
+        self.emit_host_event({"type": "shortcut", "action": action})
+
+    def visible_page_view(self) -> object | None:
+        """The page on screen now, in either browser; None on the desktop."""
+        if self.owner_panels.current is not None:
+            shown = self.owner_panels.current == "browser" and not self.owner_panels.suspended
+            return self.owner_browser.tab.view if shown and self.owner_browser.tab else None
+        tab = self.tabs.get(self.active_tab_id) if self.viewport["visible"] else None
+        return tab.view if tab is not None else None
+
+    def apply_page_fullscreen(self) -> None:
+        self.owner_browser.fill_screen(self.page_tools.fullscreen_view)
+        self.update_visibility()
+
     def open_owner_browser(self) -> None:
         if self.distribution_profile != "owner-development":
             raise PermissionError("the plain browser is an Owner Development tool")
@@ -1208,6 +1308,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         super().emit_download_state(item, status)
         if item["tab_id"] == OWNER_BROWSER_TAB_ID:
             self.owner_browser.download_state(item)
+        elif self.distribution_profile == "owner-development":
+            self.page_tools.download_state(item)
 
     def open_official_account_portal(self) -> None:
         """User-triggered official signup in a separate, unprivileged WebKit view."""
@@ -1234,7 +1336,9 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         popup.add(container)
         popup.connect("destroy", self.on_account_portal_destroyed)
         self.account_portal_window = popup
-        view.load_uri(OFFICIAL_ACCOUNT_SIGNUP_URL)
+        self.external_content.guard(
+            view, lambda ok: ok and self.account_portal_window is popup
+            and view.load_uri(OFFICIAL_ACCOUNT_SIGNUP_URL))
         popup.show_all()
         popup.present()
 
@@ -1285,6 +1389,17 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 if set(payload) != {"type"}:
                     raise ValueError("owner browser command fields are invalid")
                 self.open_owner_browser()
+            elif command == "owner-forge.open":
+                url = payload.get("url")
+                if set(payload) not in ({"type"}, {"type", "url"}) or (url is not None and not allowed_external_uri(url)):
+                    raise ValueError("Forge command fields are invalid")
+                if self.owner_forge is None:
+                    raise PermissionError("Forge is an Owner Development tool")
+                self.owner_forge.open(url)
+            elif command == "owner-chrome.open":
+                if set(payload) not in ({"type"}, {"type", "url"}):
+                    raise ValueError("Chrome command fields are invalid")
+                self.open_chrome(payload.get("url"))
             elif command == "owner-panel.place":
                 self.owner_panels.place(checked_area(payload))
             elif command == "owner-panel.hide":
@@ -1511,8 +1626,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         except ExtensionError as exc:
             self._emit_owner_result("extensions", request_id, ok=False, error=exc.code)
 
-    def create_external_view(self, tab_id: str) -> WebKit2.WebView:
-        view = super().create_external_view(tab_id)
+    def create_external_view(self, tab_id: str, opener: object = None) -> WebKit2.WebView:
+        view = super().create_external_view(tab_id, opener)
         self.apply_extension_injections(view)
         return view
 
@@ -1580,6 +1695,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.browser_session.persist(
                 ((tab_id, tab.url) for tab_id, tab in self.tabs.items()),
                 self.active_tab_id,
+                {tab.url: tab.title for tab in self.tabs.values()},
             )
         except (OSError, ValueError) as exc:
             print(f"ordax-browser-host: could not persist tab session: {exc}", file=sys.stderr, flush=True)
@@ -1597,7 +1713,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         previous_active = self.active_tab_id
         try:
             for index, url in enumerate(state.urls, start=1):
-                self.open_tab(f"tab-{index}", url)
+                self.open_tab(f"tab-{index}", url, parked_title=state.titles.get(url, ""))
             if state.active_index is not None:
                 self.activate_tab(f"tab-{state.active_index + 1}")
         except Exception:
@@ -1634,7 +1750,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--cache-root", default="/run/ordax/browser-cache")
     # Only the Surface's own modules (~4 MB, revalidated by ETag) are worth
     # keeping across boots; pages from the internet would wear the stick.
-    parser.add_argument("--surface-cache-root", default=None)
     parser.add_argument(
         "--component-channel-bin",
         default="/srv/ordax-system/bin/ordax-runtime-component-channel",
@@ -1654,6 +1769,10 @@ def main() -> int:
         print("ordax-browser-host: Surface start URI must stay on loopback", file=sys.stderr)
         return 2
     try:
+        prepare_media_folder(os.path.dirname(os.path.abspath(args.profile_root)))
+    except OSError as exc:
+        print(f"ordax-browser-host: no media buffer folder: {exc}", file=sys.stderr, flush=True)
+    try:
         host = OrdaXBrowserHost(
             args.start_uri,
             args.profile_root,
@@ -1661,7 +1780,6 @@ def main() -> int:
             args.component_slot_root,
             args.cache_root,
             args.distribution_profile,
-            args.surface_cache_root,
         )
     except NativeAppDataPortBootstrapError as exc:
         print(f"ordax-browser-host: App Data bootstrap failed closed: {exc}", file=sys.stderr, flush=True)
@@ -1670,6 +1788,9 @@ def main() -> int:
         print(f"ordax-browser-host: startup failed: {exc}", file=sys.stderr, flush=True)
         return 1
     Gtk.main()
+    if host.owner_forge is not None:
+        host.owner_forge.stop()
+        host.owner_chrome.stop()
     if host.surface_web_process_failed:
         return 4
     return 0

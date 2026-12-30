@@ -83,11 +83,11 @@ test("text over the fixed wallpaper keeps its scrim and high-contrast exit", () 
   assert.match(central, /--ct-glass:var\(--ordax-concept-glass\);/);
   assert.match(
     tokens,
-    /\[data-ordax-contrast="high"\] \{[^}]*--ordax-concept-glass: rgb\(12 17 15 \/ 96%\);[^}]*--ordax-concept-glass-strong: rgb\(12 17 15 \/ 98%\);/,
+    /\[data-ordax-contrast="high"\] \{[^}]*--ordax-concept-glass: rgb\(4 18 24 \/ 96%\);[^}]*--ordax-concept-glass-strong: rgb\(4 18 24 \/ 98%\);/,
   );
   // The wallpaper itself goes solid under high contrast: Central paints
   // the concept solid token, whose value is the opaque canvas color.
-  assert.match(tokens, /--ordax-concept-solid: #0b100e;/);
+  assert.match(tokens, /--ordax-concept-solid: #031017;/);
   assert.match(
     central,
     /\[data-ordax-contrast="high"\][^{]*\{[^}]*background:linear-gradient\(0deg, var\(--ordax-concept-solid\), var\(--ordax-concept-solid\)\);/,
@@ -97,20 +97,20 @@ test("text over the fixed wallpaper keeps its scrim and high-contrast exit", () 
 test("theme miniature previews the material each choice applies", () => {
   assert.deepEqual(
     COLOR_THEME_OPTIONS.map((option) => option.value),
-    ["light", "dark", "native"],
+    ["light", "dark"],
   );
-  // OrdaX USB is the graphite (ink) material resolving to dark; its
-  // miniature matching Escuro is the applied result, not a stale preview.
+  // A saved "native" choice from before still resolves to the dark look.
   assert.deepEqual(resolveColorAppearance({ "surface.color-palette": "native" }), {
     colorTheme: "native",
     scheme: "dark",
   });
   for (const relative of [
-    "system/surface/ui/settings-overview-controls.mjs",
     "system/surface/workspace/components/central/settings.tsx",
   ]) {
     assert.match(read(relative), /light['"]?\s*\?\s*['"]paper['"]\s*:\s*['"]ink['"]/);
   }
+  assert.match(read("system/surface/ui/settings-overview-controls.mjs"), /kit\.preview\(option\.value\)/);
+  assert.match(read("system/surface/ui/section-page.css"), /\.ordax-page-preview\[data-scheme="light"\]/);
   const meridian = read("system/surface/ui/meridian.tokens.css");
   assert.match(meridian, /\[data-meridian\]\[data-theme="dark"\], \[data-meridian\]\[data-theme="native"\]/);
   assert.match(meridian, /\[data-material-preview="ink"\]/);

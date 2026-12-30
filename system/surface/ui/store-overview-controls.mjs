@@ -11,12 +11,13 @@ import {
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { assertSystemMetricsPort } from "../../contracts/system-metrics.mjs";
 import { assertAppActivationPort } from "../../contracts/app-activation.mjs";
+import { createPageKit } from "./page-kit.mjs";
 import { appendStoreLocalAiModels } from "./store-model-catalog.mjs";
 import { shouldSubmitTextInputOnEnter } from "./keyboard-submit.mjs";
 import { STORE_OPERATIONS, storeEntryOpenAvailable, storeEntryVisualState, storeEmptyPresentation } from "./store-entry-presentation.mjs";
 import { captureStoreControlFocus, restoreStoreControlFocus } from "./store-control-focus.mjs";
 import { syncSearchHighlight } from "./search-highlight.mjs";
-import { captureSectionNavigationScroll, restoreSectionNavigationScroll } from "./section-navigation.mjs";
+import { createSectionPage, captureSectionNavigationScroll, restoreSectionNavigationScroll } from "./section-navigation.mjs";
 import { captureScrollPosition, restoreScrollPosition, scrollRestoreDecision } from "./scroll-restore.mjs";
 import { STORE_UPDATE_BATCH_SCHEMA, createStoreUpdateRequestBatch } from "../../services/apps/store-update-request-batch.mjs";
 import { listFirstRunDefaultAppIds } from "../../services/apps/first-run-selection.mjs";
@@ -27,6 +28,9 @@ const STORE_WINDOW_SELECTOR = '[data-window-id="store"]';
 const STORE_EXTENSION_SELECTOR = '[data-app-extension="store-overview"]';
 const OPERATIONS = new Set(STORE_OPERATIONS);
 const VIEWS = Object.freeze(["discover", "essentials", "installed", "updates", "models"]);
+// Without a catalog there is nothing to discover, update or compare: the
+// Store is what this computer already has, and a way to bring something in.
+const VIEWS_WITHOUT_CATALOG = Object.freeze(["installed", "models"]);
 const ESSENTIAL_APP_IDS = new Set(listFirstRunDefaultAppIds());
 
 function node(documentObject, tag, className = "", content = undefined) {
@@ -345,7 +349,6 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
   monogram.setAttribute("aria-hidden", "true");
   const titleGroup = node(documentObject, "div", "ordax-store-detail-heading");
   titleGroup.append(
-    node(documentObject, "span", "ordax-store-eyebrow", t("store.details.heading")),
     node(documentObject, "h3", "ordax-store-detail-title", entry.title),
     node(documentObject, "p", "ordax-store-card-meta", versionSummary(t, entry)),
   );
@@ -501,6 +504,7 @@ export function mountStoreOverviewControls(
   resolveSlot = null,
   ownerLocalInstallPort = null,
   pinnedAppsPort = null,
+  localAppsPort = null,
 ) {
   // Owner profile: install/uninstall directly from checkout/local path/URL
   // with a warning. Null (public distribution) keeps the signed gate.
@@ -521,6 +525,12 @@ export function mountStoreOverviewControls(
   const pinnedApps = pinnedAppsPort === null ? null
     : (typeof pinnedAppsPort.list === "function" && typeof pinnedAppsPort.toggle === "function"
       ? pinnedAppsPort : (() => { throw new TypeError("Pinned apps port must implement list() and toggle()"); })());
+
+  // The apps this computer can open, whatever the catalog says.
+  const localApps = () => (typeof localAppsPort?.list === "function" ? localAppsPort.list() : []);
+  const canOpen = (appId) => (snapshot.state === "ready"
+    ? snapshot.entries.some((entry) => entry.appId === appId && storeEntryOpenAvailable(entry))
+    : localApps().some((app) => app.appId === appId));
 
   let snapshot = validateAppStoreCatalogSnapshot(catalog.getSnapshot());
   // Snapshot identity is presentation-only. Request identity is tied to each
@@ -774,27 +784,18 @@ export function mountStoreOverviewControls(
     slot.replaceChildren();
 
     const documentObject = slot.ownerDocument;
-    const layout = node(documentObject, "div", "ordax-store-layout");
-    const sidebar = node(documentObject, "aside", "ordax-store-sidebar");
-    sidebar.append(node(documentObject, "div", "ordax-store-sidebar-title", t("store.title")));
-    const nav = node(documentObject, "nav", "ordax-store-nav ordax-section-navigation");
-    nav.setAttribute("aria-label", t("store.navigation.label"));
-    for (const view of VIEWS) {
-      const button = makeButton(documentObject, "ordax-store-nav-item ordax-section-navigation-item", t("store.navigation." + view), "storeView", view);
-      button.setAttribute("aria-pressed", String(activeView === view));
-      if (activeView === view) button.setAttribute("aria-current", "page");
-      nav.append(button);
-    }
-    sidebar.append(nav);
-    const main = node(documentObject, "main", "ordax-store-main");
-    const header = node(documentObject, "header", "ordax-store-header");
-    const copy = node(documentObject, "div", "ordax-store-heading");
-    copy.append(
-      node(documentObject, "span", "ordax-section-kicker", t("store.title")),
-      node(documentObject, "h2", "ordax-store-title", t("store.subtitle")),
-    );
-    header.append(copy);
-    main.append(header);
+    const kit = createPageKit(documentObject);
+    const catalogReady = snapshot.state === "ready";
+    const views = catalogReady ? VIEWS : VIEWS_WITHOUT_CATALOG;
+    const shownView = views.includes(activeView) ? activeView : "installed";
+    const viewLabel = (view) => t(!catalogReady && view === "installed" ? "store.page.apps" : "store.navigation." + view);
+    const { page: layout, content: main } = createSectionPage(documentObject, {
+      name: "store",
+      navigationLabel: t("store.navigation.label"),
+      dataKey: "storeView",
+      items: views.map((view) => ({ id: view, label: viewLabel(view), active: shownView === view })),
+      title: viewLabel(shownView),
+    });
     // Keep actionable Store feedback near its controls, not below up to
     // 256 app cards. Request acceptance never means an OS installation.
     if (requestMessageId !== null) {
@@ -871,7 +872,7 @@ export function mountStoreOverviewControls(
       main.append(unavailable);
     }
 
-    if (activeView === "models") {
+    if (shownView === "models") {
       appendStoreLocalAiModels(documentObject, main, {
         hardware: modelHardware,
         metrics: modelMetricsSnapshot,
@@ -881,15 +882,32 @@ export function mountStoreOverviewControls(
         locale: localization.getLocale(),
       });
     } else if (snapshot.state !== "ready") {
-      const empty = node(documentObject, "section", "ordax-store-empty");
-      empty.dataset.storeEmptyReason = "catalog-unavailable";
-      empty.setAttribute("role", "status");
-      empty.append(
-        node(documentObject, "span", "ordax-store-empty-symbol", "◇"),
-        node(documentObject, "strong", "ordax-store-empty-title", t("store.status.unavailable")),
-        node(documentObject, "p", "ordax-store-empty-copy", t("store.status.unavailableDetail")),
-      );
-      main.append(empty);
+      const apps = localApps();
+      const pinned = pinnedApps?.list() ?? [];
+      const here = kit.group(t("store.page.here"), apps.map((app) => {
+        const actions = node(documentObject, "div", "ordax-page-actions");
+        if (activation !== null) actions.append(kit.button(t("store.page.open"), { data: { storeOpenApp: app.appId } }));
+        if (pinnedApps !== null && !app.onShelf) {
+          const on = pinned.includes(app.appId);
+          const pin = kit.button(t(on ? "store.page.unpin" : "store.page.pin"), {
+            data: { storePinApp: app.appId }, title: t(on ? "store.pin.remove" : "store.pin.action"),
+          });
+          pin.setAttribute("aria-pressed", String(on));
+          pin.setAttribute("aria-label", `${app.title}: ${pin.title}`);
+          actions.append(pin);
+        }
+        const row = kit.row({ label: app.title, control: actions, data: { storeLocalApp: app.appId } });
+        row.title = app.summary;
+        if (app.icon) {
+          app.icon.classList.add("ordax-page-row-icon");
+          row.prepend(app.icon);
+        }
+        return row;
+      }), { className: "ordax-page-tiles ordax-page-scroll ordax-page-fill" });
+      const status = kit.status({ state: "ok", title: t("store.status.unavailable"), detail: t("store.status.unavailableDetail") });
+      status.dataset.storeEmptyReason = "catalog-unavailable";
+      if (apps.length > 0) main.append(here);
+      else main.append(status);
     } else {
       const selectedEntry = snapshot.entries.find((entry) => entry.appId === selectedAppId);
       if (selectedEntry) {
@@ -909,28 +927,9 @@ export function mountStoreOverviewControls(
         search.append(input);
         main.append(search);
 
-        if (activeView === "discover") {
-          const hero = node(documentObject, "section", "ordax-store-hero");
-          const heroCopy = node(documentObject, "div", "ordax-store-hero-copy");
-          heroCopy.append(
-            node(documentObject, "span", "ordax-store-eyebrow", t("store.hero.kicker")),
-            node(documentObject, "h3", "ordax-store-hero-title", t("store.hero.title")),
-            node(documentObject, "p", "ordax-store-hero-description", t("store.hero.description")),
-          );
-          const art = node(documentObject, "div", "ordax-store-hero-art");
-          art.setAttribute("aria-hidden", "true");
-          for (let i = 0; i < 3; i += 1) art.append(node(documentObject, "span", "ordax-store-hero-orbit"));
-          hero.append(heroCopy, art);
-          main.append(hero);
-        }
-
         const listing = node(documentObject, "section", "ordax-store-listing");
         const listHeader = node(documentObject, "div", "ordax-store-list-header");
-        const titles = node(documentObject, "div", "ordax-store-list-titles");
-        titles.append(
-          node(documentObject, "h3", "ordax-store-list-title", t("store.section." + activeView)),
-          node(documentObject, "p", "ordax-store-list-description", t("store.section.description." + activeView)),
-        );
+        const titles = node(documentObject, "p", "ordax-page-note", t("store.section.description." + activeView));
         const count = node(documentObject, "span", "ordax-store-result-count");
         count.dataset.storeResultsCount = "true";
         count.setAttribute("role", "status");
@@ -978,32 +977,26 @@ export function mountStoreOverviewControls(
       }
     }
 
-    if (ownerLocal !== null && ["discover", "installed"].includes(activeView)) {
-      const local = node(documentObject, "section", "ordax-store-local-install");
-      local.append(
-        node(documentObject, "h3", "ordax-store-list-title", t("store.ownerLocal.title")),
-        node(documentObject, "p", "ordax-store-detail-note",
-          t("store.ownerLocal.description")),
-      );
-      const input = node(documentObject, "input", "ordax-store-search-input");
+    if (ownerLocal !== null && selectedAppId === null && ["discover", "installed"].includes(shownView)) {
+      const busy = [...localPending.keys()].some((key) => key.startsWith("source:"));
+      const input = node(documentObject, "input", "ordax-page-input");
       input.type = "text";
       input.maxLength = 2048;
       input.value = localSource;
       input.placeholder = t("store.ownerLocal.sourcePlaceholder");
       input.setAttribute("aria-label", t("store.ownerLocal.sourceLabel"));
       input.dataset.storeLocalSource = "true";
-      const install = makeButton(documentObject, "ordax-store-action",
-        [...localPending.keys()].some((key) => key.startsWith("source:"))
-          ? t("store.ownerLocal.installingAction") : t("store.ownerLocal.installAction"),
-        "storeLocalInstall", "true");
-      install.disabled = [...localPending.keys()].some((key) => key.startsWith("source:"));
-      local.append(input, install);
-      main.append(local);
+      const form = node(documentObject, "div", "ordax-page-form");
+      form.append(input, kit.button(t(busy ? "store.ownerLocal.installingAction" : "store.ownerLocal.installAction"), {
+        primary: true, data: { storeLocalInstall: "true" }, disabled: busy,
+      }), node(documentObject, "p", "ordax-page-note", t("store.ownerLocal.description")));
+      main.append(kit.group(t("store.ownerLocal.title"), [form]));
     }
-    const security = node(documentObject, "p", "ordax-store-security", t("store.security.note"));
-    security.dataset.storeAuthority = "none";
-    main.append(security);
-    layout.append(sidebar, main);
+    if (catalogReady && shownView !== "models") {
+      const security = node(documentObject, "p", "ordax-page-note", t("store.security.note"));
+      security.dataset.storeAuthority = "none";
+      main.append(security);
+    }
     slot.append(layout);
     if (scrollDecision.action === "save-list") {
       savedListScroll = scrollDecision.position;
@@ -1050,20 +1043,14 @@ export function mountStoreOverviewControls(
     const openApp = event.target.closest?.("[data-store-open-app]");
     if (openApp && mountedSlot.contains(openApp) && activation !== null) {
       const appId = openApp.dataset.storeOpenApp;
-      const entry = snapshot.state === "ready"
-        ? snapshot.entries.find((candidate) => candidate.appId === appId)
-        : null;
-      if (!entry || !storeEntryOpenAvailable(entry)) return;
+      if (!canOpen(appId)) return;
       activation.publish({ appId, target: null });
       return;
     }
     const pinApp = event.target.closest?.("[data-store-pin-app]");
     if (pinApp && mountedSlot.contains(pinApp) && pinnedApps !== null) {
-      const entry = snapshot.state === "ready"
-        ? snapshot.entries.find((candidate) => candidate.appId === pinApp.dataset.storePinApp)
-        : null;
-      if (!entry || !storeEntryOpenAvailable(entry)) return;
-      pinnedApps.toggle(entry.appId);
+      if (!canOpen(pinApp.dataset.storePinApp)) return;
+      pinnedApps.toggle(pinApp.dataset.storePinApp);
       render();
       return;
     }

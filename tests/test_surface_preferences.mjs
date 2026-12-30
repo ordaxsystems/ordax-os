@@ -33,6 +33,8 @@ function expectedPreferences(values = {}) {
     "memory.auto-capture": "on",
     [HOME_SHORTCUTS_PREFERENCE_ID]: homeShortcutsPreference.defaultValue,
     "surface.pinned-apps": "",
+    "surface.look": "ring",
+    "spaces.local": "[]",
     "accessibility.contrast": "standard",
     "accessibility.motion": "standard",
     "accessibility.text-scale": "standard",

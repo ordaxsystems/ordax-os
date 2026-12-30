@@ -35,9 +35,9 @@ class CiCacheBudgetTest(unittest.TestCase):
     def test_surface_ccache_budget_shared_and_capped(self) -> None:
         # Both workflows restore/save the same surface ccache key; a
         # budget in only one lets the other re-inflate the shared cache.
-        for name in ("independent-surface-runtime.yml", "dev-base-channel.yml"):
+        for name in ("independent-surface-runtime.yml", "surface-compile-attempt.yml"):
             text = workflow_text(name)
-            self.assertIn("ordax-independent-surface-ccache-v2-", text, name)
+            self.assertIn("ordax-independent-surface-ccache-v3-", text, name)
             self.assertEqual(
                 ccache_budgets_mib(text), [SURFACE_BUDGET_MIB], name
             )

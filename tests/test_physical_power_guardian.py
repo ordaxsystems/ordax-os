@@ -72,6 +72,35 @@ class PhysicalPowerGuardianTests(unittest.TestCase):
         # A dead/recycled PID is reaped, never signalled.
         self.assertLess(stop.index("if acpi_listener_alive"), stop.index('kill "$ACPI_BUTTON_PID"'))
 
+    def test_replaced_guardian_leaves_one_listener(self):
+        # Real functions, two Guardians in a row, as after an update: the
+        # first one is replaced without stopping its listener.
+        guardian = GUARDIAN.read_text(encoding="utf-8")
+        names = ("acpi_listener_alive", "start_acpi_button_listener", "stop_acpi_button_listener")
+        functions = "\n".join(
+            f"{name}() {{" + guardian.split(f"\n{name}() {{", 1)[1].split("\n}\n", 1)[0] + "\n}" for name in names)
+        with tempfile.TemporaryDirectory() as temporary:
+            box = Path(temporary, "busybox")
+            box.write_text(
+                "#!/bin/sh\ncase $1 in\n"
+                "acpid) [ \"$2\" = --help ] && exit 0\n"
+                "  trap 'kill $nap; exit 0' TERM; sleep 60 & nap=$!; wait ;;\n"
+                "sleep) exec sleep 0.2 ;;\n*) exec \"$@\" ;;\nesac\n", encoding="utf-8")
+            box.chmod(0o755)
+            script = (
+                "set -eu\nis_pid() { case $1 in ''|*[!0-9]*) return 1;; esac; }\nlog() { :; }\n"
+                f"DISTRIBUTION_PROFILE=owner-development ACPI_BUTTON_PID='' ACPI_DIR={temporary}/acpi\n"
+                f"ACPI_ACTION_SOURCE={ACTION} HOST_POWER_REQUEST={temporary}/request GUARDIAN_LOG={temporary}/log\n"
+                + functions.replace("/bin/busybox", str(box))
+                + "\nstart_acpi_button_listener\necho $ACPI_BUTTON_PID\n")
+            pids = [int(subprocess.run(["sh", "-c", script], text=True, check=True, timeout=20,
+                                       stdout=subprocess.PIPE).stdout) for _ in range(2)]
+            alive = [pid for pid in pids if Path(f"/proc/{pid}/cmdline").exists()
+                     and b"acpid" in Path(f"/proc/{pid}/cmdline").read_bytes()]
+            for pid in alive:
+                os.kill(pid, 15)
+            self.assertEqual(alive, pids[1:], "one key press must reach the Guardian once")
+
     def test_guardian_suspend_locks_session_before_power_state_write(self):
         guardian = GUARDIAN.read_text(encoding="utf-8")
         self.assertIn("lock_session_before_guardian_suspend()", guardian)

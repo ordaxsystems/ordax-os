@@ -509,5 +509,30 @@ class StaticContractPins(unittest.TestCase):
         self.assertIn('exec "$RECOVERY_ENTRYPOINT"', sup_body)
 
 
+class FirstCheckClockJumpTests(unittest.TestCase):
+    """The network sets the clock before the Guardian looks for the first time."""
+
+    def run_first_check(self, start: int, beat: int, now: int) -> str:
+        text = ENTRYPOINT.read_text(encoding="utf-8")
+        opening = text[text.index("    started_at=$(epoch_now)\n    stale_restart=0"):text.index("    while is_pid \"$SUPERVISOR_PID\"")]
+        check = text[text.index("        # A wall-clock jump far beyond"):text.index("        heartbeat=$(state_epoch)")]
+        script = "\n".join([
+            "STALE_SECONDS=120 CHECK_INTERVAL=5 SUPERVISOR_STARTUP_GRACE_SECONDS=120 RESUME_GRACE_UNTIL=0 LAST_GUARDIAN_NOW=0 clock=" + str(start),
+            "epoch_now() { echo $clock; }",
+            "log() { echo \"$*\"; }",
+            "terminate_supervisor() { :; }",
+            "supervisor_beat_present() { return 0; }",
+            "state_epoch() { echo " + str(beat) + "; }",
+            opening, "now=" + str(now), "for round in 1; do", check, verdict_segment(text), "done"])
+        return subprocess.run(["sh", "-eu", "-c", script], capture_output=True, text=True, check=True, timeout=30).stdout
+
+    def test_a_late_clock_does_not_restart_the_screen(self):
+        for start in (1451606463, 1798474021):
+            self.assertNotIn("stale for", self.run_first_check(start, 1798474021, 1798474773))
+
+    def test_a_silent_supervisor_is_still_restarted(self):
+        self.assertIn("stale for 121s", self.run_first_check(1798474000, 1798474000, 1798474121))
+
+
 if __name__ == "__main__":
     unittest.main()

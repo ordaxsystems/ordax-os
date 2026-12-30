@@ -1,6 +1,6 @@
 import { assertAppActivationPort } from "../../contracts/app-activation.mjs";
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
-import { updateIsAlerting } from "../../services/update/presentation.mjs";
+import { baseUpdateNeedsAttention, updateIsAlerting } from "../../services/update/presentation.mjs";
 
 function node(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
@@ -44,7 +44,7 @@ export function mountUpdateControls(root, updatePort, appActivation, surfaceLife
     const alerting = updateIsAlerting(snapshot);
     button.dataset.alerting = String(alerting);
     button.title = t(
-      snapshot?.bootRefreshRequired
+      baseUpdateNeedsAttention(snapshot)
         ? "system.updateShortcut.title.basePending"
         : alerting
           ? "system.updateShortcut.title.attention"

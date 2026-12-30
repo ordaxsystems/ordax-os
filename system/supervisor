@@ -34,6 +34,7 @@ REJECTED_RETRY_FILE=$STATE_DIR/native-state/rejected-retry
 REMOTE_CHECK_RECEIPT=$STATE_DIR/native-state/remote-check-last.tsv
 SUPERVISOR_GUARD_FILE=$STATE_DIR/pending-supervisor-update
 RELEASES_DIR=${ORDAX_RELEASES_DIR:-$STATE_DIR/releases}
+VERSIONS_DIR=${ORDAX_VERSIONS_DIR:-/versions}
 STAGED_RELEASE_FILE=$STATE_DIR/staged-release-sha
 STABLE_HEALTH_READY_FILE=$STATE_DIR/stable-release-health-ready-sha
 STABLE_HEALTH_REJECTED_FILE=$STATE_DIR/stable-release-health-rejected-sha
@@ -46,6 +47,7 @@ UPDATE_HISTORY_MAX_ENTRIES=200
 RELEASE_HISTORY_MAX_ENTRIES=80
 DELIVERY_EPOCH_SHA=2361b9e74c02d97c4d907417d7e1b2836062e5e7
 DELIVERY_EPOCH_NUMBER=220
+DELIVERY_NUMBER_FILE=$STATE_DIR/native-state/delivery-number
 UPDATE_RUN_DIR=${ORDAX_UPDATE_RUN_DIR:-/run/ordax-update}
 SUPERVISOR_HEARTBEAT_FILE=$UPDATE_RUN_DIR/supervisor-heartbeat
 SUPERVISOR_POWER_QUIESCED_FILE=$UPDATE_RUN_DIR/supervisor-power-quiesced
@@ -62,6 +64,7 @@ MANUAL_CHECK_REQUEST=$UPDATE_RUN_DIR/manual-check-request
 HEALTH_FILE=$UPDATE_RUN_DIR/healthy-sha
 SURFACE_HEALTH_STATE_FILE=$UPDATE_RUN_DIR/surface-health-state
 SURFACE_HEARTBEAT_FILE=$UPDATE_RUN_DIR/surface-heartbeat.json
+OWNER_ACTIVITY_FILE=$UPDATE_RUN_DIR/owner-activity
 GIT_BIN=${ORDAX_GIT_BIN:-/usr/bin/git}
 # Remote git (ls-remote/fetch) needs the https transport, which only the
 # shared-libs Surface runtime can build; the static owner base cannot.
@@ -118,6 +121,12 @@ INITIAL_SURFACE_HEALTH_TIMEOUT=${ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS:-3
 RELOAD_HEALTH_TIMEOUT=${ORDAX_RELOAD_HEALTH_TIMEOUT_SECONDS:-8}
 RELOAD_FALLBACK_HEALTH_TIMEOUT=${ORDAX_RELOAD_FALLBACK_HEALTH_TIMEOUT_SECONDS:-$SURFACE_HEALTH_TIMEOUT}
 SURFACE_STALE_SECONDS=${ORDAX_SURFACE_STALE_SECONDS:-90}
+# A ready update waits for a pause in the owner's use, never past the limit.
+UPDATE_PAUSE_SECONDS=180
+UPDATE_WAIT_LIMIT=1800
+UPDATE_WAIT_LIMIT_PLAYING=10800
+UPDATE_WAITING_SINCE=0
+UPDATE_READY_SHA=""
 UPDATE_TARGET_SHA=""
 UPDATE_PHASE=idle
 # Selected from the already-authorized runtime profile, never from untrusted UI input.
@@ -128,6 +137,8 @@ CHECKOUT_ERROR=""
 UPDATE_JOB_PID=""
 SURFACE_PID=""
 SURFACE_STARTED_AT=0
+# Tree the running Surface serves; empty until it starts.
+SURFACE_SYSTEM_ROOT=""
 SURFACE_STALE_RECOVERY_ARMED=1
 # Diagnostic-only, one-shot Owner boot witness. This is not update state and
 # never authorizes an operation. It costs at most a few atomic writes per boot.
@@ -912,6 +923,27 @@ staged_release_tree_is_valid() {
     esac
 }
 
+# Every update leaves a 20 MB slot behind and nothing else removes them, so a
+# small stick ends up without room for its next Base. Keep the newest five and
+# every identity this device still names (running, previous, staged, pinned,
+# rejected, Base); Git can recreate any other slot.
+prune_release_slots() {
+    prune_named=" $(bb cat "$STATE_DIR"/*-commit "$STATE_DIR"/*-sha "$STATE_DIR"/base-update/*-sha "$BOOT_REFRESH_FILE" 2>/dev/null | bb tr '\n' ' ') "
+    prune_seen=0
+    for prune_slot in $(bb stat -c '%Y %n' "$RELEASES_DIR"/* 2>/dev/null | bb sort -rn | bb cut -d' ' -f2); do
+        prune_sha=${prune_slot##*/}
+        case "$prune_sha" in *[!0-9a-f]*) continue ;; esac
+        [ "${#prune_sha}" -eq 40 ] || continue
+        [ -d "$RELEASES_DIR/$prune_sha" ] && [ ! -L "$RELEASES_DIR/$prune_sha" ] || continue
+        prune_seen=$((prune_seen + 1))
+        [ "$prune_seen" -gt 5 ] || continue
+        case "$prune_named" in *" $prune_sha "*) continue ;; esac
+        [ ! -e "$VERSIONS_DIR/$prune_sha" ] || continue
+        rm -rf "$RELEASES_DIR/$prune_sha" && log "old release slot removed: $prune_sha"
+    done
+    return 0
+}
+
 stage_candidate_release() {
     candidate_sha=$1
     candidate_mode=$2
@@ -1033,6 +1065,7 @@ stage_candidate_release() {
         return 1
     fi
     write_state_value "$STAGED_RELEASE_FILE" "$candidate_sha"
+    prune_release_slots
     record_elapsed_seconds "$stage_started" "$LAST_STAGE_DURATION_FILE"
     log "candidate release staged outside live checkout: $candidate_sha"
     return 0
@@ -1072,6 +1105,24 @@ refresh_dev_helpers() {
         log "development Base helper refresh failed for $source_sha; running system remains unchanged"
     fi
     return 0
+}
+
+# True while applying would interrupt the owner. The browser host publishes
+# seconds since the last key, click or touch, or "playing" during sound and
+# downloads. No report (older host, no screen) never holds an update back.
+update_waits_for_pause() {
+    [ "${DISTRIBUTION_PROFILE:-}" = owner-development ] || return 1
+    [ "${OWNER_MANUAL_CHECK:-0}" -ne 1 ] || return 1
+    pause_limit=${UPDATE_WAIT_LIMIT:-1800}
+    owner_activity=$(read_state_value "${OWNER_ACTIVITY_FILE:-/nonexistent}")
+    case "$owner_activity" in
+        playing) pause_limit=${UPDATE_WAIT_LIMIT_PLAYING:-10800} ;;
+        ''|*[!0-9]*) return 1 ;;
+        *) [ "$owner_activity" -lt "${UPDATE_PAUSE_SECONDS:-180}" ] 2>/dev/null || return 1 ;;
+    esac
+    pause_now=$(monotonic_seconds)
+    [ "${UPDATE_WAITING_SINCE:-0}" -gt 0 ] || UPDATE_WAITING_SINCE=$pause_now
+    [ $((pause_now - UPDATE_WAITING_SINCE)) -lt "$pause_limit" ]
 }
 
 apply_remote_checkout() {
@@ -1176,6 +1227,14 @@ apply_remote_checkout() {
         "$PULL_BIN" --acquire-candidate "$checkout_target_sha" >>"$UPDATE_LOG" 2>&1; then
         CHECKOUT_ERROR=candidate-objects-failed
         log "candidate sparse payload could not be materialized for $checkout_target_sha"
+        return 1
+    fi
+
+    # Everything slow is done; what follows replaces the running screen.
+    if [ "$APPLY_MODE" != none ] && update_waits_for_pause; then
+        UPDATE_READY_SHA=$checkout_target_sha
+        CHECKOUT_ERROR=waiting-pause
+        log "update $checkout_target_sha is ready; waiting for a pause in use"
         return 1
     fi
 
@@ -1354,47 +1413,62 @@ delivery_number_for_sha() {
     esac
 }
 
-release_title_for_sha() {
-    source_sha=$1
-    title=$("$GIT_BIN" -C "$WORKTREE" show -s --format=%B "$source_sha" 2>/dev/null |
-        bb sed -n '3p' |
-        bb tr '\t\r\n' '   ' |
-        bb cut -c 1-160 || true)
-    [ -n "$title" ] || title="Atualização OrdaX"
-    printf '%s' "$title"
+# Counting deliveries walks years of history with path filters: seconds of CPU
+# and USB reads, twice before the first screen. The number of a commit never
+# changes, so the last one is kept. A shallow clone may still grow: not kept.
+cached_delivery_number() {
+    cached_line=$(read_state_value "$DELIVERY_NUMBER_FILE")
+    cached_number=${cached_line##* }
+    case "$cached_number" in
+        ''|*[!0-9]*) ;;
+        *)
+            [ "$cached_line" != "$1 $DELIVERY_EPOCH_NUMBER $cached_number" ] || {
+                printf '%s' "$cached_number"
+                return 0
+            }
+            ;;
+    esac
+    cached_number=$(delivery_number_for_sha "$1")
+    if is_sha "$1" && [ "$cached_number" -gt 0 ] 2>/dev/null &&
+       [ ! -e "$WORKTREE/.git/shallow" ]; then
+        write_state_value "$DELIVERY_NUMBER_FILE" "$1 $DELIVERY_EPOCH_NUMBER $cached_number" 2>/dev/null || true
+    fi
+    printf '%s' "$cached_number"
 }
 
 refresh_release_history() {
     if [ "$DISTRIBUTION_PROFILE" = "stable-mvp" ]; then
         return 0
     fi
-    # Several Git walks per entry: minutes on a slow stick. Published lines are
-    # immutable per commit, so reuse them, and keep the liveness checkpoint
-    # fresh or the Guardian kills this Supervisor before it ever finishes.
-    history_tab=$(printf '\t')
+    # One walk for the whole list. The commits are the ones delivery numbers
+    # count, newest first, so each number is one less than the previous.
+    release_number=$(delivery_number_for_sha "$(current_sha)")
+    [ "$release_number" -gt 0 ] 2>/dev/null || return 0
+    supervisor_heartbeat || true
     bb rm -f "$RELEASE_HISTORY_FILE".tmp.*
-    temporary=$RELEASE_HISTORY_FILE.tmp.$$
-    : >"$temporary"
-    for release_sha in $("$GIT_BIN" -C "$WORKTREE" rev-list --first-parent --max-count="$RELEASE_HISTORY_MAX_ENTRIES" HEAD -- \
+    # Its own name: helpers above reuse the global "temporary".
+    release_temporary=$RELEASE_HISTORY_FILE.tmp.$$
+    "$GIT_BIN" -C "$WORKTREE" log --first-parent --max-count="$RELEASE_HISTORY_MAX_ENTRIES" \
+        --format='%x1e%H%x1f%cI%x1f%s%x1f%b' HEAD -- \
         system boot bootstrap \
         ':(exclude,glob)system/**/*.md' \
         ':(exclude,glob)boot/**/*.md' \
         ':(exclude,glob)bootstrap/**/*.md' \
         ':(exclude,glob)boot/**/prove_*' \
-        ':(exclude,glob)bootstrap/**/prove_*' 2>/dev/null || true); do
-        supervisor_heartbeat || true
-        if [ -f "$RELEASE_HISTORY_FILE" ] &&
-           bb grep -m 1 -F "$history_tab$release_sha$history_tab" "$RELEASE_HISTORY_FILE" >>"$temporary"; then
-            continue
-        fi
-        release_delivery=$(delivery_number_for_sha "$release_sha")
-        [ "$release_delivery" -gt 0 ] 2>/dev/null || continue
-        released_at=$("$GIT_BIN" -C "$WORKTREE" show -s --format=%cI "$release_sha" 2>/dev/null || true)
-        [ -n "$released_at" ] || released_at=unknown
-        release_title=$(release_title_for_sha "$release_sha")
-        printf '%s\t%s\t%s\t%s\n' "$release_delivery" "$released_at" "$release_sha" "$release_title" >>"$temporary"
-    done
-    bb mv -f "$temporary" "$RELEASE_HISTORY_FILE"
+        ':(exclude,glob)bootstrap/**/prove_*' 2>/dev/null |
+        bb awk -v number="$release_number" '
+            BEGIN { RS = "\036"; FS = "\037" }
+            NF >= 3 {
+                title = $3
+                # A merge says what it brings on the first line of its body.
+                if (title ~ /^Merge pull request /) { split($4, lines, "\n"); title = lines[1] }
+                gsub(/[\t\r\n]/, " ", title)
+                if (length(title) > 150) { title = substr(title, 1, 150); sub(/ [^ ]*$/, "", title) }
+                if (title == "") title = "Atualização OrdaX"
+                printf "%d\t%s\t%s\t%s\n", number--, $2, $1, title
+            }' >"$release_temporary" || true
+    [ -s "$release_temporary" ] || { bb rm -f "$release_temporary"; return 0; }
+    bb mv -f "$release_temporary" "$RELEASE_HISTORY_FILE"
 }
 
 append_application_history() {
@@ -1548,7 +1622,7 @@ write_update_state() {
     [ -n "$runtime_surface_sha" ] || runtime_surface_sha=$source_sha
     case "$last_apply_duration" in ''|*[!0-9]*) last_apply_duration=0 ;; esac
     case "$last_stage_duration" in ''|*[!0-9]*) last_stage_duration=0 ;; esac
-    delivery_number=$(delivery_number_for_sha "$source_sha")
+    delivery_number=$(cached_delivery_number "$source_sha")
     base_resolution=$(base_resolution_json)
     temporary=$UPDATE_STATE.tmp.$$
     printf '{"sourceSha":"%s","deliveryNumber":%s,"versionNumber":%s,"runtimeSurfaceSha":"%s","targetSha":"%s","status":"%s","phase":"%s","applyMode":"%s","updateTransport":"%s","attemptId":"%s","bootRefreshRequired":%s,"baseUpdatePhase":"%s","baseUpdateSha":"%s","checkedAt":"%s","lastAppliedSha":"%s","lastAppliedAt":"%s","stagedReleaseSha":"%s","lastApplyDurationSeconds":%s,"lastStageDurationSeconds":%s,"rejectedSha":"%s","lastError":"%s","baseResolution":%s}\n' \
@@ -1640,6 +1714,7 @@ start_surface_from_system() {
     ORDAX_SOURCE_SHA="$surface_source_sha" \
         "$surface_entrypoint" &
     SURFACE_PID=$!
+    SURFACE_SYSTEM_ROOT=$surface_system_root
     SURFACE_STARTED_AT=$(epoch_now)
     log "Surface $surface_source_sha started as pid $SURFACE_PID"
 }
@@ -1939,6 +2014,15 @@ owner_initial_surface_health_failed() {
     stop_surface
     start_surface || fail_closed "cold-boot Surface retry could not be started"
     begin_owner_initial_surface_health
+}
+
+# Nothing found before the first healthy screen can be applied anyway, and the
+# search (a Python validator, git status, TLS) ran exactly while the browser
+# was reading its engine. Two minutes at most; a manual check never waits.
+first_screen_owns_the_disk() {
+    [ "$OWNER_INITIAL_HEALTH_PENDING" -eq 1 ] && [ "${OWNER_MANUAL_CHECK:-0}" -eq 0 ] || return 1
+    owner_now=$(owner_monotonic_seconds) || return 1
+    [ $((owner_now - OWNER_INITIAL_HEALTH_SINCE)) -lt 120 ]
 }
 
 check_owner_initial_surface_health() {
@@ -2280,6 +2364,13 @@ EOF
        [ "$supervisor_changed" -eq 0 ] && [ "$surface_host_changed" -eq 0 ] &&
        [ "$live_surface_changed" -eq 0 ]; then
         return 0
+    fi
+
+    # A Surface started from a release slot never reads the live checkout: a
+    # reload would show the same old files and still acknowledge the new SHA.
+    if [ "$live_surface_changed" -eq 1 ] && [ -n "${SURFACE_SYSTEM_ROOT:-}" ] &&
+       [ "$SURFACE_SYSTEM_ROOT" != "$SYSTEM_ROOT" ]; then
+        surface_host_changed=1
     fi
 
     # Hot reload: a change confined to live Surface files (UI/CSS/i18n,
@@ -3486,6 +3577,12 @@ check_for_update() {
         return 0
     fi
 
+    if [ "${UPDATE_READY_SHA:-}" = "$remote_sha" ] && update_waits_for_pause; then
+        set_update_context waiting-pause "$remote_sha" "" ""
+        write_update_state "$current" running none
+        return 0
+    fi
+
     old_sha=$current
     attempt_id=$(utc_now)
     write_state_value "$ATTEMPT_STARTED_EPOCH_FILE" "$(epoch_now)"
@@ -3495,6 +3592,12 @@ check_for_update() {
 
     if ! apply_remote_checkout "$old_sha" "$remote_sha"; then
         reason=${CHECKOUT_ERROR:-checkout-failed}
+        if [ "$reason" = waiting-pause ]; then
+            rm -f "$ATTEMPT_STARTED_EPOCH_FILE"
+            set_update_context waiting-pause "$remote_sha" "" ""
+            write_update_state "$old_sha" running none
+            return 0
+        fi
         log "automatic supervisor-owned Git update failed ($reason); keeping running Surface"
         set_update_context error "$remote_sha" "$attempt_id" "$reason"
         # A helper failure occurs AFTER the atomic Git checkout was committed.
@@ -3525,6 +3628,8 @@ check_for_update() {
         return 0
     fi
 
+    UPDATE_WAITING_SINCE=0
+    UPDATE_READY_SHA=""
     new_sha=$(current_sha)
     if [ "$new_sha" = "$old_sha" ] || [ "$new_sha" = unknown ]; then
         set_update_context error "$remote_sha" "$attempt_id" "checkout-sha-invalid"
@@ -3855,7 +3960,7 @@ while :; do
         owner_stage_usb_git_once
     fi
     reconcile_dev_base_promotion
-    check_for_update
+    first_screen_owns_the_disk || check_for_update
     # One owner and one event loop. Recheck the pinned signed current slot,
     # local consent and the sole Runtime child only after first Surface
     # health has completed. The Runtime itself checks revocation before every

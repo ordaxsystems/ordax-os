@@ -78,10 +78,7 @@ test("overlay scrollers contain their scroll", () => {
 
 test("horizontal rails contain the inline axis and keep a discoverable bar", () => {
   const rails = [
-    ["ui/account.css", ".ordax-account-navigation"],
-    ["ui/settings.css", ".ordax-settings-navigation"],
-    ["ui/system.css", ".ordax-system-navigation"],
-    ["ui/store.css", ".ordax-store-nav"],
+    ["ui/section-page.css", ".ordax-section-page > .ordax-section-navigation"],
     ["ui/workspace-areas.css", ".ordax-area-switcher"],
     ["ui/first-run.css", ".ordax-first-run-steps"],
     ["workspace/styles.css", ".web-app-tabs"],

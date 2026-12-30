@@ -1,10 +1,9 @@
 import { APPEARANCE_PREFERENCE_ID, appearancePreference } from './appearance.mjs';
 
 export const COLOR_PALETTE_PREFERENCE_ID = 'surface.color-palette';
-export const COLOR_THEME_OPTIONS = Object.freeze([
-  ...appearancePreference.options,
-  Object.freeze({ value: 'native', label: 'OrdaX USB' }),
-]);
+// Light and dark of the one OrdaX look. "native" was a third name for the dark
+// one; a saved choice of it stays valid and shows as dark.
+export const COLOR_THEME_OPTIONS = appearancePreference.options;
 
 // One presentation palette for Web and Native, independent of portable light/dark.
 export const colorPalettePreference = Object.freeze({
@@ -12,7 +11,7 @@ export const colorPalettePreference = Object.freeze({
   sectionId: 'workspace',
   label: 'Cores da Surface',
   title: 'Paleta de cores da Surface',
-  description: 'Escolha Claro, Escuro ou as cores oficiais OrdaX USB.',
+  description: 'Escolha Claro ou Escuro.',
   defaultValue: 'standard',
   validate(value) {
     if (value !== 'standard' && value !== 'native') {
@@ -51,7 +50,7 @@ export function applyColorAppearance(element, snapshot) {
 // light/dark value untouched; choosing light/dark restores the standard
 // palette in the same choice, never as a second observable write.
 export function colorThemeEntries(value) {
-  if (!COLOR_THEME_OPTIONS.some(option => option.value === value)) {
+  if (value !== 'native' && !COLOR_THEME_OPTIONS.some(option => option.value === value)) {
     throw new TypeError('Unsupported Surface color theme: ' + String(value));
   }
   return value === 'native'

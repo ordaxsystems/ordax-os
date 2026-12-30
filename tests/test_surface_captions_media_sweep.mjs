@@ -147,7 +147,7 @@ assert.ok(ownerAppsHost.includes('"captions"'),
   "the owner-apps host must carry the paired sidecars on the media item");
 const nativeMain = fs.readFileSync(
   path.join(root, "system/composition/native/main.mjs"), "utf8");
-assert.ok(nativeMain.includes("mountOwnerMediaControls(slot,"));
+assert.ok(nativeMain.includes("mountOwnerMediaControls(place,"));
 const ownerDirect = fs.readFileSync(
   path.join(root, "system/composition/native/owner-direct.mjs"), "utf8");
 assert.ok(ownerDirect.includes('"/__ordax/native/owner-media"'));
@@ -189,7 +189,7 @@ checks += 1;
 // 4. The only media-shaped Store entry stays honest demo presentation:
 //    awaiting the official catalog, native-only, and the preview fixtures
 //    never enter the official catalog port. Settings keep exactly the
-//    nine known sections (no media/captions section) and accessibility
+//    known sections (no media/captions section) and accessibility
 //    preferences stay contrast/motion/text-scale (no caption preference).
 const storeCatalog = fs.readFileSync(
   path.join(root, "system/surface/workspace/lib/store/catalog.mjs"),
@@ -214,8 +214,8 @@ const settingsOwner = fs.readFileSync(
 const sectionIds = [...settingsOwner.matchAll(/Object\.freeze\(\{ id: "([a-z]+)"/g)]
   .map((match) => match[1]);
 assert.deepEqual(sectionIds, [
-  "appearance", "audio", "display", "accessibility", "regional",
-  "network", "intelligence", "security", "notifications",
+  "appearance", "display", "audio", "network", "devices", "notifications",
+  "security", "backup", "regional", "accessibility", "intelligence",
 ]);
 
 const accessibility = fs.readFileSync(

@@ -57,7 +57,6 @@ export function mountAudioOutputControls(root, {
   const section = make(documentObject, "section", "ordax-settings-section ordax-settings-audio-capability");
   section.dataset.audioOutputCapability = "";
   section.append(
-    make(documentObject, "span", "ordax-settings-section-kicker", translate("settings.audio.host.kicker")),
     make(documentObject, "h4", "ordax-settings-section-title", translate("settings.audio.host.title")),
     make(documentObject, "p", "ordax-settings-section-copy", translate("settings.audio.host.description")),
   );
@@ -143,7 +142,8 @@ export function mountAudioOutputControls(root, {
   );
   examplesButton.type = "button";
   examplesButton.hidden = typeof onExamples !== "function";
-  section.append(status, refreshButton, controls, examplesButton);
+  section.append(status, refreshButton, controls);
+  if (onExamples) section.append(examplesButton);
   root.append(section);
 
   let snapshot = null;

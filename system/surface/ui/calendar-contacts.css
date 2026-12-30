@@ -35,6 +35,12 @@
   font-size: 0.82rem;
 }
 
+.calendar-contacts-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1.5rem; align-items: start; }
+.calendar-contacts-side { display: grid; gap: 10px; padding: 1rem 1.125rem; border-radius: var(--ordax-radius-lg); background: color-mix(in srgb, var(--ordax-panel) 62%, transparent); }
+.calendar-contacts-side > button { justify-self: start; }
+.calendar-contacts-files > summary { cursor: pointer; color: var(--ordax-muted); font-size: .875rem; font-weight: 600; }
+.calendar-contacts-files > textarea { width: 100%; margin-block: 10px; }
+
 .calendar-contacts-field { display: grid; gap: 4px; font-size: 0.78rem; }
 
 .calendar-contacts input,

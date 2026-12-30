@@ -56,7 +56,7 @@ function fakeDocument({ themeColor = null } = {}) {
 }
 
 test("dark appearance projects scheme, attributes and theme-color on the document element", () => {
-  const { documentElement, head } = fakeDocument({ themeColor: "#f4f2ed" });
+  const { documentElement, head } = fakeDocument({ themeColor: "#eef3f1" });
   const owner = createDocumentColorSchemeOwner(documentElement);
   owner.apply({ colorTheme: "dark", scheme: "dark" });
   assert.equal(documentElement.getAttribute("data-theme"), "dark");
@@ -82,7 +82,7 @@ test("dark appearance projects scheme, attributes and theme-color on the documen
   assert.equal(documentElement.getAttribute("data-ordax-theme"), null);
   assert.equal(documentElement.style.colorScheme, "");
   assert.equal(documentElement.style.background, "");
-  assert.equal(head.children[0].getAttribute("content"), "#f4f2ed");
+  assert.equal(head.children[0].getAttribute("content"), "#eef3f1");
   owner.restore();
 });
 

@@ -1,0 +1,3 @@
+# Locally calculated from the pinned upstream files (see ordax-fonts.mk).
+sha256  6d90152ee0d29e82fe2a87793af5aa4b7ad13e6538360889e141e81ed299ee8e  Twemoji.Mozilla.ttf
+sha256  56d3edfb377a8bc3c4b77f4476405c770173c0e31221ad7c77d0a8e1f3039a3e  DroidSansFallback.ttf

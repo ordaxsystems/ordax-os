@@ -37,7 +37,8 @@ test("scrollable first-run owners align safe", () => {
   const css = read("system/surface/ui/first-run.css");
   assert.match(css, /align-content:\s*safe center/);
   assert.match(css, /justify-content:\s*safe flex-end/);
-  assert.match(css, /align-items:\s*safe center/);
+  assert.match(css, /justify-content:\s*safe center/);
+  assert.match(css, /place-items:\s*safe center/);
 });
 
 test("scrollable and fixed-height workspace centers align safe and scroll", () => {

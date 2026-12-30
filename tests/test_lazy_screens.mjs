@@ -116,7 +116,6 @@ test("native composition lazy-loads screens outside the first paint", async () =
     // Owner slot controls mount only inside an opened window slot.
     "owner-media-controls.mjs",
     "owner-notes-controls.mjs",
-    "owner-backup-controls.mjs",
     "calendar-contacts-controls.mjs",
     "devtools-controls.mjs",
     "owner-apps-controls.mjs",
@@ -159,9 +158,10 @@ test("deferred screen CSS preloads without blocking and activates in place", asy
   ]);
   // Screens outside the first paint: preload, never a blocking sheet.
   const deferred = [
-    "system.css", "terminal.css", "owner-notes.css", "owner-backup.css", "calendar-contacts.css",
+    "system.css", "terminal.css", "owner-notes.css", "calendar-contacts.css",
     "file-search.css", "browser-vault.css", "owner-apps.css", "devtools.css",
     "account.css", "settings.css", "store.css", "journeys/settings.css",
+    "journeys/styles.css", "notification-center.css",
   ];
   for (const sheet of deferred) {
     assert.match(
@@ -175,8 +175,9 @@ test("deferred screen CSS preloads without blocking and activates in place", asy
       `${sheet} must not block first paint`,
     );
   }
-  // Tray badge, sidebar/brandbar and window controls paint first: eager.
-  for (const sheet of ["notification-center.css", "space-switcher.css", "store-experience.css", "tokens.css", "surface.css", "boot-screen.css", "local-session-lock.css"]) {
+  // Sidebar/brandbar and window controls paint first: eager. The tray bell is
+  // mounted by the deferred notification module, so its sheet waits with it.
+  for (const sheet of ["space-switcher.css", "store-experience.css", "tokens.css", "surface.css", "boot-screen.css", "local-session-lock.css"]) {
     assert.match(
       html,
       new RegExp(`<link rel="stylesheet" href="[^"]*${sheet.replace(".", "\\.")}"`),

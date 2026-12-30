@@ -27,7 +27,7 @@ class NativePreferencePersistenceViewTests(unittest.TestCase):
         self.assertIn("status.dataset.settingsPreferencePersistence = persistence;", controls)
         # The Surface delegates the accessible live region to the shared owner.
         self.assertIn('import { markSurfaceFeedback } from "./surface-feedback.mjs";', controls)
-        self.assertIn("view.append(markSurfaceFeedback(status));", controls)
+        self.assertIn("const status = note(t(`settings.preference.persistence.${persistence}`));", controls)
         # Default tone ("information", used by the settings call above) is
         # the polite status live region; only "attention" escalates to an
         # assertive alert.

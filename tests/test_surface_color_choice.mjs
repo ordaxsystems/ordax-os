@@ -70,10 +70,12 @@ test('an invalid batch entry leaves the snapshot untouched', () => {
 
 test('color options are an exclusive radio choice in both owners', () => {
   const native = read('../system/surface/ui/settings-overview-controls.mjs');
-  assert.match(native, /role", "radiogroup"/);
-  assert.match(native, /button\.setAttribute\("role", "radio"\)/);
-  assert.match(native, /button\.setAttribute\("aria-checked", String\(selected\)\)/);
-  assert.match(native, /button\.tabIndex = selected \? 0 : -1/);
+  const kit = read('../system/surface/ui/page-kit.mjs');
+  assert.match(native, /radio: theme/);
+  assert.match(kit, /setAttribute\("role", radio \? "radiogroup" : "group"\)/);
+  assert.match(kit, /element\.setAttribute\("role", "radio"\)/);
+  assert.match(kit, /element\.setAttribute\("aria-checked", String\(selected\)\)/);
+  assert.match(kit, /element\.tabIndex = selected \? 0 : -1/);
   assert.match(native, /ArrowRight/);
   const central = read('../system/surface/workspace/components/central/settings.tsx');
   assert.match(central, /role="radiogroup" aria-label=\{t\('web\.settings\.appearance\.materialAria'\)\}/);

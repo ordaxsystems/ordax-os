@@ -69,8 +69,8 @@ test("essential control borders clear 3:1 in every owner theme", () => {
   // Meridian strong = 50% border + 50% ink in both themes.
   assert.match(meridian, /--md-border-strong:color-mix\(in srgb,var\(--md-border\) 50%,var\(--md-ink\)\)/);
   const md = [
-    { border: "#dcded4", ink: "#282c29", surfaces: ["#f4f2ed", "#fffcf7", "#eae7df"] },
-    { border: "#465045", ink: "#eeeede", surfaces: ["#202824", "#29332c", "#333e35"] },
+    { border: "#cbd8d5", ink: "#12292d", surfaces: ["#eef3f1", "#fbfcfa", "#dfe9e6"] },
+    { border: "#2a4a50", ink: "#f3f4ee", surfaces: ["#061a20", "#0c272e", "#15363d"] },
   ];
   for (const theme of md) {
     const strong = mix(hex(theme.border), hex(theme.ink), 0.5);
@@ -90,8 +90,8 @@ test("essential control borders clear 3:1 in every owner theme", () => {
     assert.ok(ratio(dark, surface) >= 3, `palette dark strong ${ratio(dark, surface).toFixed(2)}`);
   }
   // Rail trigger border and glass search/select lines.
-  assert.ok(ratio(hex("#747a72"), hex("#272e2b")) >= 3);
-  assert.ok(ratio(hex("#6b7468"), hex("#17211b")) >= 3);
+  assert.ok(ratio(hex("#5d7c80"), hex("#04161f")) >= 3);
+  assert.ok(ratio(hex("#5d7c80"), hex("#04161f")) >= 3);
   // Concept lines are canonical in tokens.css; central/first-run alias them.
   assert.match(tokens, /--ordax-concept-glass-line: rgb\(255 255 255 \/ 35%\);/);
   assert.match(central, /--ct-glass-line:var\(--ordax-concept-glass-line\);/);

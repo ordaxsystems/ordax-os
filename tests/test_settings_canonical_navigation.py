@@ -108,12 +108,12 @@ class SettingsCanonicalNavigationTests(unittest.TestCase):
         self.assertIn("notificationSourceDescription(source.id, t)", controls)
         self.assertIn('t("settings.notifications.dnd.title")', controls)
         self.assertIn('t("settings.notifications.sources.title")', controls)
-        self.assertIn('"settings.notifications.dnd.title": "Do Not Disturb"', settings_i18n)
+        self.assertIn('"settings.notifications.dnd.title": "Do not disturb"', settings_i18n)
         self.assertIn('"notifications.source.systemUpdates.description": "Notices for applied updates', notifications_i18n)
         self.assertNotIn('"Não perturbe"', controls)
         self.assertNotIn('"Fontes que realmente notificam"', controls)
         self.assertNotIn('"Preferências de notificações salvas neste dispositivo."', controls)
-        self.assertIn(".ordax-settings-notification-row", css)
+        self.assertIn("kit.toggle({", controls)
         self.assertNotIn("localStorage", controls)
 
     def test_technical_capability_inventory_is_not_duplicated_in_settings(self):
@@ -128,11 +128,10 @@ class SettingsCanonicalNavigationTests(unittest.TestCase):
 
     def test_navigation_is_shared_and_responsive(self):
         css = SETTINGS_CSS.read_text(encoding="utf-8")
-        self.assertIn(".ordax-settings-navigation {", css)
-        self.assertIn(".ordax-settings-navigation-item", css)
-        self.assertIn("overflow-x: auto", css)
-        self.assertIn("@container settings-viewport (max-width: 680px)", css)
-        self.assertIn("grid-template-columns: repeat(auto-fit", css)
+        page = (ROOT / "system" / "surface" / "ui" / "section-page.css").read_text(encoding="utf-8")
+        self.assertIn('.ordax-section-navigation-item[aria-current="page"]', page)
+        self.assertNotIn(".ordax-settings-navigation", css)
+        self.assertRegex(page, r"@container section-page \(max-width: ?[\d.]+(?:px|rem)\)")
 
     def test_native_wires_activation_and_notification_channels(self):
         native = NATIVE.read_text(encoding="utf-8")
@@ -158,8 +157,7 @@ class SettingsCanonicalNavigationTests(unittest.TestCase):
         self.assertIn('title: "Ajustes"', app)
         self.assertIn('label: "Ajustes"', app)
         self.assertIn('monogram: "AJ"', app)
-        self.assertIn('t("settings.eyebrow")', controls)
-        self.assertIn('"settings.eyebrow": "Ajustes"', settings_i18n)
+        self.assertIn("createSectionPage(", controls)
         self.assertNotIn('title: "Configurações"', app)
 
 
