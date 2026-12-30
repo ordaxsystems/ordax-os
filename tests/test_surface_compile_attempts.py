@@ -42,10 +42,10 @@ class SurfaceFingerprintInputsTests(unittest.TestCase):
                 shutil.copytree(ROOT / owner, root / owner)
             (root / "bootstrap/independent-base").mkdir()
             shutil.copy(ROOT / cache.BUILDROOT_CONTRACT, root / cache.BUILDROOT_CONTRACT)
-            before = cache.fingerprint(root, build_environment="test")
+            before = cache.fingerprint(root, build_environment="Linux/X64/ubuntu24")
             path = root / relative
             path.write_text(change(path.read_text(encoding="utf-8")), encoding="utf-8")
-            return before, cache.fingerprint(root, build_environment="test")
+            return before, cache.fingerprint(root, build_environment="Linux/X64/ubuntu24")
 
     def test_kernel_configuration_is_not_a_surface_input(self):
         before, after = self.fingerprint_after(
