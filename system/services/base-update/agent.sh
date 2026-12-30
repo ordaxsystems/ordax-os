@@ -23,6 +23,8 @@ ESP_READONLY_MOUNT_ROOT=${ORDAX_BASE_ESP_READONLY_MOUNT_ROOT:-/run/ordax-base-ow
 ESP_STAGE_MOUNT_ROOT=${ORDAX_BASE_ESP_STAGE_MOUNT_ROOT:-/run/ordax-base-owner/esp-stage}
 DEV_BASE_REQUEST_FILE=$HOST_STATE_ROOT/dev-base-request-sha
 DEV_BASE_READY_FILE=$HOST_STATE_ROOT/dev-base-ready-sha
+DEV_BASE_RESOLUTION_FILE=$HOST_STATE_ROOT/base-update/dev-base-resolution.json
+DEV_BASE_RECHECK_FILE=$HOST_STATE_ROOT/base-update/dev-base-recheck
 DEV_BASE_FETCHING_FILE=$HOST_STATE_ROOT/dev-base-fetching-sha
 DEV_BASE_STAGED_FILE=$HOST_STATE_ROOT/base-update/dev-base-staged-sha
 DEV_BASE_STAGE_RESULT_FILE=$HOST_STATE_ROOT/base-update/dev-base-stage-result.json
@@ -539,6 +541,21 @@ unmount_owner_usb_base_media() {
     return 0
 }
 
+# "latest-published" means the Base this device asked for was not built yet and
+# an older one was taken meanwhile. Ask again every half hour, metadata only,
+# until the right one is out; otherwise the device settles for the old Base.
+dev_base_better_published() {
+    /bin/busybox grep -q '"relation": *"latest-published"' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null || return 1
+    [ -z "$(/bin/busybox find "$DEV_BASE_RECHECK_FILE" -mmin -30 2>/dev/null)" ] || return 1
+    write_state_value "$DEV_BASE_RECHECK_FILE" "$1" || return 1
+    better=$(/bin/busybox chroot "$RUNTIME_ROOT" \
+        /usr/bin/python3 /srv/ordax-system/services/base-update/dev_channel.py \
+        --source-commit "$1" --compatible-worktree /srv/ordax-repo --resolve-only 2>>"$DEV_BASE_LOG" |
+        /bin/busybox sed -n 's/.*"source_commit": "\([0-9a-f]\{40\}\)".*/\1/p')
+    is_sha "$better" && [ "$better" != "$2" ] || return 1
+    log "a better development Base was published: $better (had $2, requested $1)"
+}
+
 prepare_dev_base_candidate() {
     request_sha=$(read_state_value "$DEV_BASE_REQUEST_FILE")
     [ -n "$request_sha" ] || return 0
@@ -552,7 +569,8 @@ prepare_dev_base_candidate() {
     ready_request_sha=$(/bin/busybox sed -n '2p' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
     ready_lines=$(/bin/busybox awk 'END { print NR }' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
     if [ "$ready_lines" = 2 ] && is_sha "$ready_sha" &&
-       is_sha "$ready_request_sha" && [ "$ready_request_sha" = "$request_sha" ]; then
+       is_sha "$ready_request_sha" && [ "$ready_request_sha" = "$request_sha" ] &&
+       ! dev_base_better_published "$request_sha" "$ready_sha"; then
         /bin/busybox rm -f "$DEV_BASE_FETCHING_FILE" >/dev/null 2>&1 || true
         return 0
     fi

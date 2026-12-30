@@ -34,6 +34,7 @@ REJECTED_RETRY_FILE=$STATE_DIR/native-state/rejected-retry
 REMOTE_CHECK_RECEIPT=$STATE_DIR/native-state/remote-check-last.tsv
 SUPERVISOR_GUARD_FILE=$STATE_DIR/pending-supervisor-update
 RELEASES_DIR=${ORDAX_RELEASES_DIR:-$STATE_DIR/releases}
+VERSIONS_DIR=${ORDAX_VERSIONS_DIR:-/versions}
 STAGED_RELEASE_FILE=$STATE_DIR/staged-release-sha
 STABLE_HEALTH_READY_FILE=$STATE_DIR/stable-release-health-ready-sha
 STABLE_HEALTH_REJECTED_FILE=$STATE_DIR/stable-release-health-rejected-sha
@@ -922,6 +923,27 @@ staged_release_tree_is_valid() {
     esac
 }
 
+# Every update leaves a 20 MB slot behind and nothing else removes them, so a
+# small stick ends up without room for its next Base. Keep the newest five and
+# every identity this device still names (running, previous, staged, pinned,
+# rejected, Base); Git can recreate any other slot.
+prune_release_slots() {
+    prune_named=" $(bb cat "$STATE_DIR"/*-commit "$STATE_DIR"/*-sha "$STATE_DIR"/base-update/*-sha "$BOOT_REFRESH_FILE" 2>/dev/null | bb tr '\n' ' ') "
+    prune_seen=0
+    for prune_slot in $(bb stat -c '%Y %n' "$RELEASES_DIR"/* 2>/dev/null | bb sort -rn | bb cut -d' ' -f2); do
+        prune_sha=${prune_slot##*/}
+        case "$prune_sha" in *[!0-9a-f]*) continue ;; esac
+        [ "${#prune_sha}" -eq 40 ] || continue
+        [ -d "$RELEASES_DIR/$prune_sha" ] && [ ! -L "$RELEASES_DIR/$prune_sha" ] || continue
+        prune_seen=$((prune_seen + 1))
+        [ "$prune_seen" -gt 5 ] || continue
+        case "$prune_named" in *" $prune_sha "*) continue ;; esac
+        [ ! -e "$VERSIONS_DIR/$prune_sha" ] || continue
+        rm -rf "$RELEASES_DIR/$prune_sha" && log "old release slot removed: $prune_sha"
+    done
+    return 0
+}
+
 stage_candidate_release() {
     candidate_sha=$1
     candidate_mode=$2
@@ -1043,6 +1065,7 @@ stage_candidate_release() {
         return 1
     fi
     write_state_value "$STAGED_RELEASE_FILE" "$candidate_sha"
+    prune_release_slots
     record_elapsed_seconds "$stage_started" "$LAST_STAGE_DURATION_FILE"
     log "candidate release staged outside live checkout: $candidate_sha"
     return 0
