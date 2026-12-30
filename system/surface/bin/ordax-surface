@@ -2063,9 +2063,8 @@ AREA_CAGE_STATE=$STATE_ROOT/forge-app
 # enough: one that could not make a single call answered it and then fell.
 prove_compositor() {
     /bin/busybox mkdir -p /run/ordax-surface/compositor-proof && /bin/busybox chmod 700 /run/ordax-surface/compositor-proof || return 1
-    /bin/busybox timeout 10 /bin/busybox chroot "$RUNTIME_ROOT" /bin/busybox env -u WAYLAND_DISPLAY \
-        XDG_RUNTIME_DIR=/run/ordax-surface/compositor-proof WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
-        "$1" -- /bin/busybox true
+    ( unset WAYLAND_DISPLAY; export XDG_RUNTIME_DIR=/run/ordax-surface/compositor-proof WLR_BACKENDS=headless
+        /bin/busybox timeout 10 /bin/busybox chroot "$RUNTIME_ROOT" "$1" -- /bin/busybox true )
 }
 select_area_compositor() {
     [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
