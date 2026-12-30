@@ -2079,6 +2079,8 @@ try_area_compositor() {
     printf '%s\n' "$pinned" >>"$AREA_CAGE_STATE/cage.trying" || return 1
     CAGE=/ordax/state/ordax/forge-app/$1
     export ORDAX_AREA_APP_ID=$4 ORDAX_AREA_FILE=/run/ordax-surface/forge-area
+    # The older one does not know the system's keys: Forge keeps handling them.
+    [ "$1" != compositor ] || export ORDAX_AREA_KEYS=/run/ordax-surface/system-keys
 }
 select_area_compositor
 /bin/busybox chroot "$RUNTIME_ROOT" \

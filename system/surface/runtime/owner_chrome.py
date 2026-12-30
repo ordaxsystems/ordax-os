@@ -315,10 +315,14 @@ class OwnerChrome:
             panel.set_visible(False)
         self.panels.forget(self.NAME)
 
+    def leave(self) -> None:
+        if not self.is_closed():
+            self.process.terminate()  # Chrome saves its tabs and its logins on this signal
+
     def stop(self) -> None:
         if self.is_closed():
             return
-        self.process.terminate()  # Chrome saves its tabs and its logins on this signal
+        self.leave()
         try:
             self.process.wait(4)
         except subprocess.TimeoutExpired:

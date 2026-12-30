@@ -396,6 +396,9 @@ class OwnerForge:
         write_area(self.area_file, None)
         self.panels.forget(self.NAME)
 
+    def leave(self) -> None:
+        self._send({"sair": True})
+
     def stop(self) -> None:
         """Its tabs are saved before the desktop goes."""
         if self.process is None or self.process.poll() is not None:

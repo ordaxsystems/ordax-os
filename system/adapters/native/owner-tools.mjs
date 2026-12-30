@@ -93,6 +93,11 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
       if (root.dataset) root.dataset.forgeBrowser = String(forgeReady);
       return;
     }
+    if (event?.detail?.type === "owner-key") {
+      if (event.detail.key === "menu") root.querySelector("[data-launcher-toggle]")?.click();
+      if (event.detail.key === "files") root.querySelector('[data-owner-tool="files"]')?.click();
+      return;
+    }
     if (event?.detail?.type === "owner-forge.key") {
       // The machine's keys work the same with the browser in front.
       const key = String(event.detail.key).replace(/^Mon/, "");
