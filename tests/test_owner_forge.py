@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -330,7 +331,7 @@ class LaunchTests(unittest.TestCase):
 
     def test_the_launcher_starts_the_patched_compositor_only_with_its_checksum(self):
         script = (ROOT / "system/surface/bin/ordax-surface").read_text(encoding="utf-8")
-        body = script[script.index("select_area_compositor() {"):script.index("\nselect_area_compositor\n")]
+        body = script[script.index("prove_compositor() {"):script.index("\nselect_area_compositor\n")]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "state").mkdir()
@@ -340,11 +341,12 @@ class LaunchTests(unittest.TestCase):
             pinned = hashlib.sha256(CAGE).hexdigest()
             (root / "system/surface/runtime/forge-engine.json").write_text(json.dumps({"cageSha256": pinned}))
 
-            def choose(profile: str = "owner-development") -> str:
-                run = body.replace("/bin/busybox chroot", "true").replace("/bin/busybox ", "") + "\nselect_area_compositor\necho $CAGE"
+            def choose(profile: str = "owner-development", broken: str = "") -> str:
+                run = re.sub(r"prove_compositor\(\) \{.*?\n\}", 'prove_compositor() { [ "${1##*/}" != "$BROKEN" ]; }', body, flags=re.S)
+                run = run.replace("/bin/busybox ", "") + "\nselect_area_compositor\necho $CAGE"
                 return subprocess.run(["sh", "-c", run], capture_output=True, text=True, check=True, env={
                     "PATH": "/usr/bin:/bin", "CAGE": "usual", "DISTRIBUTION_PROFILE": profile, "HOST_LOG": f"{folder}/log",
-                    "AREA_CAGE_STATE": f"{folder}/state", "SYSTEM_ROOT": f"{folder}/system", "RUNTIME_ROOT": "/"}).stdout.strip()
+                    "AREA_CAGE_STATE": f"{folder}/state", "SYSTEM_ROOT": f"{folder}/system", "RUNTIME_ROOT": "/", "BROKEN": broken}).stdout.strip()
             patched = "/ordax/state/ordax/forge-app/cage"
             self.assertEqual(choose("stable-mvp"), "usual")
             self.assertEqual([choose(), choose(), choose()], [patched, patched, "usual"])
@@ -359,6 +361,10 @@ class LaunchTests(unittest.TestCase):
             (root / "system/surface/runtime/compositor.json").write_text(json.dumps({"sha256": hashlib.sha256(b"turns").hexdigest()}))
             turns = "/ordax/state/ordax/forge-app/compositor"
             self.assertEqual([choose() for _ in range(5)], [turns, turns, patched, patched, "usual"])
+            # One that cannot run is never given the screen, and nothing is counted against it.
+            (root / "state/cage.trying").unlink()
+            self.assertEqual(choose(broken="compositor"), patched)
+            self.assertNotIn(hashlib.sha256(b"turns").hexdigest(), (root / "state/cage.trying").read_text())
 
 
 if __name__ == "__main__":
