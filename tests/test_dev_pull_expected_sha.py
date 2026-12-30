@@ -229,6 +229,19 @@ class DevPullExpectedShaTests(unittest.TestCase):
         run_git("reset", "--hard", old, cwd=self.worktree)
         self.assertEqual(run_git("rev-parse", "HEAD", cwd=self.worktree), old)
 
+    def test_an_update_does_not_copy_the_git_objects_again(self):
+        new = self._publish("two")
+        self._supervisor_fetch()
+        objects = self.worktree / ".git/objects"
+        before = {path.relative_to(objects): path.stat().st_ino for path in objects.rglob("*") if path.is_file()}
+        self.assertTrue(before)
+        done = self._pull(new)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(run_git("rev-parse", "HEAD", cwd=self.worktree), new)
+        kept = [name for name, inode in before.items() if (objects / name).is_file() and (objects / name).stat().st_ino == inode]
+        self.assertTrue(kept)
+        run_git("fsck", "--connectivity-only", cwd=self.worktree)
+
     def test_interrupted_reconciled_transaction_recovers_without_remote(self):
         old, new = self._diverged_main_fixture()
         # Reproduce a real Supervisor-authorized non-fast-forward candidate:
