@@ -17,12 +17,16 @@ from __future__ import annotations
 
 import ctypes
 import os
+import shutil
 import sys
 
 USER_ID = 1200
 HOST_ROOT = os.environ.get("ORDAX_FORGE_HOST_ROOT", "/proc/1/root")
 ROOM = "/run/ordax-forge/root"
 CHROME_TMP = "/run/ordax-chrome/tmp"
+CACHE = "/run/ordax-forge/cache"
+CACHES = ("Cache", "Code Cache", "Shared Dictionary", "GPUCache")
+CACHE_MEMORY = 6 << 30
 CLONE_NEWNS = 0x00020000
 MS_RDONLY, MS_NOSUID, MS_NODEV, MS_NOEXEC, MS_REMOUNT = 1, 2, 4, 8, 32
 MS_BIND, MS_REC, MS_PRIVATE = 4096, 16384, 1 << 18
@@ -72,6 +76,7 @@ def devices() -> None:
     mount("shm", f"{ROOM}/dev/shm", "tmpfs", MS_NOSUID | MS_NODEV, "mode=1777")
     os.symlink("/proc/self/fd", f"{ROOM}/dev/fd")
     os.mkdir(f"{ROOM}/dev/dri")
+    os.chmod(f"{ROOM}/dev/dri", 0o755)  # closed to the browser's user it found no graphics card and drew by hand
     if os.path.isdir("/dev/dri"):
         for name in sorted(os.listdir("/dev/dri")):
             if name.startswith("renderD"):
@@ -89,6 +94,32 @@ def sockets(runtime: str) -> None:
             give(source, 0o770)
             open(f"{room}/{name}", "w").close()
             mount(source, f"{room}/{name}", None, MS_BIND)
+
+
+def memory_available() -> int:
+    with open("/proc/meminfo", "rb") as handle:
+        for line in handle:
+            if line.startswith(b"MemAvailable:"):
+                return int(line.split()[1]) * 1024
+    return 0
+
+
+def caches_in_memory(home: str) -> None:
+    """What pages can fetch again stays off a slow USB stick, on a computer with
+    memory to spare. Logins, history and what sites keep are not touched."""
+    if memory_available() < CACHE_MEMORY:
+        return
+    partitions = f"{home}/.config/Forge/Partitions"
+    for partition in sorted(os.listdir(partitions)) if os.path.isdir(partitions) else ():
+        for name in CACHES:
+            kept, fresh = f"{partitions}/{partition}/{name}", f"{CACHE}/{partition}/{name}"
+            if os.path.islink(f"{partitions}/{partition}") or os.path.islink(kept) or not os.path.isdir(kept):
+                continue
+            shutil.rmtree(kept, ignore_errors=True)
+            for path in (kept, fresh):
+                os.makedirs(path, 0o700, exist_ok=True)
+                os.chown(path, USER_ID, USER_ID)
+            bind(fresh, kept)
 
 
 def is_chrome(app: str) -> bool:
@@ -116,7 +147,10 @@ def furnish(app: str, home: str, downloads: str, runtime: str, fonts: str) -> No
     for path in (home, f"{home}/Downloads"):
         os.makedirs(path, 0o700, exist_ok=True)
         os.chown(path, USER_ID, USER_ID)
-    bind(home, f"{ROOM}/home/ordax")
+    if not is_chrome(app):
+        caches_in_memory(home)
+    mount(home, f"{ROOM}/home/ordax", None, MS_BIND | MS_REC)
+    mount("none", f"{ROOM}/home/ordax", None, MS_BIND | MS_REMOUNT | MS_NOSUID | MS_NODEV)
     os.makedirs(downloads, 0o700, exist_ok=True)
     os.chown(downloads, -1, USER_ID)
     os.chmod(downloads, 0o2770)  # what it saves there still belongs to the folder's group
