@@ -8,6 +8,7 @@ Nothing is seeded in an image and nothing is shown on screen.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -34,9 +35,40 @@ def device_name(machine: Path = MACHINE) -> str:
         text = " ".join("".join(c if c.isalnum() or c in "-_. " else " " for c in text).split())[:24]
         return "" if text.lower() in GENERIC else text
 
-    kind = "Notebook" if read("chassis_type") in PORTABLE else "PC"
+    kind = "Notebook" if portable(machine) else "PC"
     model = read("product_name") or read("board_name")
     return f"OrdaX {kind} {model}".strip()
+
+
+def portable(machine: Path = MACHINE) -> bool:
+    try:
+        return (machine / "chassis_type").read_text(encoding="utf-8").strip() in PORTABLE
+    except OSError:
+        return False
+
+
+def machine_mark(machine: Path = MACHINE, net: Path = Path("/sys/class/net")) -> str:
+    """One-way mark of this hardware, "" when it has nothing of its own.
+
+    Formatting or moving the stick does not change it, so the account knows a
+    computer that comes back from another one with the same model. Cheap boards
+    share one factory UUID: the address of the built-in wired card tells them apart.
+    """
+    def read(path: Path) -> str:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace").strip().lower()
+        except OSError:
+            return ""
+        return "" if text in GENERIC or not text.strip("0-.: ") else text
+
+    wired = sorted(filter(None, (
+        read(card / "address") for card in (net.iterdir() if net.is_dir() else ())
+        if not (card / "wireless").exists() and (card / "device").exists()
+        and "/usb" not in os.path.realpath(card / "device"))))
+    own = [read(machine / "product_uuid"), read(machine / "board_serial"), *wired[:1]]
+    if not any(own):
+        return ""
+    return hashlib.sha256(("ordax-aparelho:" + "|".join(own)).encode("utf-8")).hexdigest()[:32]
 
 
 GENERIC = {"default string", "system product name", "to be filled by o.e.m.", "to be filled by o.e.m", "none",
@@ -45,14 +77,16 @@ STATE = Path("/ordax/state/ordax/forge")
 STATUS_FILE = Path("/run/ordax-forge-status.json")
 
 
-def redeem(code: str, relay_url: str = RELAY_URL, opener=urllib.request.urlopen) -> dict:
+def redeem(code: str, relay_url: str = RELAY_URL, opener=urllib.request.urlopen, name: str = "") -> dict:
     """Exchange the code for this computer's key, or raise ValueError(reason)."""
     code = "".join(char for char in code.upper() if char.isalnum())
     if len(code) != 8:
         raise ValueError("O código tem 8 letras e números, como ABCD-1234.")
     request = urllib.request.Request(
         f"{relay_url}/v1/pairing/redeem", method="POST",
-        data=json.dumps({"code": f"{code[:4]}-{code[4:]}", "deviceName": device_name()}).encode("utf-8"),
+        data=json.dumps({"code": f"{code[:4]}-{code[4:]}", "deviceName": name.strip() or device_name(),
+                         "nomeado": bool(name.strip()), "tipo": "notebook" if portable() else "computador",
+                         "marca": machine_mark()}).encode("utf-8"),
         headers={"Content-Type": "application/json", "User-Agent": "ordax-forge-link/1"})
     try:
         with opener(request, timeout=20) as response:
@@ -151,6 +185,10 @@ class OwnerRemoteAccessWindow:
         entry.set_placeholder_text("ABCD-1234")
         entry.set_max_length(12)
         entry.set_alignment(0.5)
+        called = Gtk.Entry()
+        called.set_placeholder_text("Nome deste computador, como Computador Casa")
+        called.set_max_length(60)
+        called.set_alignment(0.5)
         connect = styled(Gtk.Button(label="Conectar"), "ordax-primary")
         release = styled(Gtk.Button(label="Liberar de novo"), "ordax-primary")
         # The key in use stays until the new code is accepted.
@@ -163,7 +201,7 @@ class OwnerRemoteAccessWindow:
             actions.pack_start(widget, False, False, 0)
         note = line("Suas IAs podem abrir arquivos e rodar comandos neste computador, pela sua conta. "
                     "Você desliga quando quiser.", "ordax-muted")
-        for widget in (ring, title, status, help_text, entry, actions, note):
+        for widget in (ring, title, status, help_text, entry, called, actions, note):
             box.pack_start(widget, False, False, 0)
 
         self.window = styled(self.host.owner_panels.create("remote-access"), "ordax-page")
@@ -180,6 +218,7 @@ class OwnerRemoteAccessWindow:
                 status.set_text(message["value"] or sentence)
                 asking = not paired or changing["value"]
                 entry.set_visible(asking)
+                called.set_visible(asking)
                 help_text.set_visible(asking)
                 (ring.get_style_context().remove_class if paired and not frozen
                  else ring.get_style_context().add_class)("off")
@@ -208,11 +247,11 @@ class OwnerRemoteAccessWindow:
             message["value"] = ""
             connect.set_sensitive(False)
             status.set_text("Conferindo o código…")
-            code = entry.get_text()
+            code, name = entry.get_text(), called.get_text()
 
             def work() -> None:
                 try:
-                    store(redeem(code))
+                    store(redeem(code, name=name))
                     error = ""
                 except (ValueError, OSError) as exc:
                     error = str(exc)
@@ -230,6 +269,7 @@ class OwnerRemoteAccessWindow:
         connect.connect("clicked", on_connect)
         change.connect("clicked", lambda _button: act(lambda: changing.update(value=True)))
         entry.connect("activate", on_connect)
+        called.connect("activate", on_connect)
         release.connect("clicked", lambda _button: act(lambda: (STATE / "frozen").unlink(missing_ok=True)))
         disconnect.connect("clicked", lambda _button: act(forget))
         close.connect("clicked", lambda _button: self.window.destroy())

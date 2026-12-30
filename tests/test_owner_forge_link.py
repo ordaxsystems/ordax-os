@@ -225,7 +225,11 @@ class PairingTests(unittest.TestCase):
     def test_device_code_is_stored_privately(self):
         device = pairing.redeem(" abcd-1234 ", "https://relay.example", self.answer(
             {"kind": "device", "device": {"id": "dev_1", "name": "OrdaX USB"}, "key": {"secret": KEY}}))
-        self.assertEqual(self.sent, {"code": "ABCD-1234", "deviceName": pairing.device_name()})
+        self.assertEqual(self.sent, {"code": "ABCD-1234", "deviceName": pairing.device_name(), "nomeado": False,
+                                     "tipo": "notebook" if pairing.portable() else "computador", "marca": pairing.machine_mark()})
+        pairing.redeem("ABCD1234", opener=self.answer(
+            {"kind": "device", "device": {"name": "Computador Casa", "id": "d"}, "key": {"secret": "k"}}), name=" Computador Casa ")
+        self.assertEqual((self.sent["deviceName"], self.sent["nomeado"]), ("Computador Casa", True))
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory) / "forge"
             pairing.store(device, state)
@@ -234,6 +238,25 @@ class PairingTests(unittest.TestCase):
             self.assertTrue(pairing.describe(state, state / "none")[0])
             pairing.forget(state)
             self.assertFalse(pairing.describe(state, state / "none")[0])
+
+    def test_the_mark_is_of_the_hardware_and_says_nothing_about_it(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            machine, net = Path(temporary) / "id", Path(temporary) / "net"
+            machine.mkdir(); net.mkdir()
+            mark = lambda: pairing.machine_mark(machine, net)
+            (machine / "board_serial").write_text("To be filled by O.E.M.\n")
+            (machine / "product_uuid").write_text("00000000-0000-0000-0000-000000000000\n")
+            self.assertEqual(mark(), "")  # nothing of its own: never confused with another
+            (machine / "product_uuid").write_text("03000200-0400-0500-0006-000700080009\n")
+            shared = mark()
+            for name, bus, address in (("eth0", "pci0", "aa:bb:cc:dd:ee:01"), ("eth1", "usb1", "aa:bb:cc:dd:ee:02")):
+                (Path(temporary) / bus / name).mkdir(parents=True); (net / name).mkdir()
+                (net / name / "device").symlink_to(Path(temporary) / bus / name)
+                (net / name / "address").write_text(address + "\n")
+            wired = mark()
+            self.assertRegex(wired, r"^[0-9a-f]{32}$"); self.assertNotEqual(wired, shared)
+            (net / "eth1" / "address").write_text("aa:bb:cc:dd:ee:99\n")
+            self.assertEqual(mark(), wired)  # an adapter that comes and goes is not the computer
 
     def test_two_computers_never_share_a_name(self):
         def machine(root, **items):

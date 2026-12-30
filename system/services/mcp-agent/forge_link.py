@@ -91,6 +91,7 @@ class Machine:
 
     def __init__(self, secret: str = "") -> None:
         self.secret = secret
+        self.mark = importlib.import_module("owner_remote_access").machine_mark()
         self.lock = threading.Lock()
         self.inflight: set[subprocess.Popen] = set()
         self.services: dict[str, dict] = {}
@@ -357,7 +358,7 @@ class Machine:
                            "approvalWaitMs": 120_000, "approvalsPending": 0},
                 "permissions": {"general": True, "destructive": False, "git": True, "publish": False},
                 "pedido": 1,  # takes the owner's orders from other devices (owner_ask_remote.py)
-                "info": {"hostname": socket.gethostname(), "platform": "linux"}}
+                "info": {"hostname": socket.gethostname(), "platform": "linux", "marca": self.mark}}
 
 
 # -------------------------------------------------------------------- transport
