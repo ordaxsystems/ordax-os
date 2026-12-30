@@ -5,7 +5,6 @@ Forge and Chrome are separate programs sharing the free area of the
 desktop. The file now also names whose turn it is; the others stay hidden.
 
 --- a/area.c
---- a/area.c
 +++ b/area.c
 @@ -16,9 +16,11 @@
  
