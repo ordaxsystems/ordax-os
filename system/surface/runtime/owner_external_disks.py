@@ -7,17 +7,18 @@ A disk is listed only when it is on USB, sits in a port that is not internal
 and holds nothing the running system uses. There is no formatting, repair or
 partitioning, and nothing on the disk can run.
 
-A Windows (NTFS) volume is the way out of Windows. It always opens read-only,
-for the kernel's disk layer too, so not even the repair of its journal writes
-to it. Writing is a second decision of the owner, and a volume Windows left
-paused or marked as in use takes a third. NTFS is the only kind listed from an
-internal disk.
+The Windows (NTFS) disk inside the computer is the owner's own disk: it opens by
+itself, ready to use, as one more folder. It is first opened read-only, for the
+kernel's disk layer too, and becomes writable only when Windows left it whole.
+If Windows was paused on it, the owner decides once and the answer is kept for
+that disk. NTFS is the only kind listed from an internal disk.
 """
 from __future__ import annotations
 
 import ctypes
 import errno
 import fcntl
+import json
 import os
 import re
 import stat
@@ -37,6 +38,7 @@ DRIVERS = {"ntfs": "ntfs3"}
 BLKROSET = 0x125D
 MS_RDONLY, MS_NOSUID, MS_NODEV, MS_NOEXEC, MS_NOATIME = 1, 2, 4, 8, 1024
 MNT_DETACH, UMOUNT_NOFOLLOW = 2, 8
+ANSWERS = "/ordax/state/ordax/windows-disks.json"
 MIN_SIZE = 1024 * 1024
 # Below this an internal Windows volume is its own recovery area.
 MIN_WINDOWS = 2 * 1024 ** 3
@@ -117,12 +119,13 @@ def on_outside_usb(disk: Path) -> bool:
 class ExternalDisks:
     def __init__(self, user_root: str, *, sys_root: str = "/sys", dev_root: str = "/dev",
                  mounts: str = "/proc/1/mountinfo", formats: str = "/proc/filesystems",
-                 run=subprocess.run) -> None:
+                 answers: str = ANSWERS, run=subprocess.run) -> None:
         self.user_root = user_root
         self.sys = Path(sys_root)
         self.dev = Path(dev_root)
         self.mounts = Path(mounts)
         self.formats = Path(formats)
+        self.answers = Path(answers)
         self.run = run
         self.lock = threading.Lock()
         self.known: dict[str, tuple[str, str]] = {}
@@ -209,6 +212,29 @@ class ExternalDisks:
                 unmount(target, MNT_DETACH | UMOUNT_NOFOLLOW)
                 os.rmdir(target)
 
+    def _serial(self, row: dict) -> str:
+        """The number Windows gave the volume; it survives another port or boot."""
+        with open(self.dev / row["node"], "rb") as device:
+            return device.read(512)[72:80].hex()
+
+    def _allowed(self) -> list[str]:
+        try:
+            answers = json.loads(self.answers.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return [item for item in answers if isinstance(item, str)] if isinstance(answers, list) else []
+
+    def open_windows(self) -> None:
+        """The disk inside the computer, already there when the owner opens Files."""
+        with self.lock:
+            rows = [row for row in self._volumes() if not row["outside"] and not row["folder"] and self._opens(row["kind"])]
+        for row in rows:
+            try:
+                self.open(row["id"])
+                self.write(row["id"], self._serial(row) in self._allowed())
+            except (ExternalDiskError, OSError) as error:
+                print(f"ordax-disks: {row['node']}: {error}", flush=True)
+
     def _find(self, identifier: object) -> dict:
         for row in self._volumes():
             if row["id"] == identifier:
@@ -294,9 +320,20 @@ class ExternalDisks:
                     lock_writes(held)
                     mount(node, target, "ntfs", True)
                     raise ExternalDiskError("failed" if anyway else "windows") from error
+                if anyway:
+                    self._remember(row)
                 return row["folder"]
             finally:
                 os.close(held)
+
+    def _remember(self, row: dict) -> None:
+        try:
+            answers = sorted({*self._allowed(), self._serial(row)})
+            fresh = self.answers.with_suffix(".new")
+            fresh.write_text(json.dumps(answers), encoding="utf-8")
+            os.replace(fresh, self.answers)
+        except OSError:
+            pass  # it only means asking again next time
 
     def remove(self, identifier: object) -> None:
         """Everything reaches the disk first; a disk in use stays open."""

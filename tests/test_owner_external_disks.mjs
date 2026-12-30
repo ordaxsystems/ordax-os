@@ -14,6 +14,7 @@ class Node {
   append(...items) { this.children.push(...items); }
   prepend(...items) { this.children.unshift(...items); }
   replaceChildren(...items) { this.children = items; }
+  removeEventListener() {}
   remove() { this.removed = true; }
   buttons() { return this.children.flatMap((child) => [...(child.tag === "button" ? [child] : []), ...child.buttons()]); }
 }
@@ -97,17 +98,12 @@ test("a Windows disk is explained, never offered", async () => {
   assert.doesNotMatch(state.view.textContent, /Abrir/);
 });
 
-test("an open Windows disk only gives: nothing of the owner's is ever copied into it", async () => {
+test("a Windows disk that was paused says so, and one answer frees it", async () => {
   const state = desk();
   state.disks = [{ ...opened, folder: "Disco do Windows", readOnly: true, windows: true }];
   await state.look();
-  state.chosen = "/Documentos/a.txt";
-  state.bar.look();
   assert.match(state.view.textContent, /Windows, só para copiar/);
-  assert.doesNotMatch(state.view.textContent, /Copiar “|Guardar cópia/);
-  state.chosen = "/Disco do Windows/Users/ana/Fotos";
-  state.bar.look();
-  assert.match(state.view.textContent, /Copiar “Fotos” para Downloads/);
+  assert.doesNotMatch(state.view.textContent, /Guardar cópia/);
 
   state.answer = () => ({ ok: false, json: async () => ({ reason: "windows" }) });
   await state.press("Permitir gravar");
@@ -124,18 +120,25 @@ test("an open Windows disk only gives: nothing of the owner's is ever copied int
   assert.doesNotMatch(state.view.textContent, /só para copiar/);
 });
 
-test("the chosen item is copied to the other side, with progress and an end", async () => {
+test("copy, cut and paste carry a file or a folder anywhere, with progress and an end", async () => {
   const state = desk();
   state.disks = [opened];
   await state.look();
-  const label = () => state.view.buttons().map((item) => item.textContent).find((text) => text.startsWith("Copiar"));
-  assert.equal(label(), undefined);
+  const labels = () => state.view.buttons().map((item) => item.textContent).filter((text) => /^(Copiar|Recortar|Colar)/.test(text));
+  assert.deepEqual(labels(), []);
   state.chosen = "/Disco USB FOTOS";
   state.bar.look();
-  assert.equal(label(), undefined, "a disk is not copied into itself");
+  assert.deepEqual(labels(), [], "a whole disk is not carried");
   state.chosen = "/Imagens/férias";
   state.bar.look();
-  assert.equal(label(), "Copiar “férias” para FOTOS");
+  assert.deepEqual(labels(), ["Copiar", "Recortar"]);
+  state.press("Copiar");
+  assert.deepEqual(labels(), ["Copiar", "Recortar", "Colar “férias” aqui"]);
+  state.here = "/Imagens/férias/2024";
+  await state.press("Colar “férias” aqui");
+  assert.match(state.view.textContent, /para dentro dela mesma/);
+  assert.deepEqual(state.posts, []);
+  state.here = "/Disco USB FOTOS";
 
   state.copy = { name: "antiga", to: "/", bytes: 1, skipped: 0, state: "done" };
   await state.look();
@@ -144,8 +147,8 @@ test("the chosen item is copied to the other side, with progress and an end", as
     state.copy = { name: "férias", to: "/Disco USB FOTOS", bytes: 320e6, skipped: 0, state: "running" };
     return { ok: true, json: async () => ({}) };
   };
-  await state.press(label());
-  assert.deepEqual(state.posts, [{ action: "copy", id: "sdb1-9", path: "/Imagens/férias" }]);
+  await state.press("Colar “férias” aqui");
+  assert.deepEqual(state.posts, [{ action: "paste", path: "/Imagens/férias", to: "/Disco USB FOTOS", move: false }]);
   assert.match(state.view.textContent, /Copiando “férias”… 320 MB Parar/);
   state.here = "/Disco USB FOTOS";
   state.copy = { ...state.copy, state: "done", skipped: 2 };
@@ -156,8 +159,16 @@ test("the chosen item is copied to the other side, with progress and an end", as
 
   state.chosen = "/Disco USB FOTOS/filme.mkv";
   state.bar.look();
-  assert.equal(label(), "Copiar “filme.mkv” para Downloads");
+  state.press("Recortar");
+  state.here = "/Documentos";
+  state.answer = () => ({ ok: false, json: async () => ({ reason: "copying" }) });
+  await state.press("Colar “filme.mkv” aqui");
+  assert.match(state.view.textContent, /Já existe uma cópia em andamento/);
+  assert.ok(labels().includes("Colar “filme.mkv” aqui"), "a refused paste can be tried again");
   state.answer = () => { state.copy = { ...state.copy, state: "running" }; return { ok: true, json: async () => ({}) }; };
+  await state.press("Colar “filme.mkv” aqui");
+  assert.deepEqual(state.posts.at(-1), { action: "paste", path: "/Disco USB FOTOS/filme.mkv", to: "/Documentos", move: true });
+  assert.deepEqual(labels(), ["Copiar", "Recortar"], "what was cut is pasted once");
   await state.press("Parar");
   assert.deepEqual(state.posts.at(-1), { action: "stop-copy" });
 });

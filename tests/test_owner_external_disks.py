@@ -212,6 +212,22 @@ class ExternalDisksTests(unittest.TestCase):
             self.assertEqual(owner.write("sda1-2", False), "Disco do Windows")
             self.assertEqual(order, [])
 
+    def test_the_disk_inside_opens_by_itself_and_the_answer_about_windows_is_kept(self):
+        self.machine.disk("sdb", [EXT4], home=True)
+        inside = self.machine.disk("sda", [NTFS + b"\0" * 61 + b"serial-1"], bus="ata1/host1")
+        (inside / "sda1/size").write_text(str(900 * 1024 ** 3 // 512))
+        self.machine.disk("sdc", [NTFS], bus="usb1/1-3/host3")
+        answers = self.machine.root / "answers.json"
+        did = []
+        with mock.patch.object(disks.ExternalDisks, "open", lambda _self, key: did.append(("open", key))), \
+                mock.patch.object(disks.ExternalDisks, "write", lambda _self, key, anyway: did.append(("write", anyway))):
+            for _ in range(2):
+                owner = self.machine.ask()
+                owner.answers = answers
+                owner.open_windows()
+                owner._remember({"node": "sda1"})
+        self.assertEqual(did, [("open", "sda1-2"), ("write", False), ("open", "sda1-2"), ("write", True)])
+
     def test_a_disk_in_use_stays_open(self):
         self.machine.disk("sda", [EXT4], home=True)
         self.machine.disk("sdb", [FAT32], bus="usb1/1-2/host2")
