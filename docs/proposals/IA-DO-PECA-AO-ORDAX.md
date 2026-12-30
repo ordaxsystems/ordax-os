@@ -53,7 +53,7 @@ local e aparece no sino. Os três mostram o texto exato antes e usam o mesmo bil
 ## Em outro aparelho do dono
 
 “No notebook, abre o bloco de notas” age no aparelho citado: notebook, computador ou celular da
-mesma conta do Forge. `services/ask/devices.mjs` reconhece o aparelho no começo ou no fim da frase,
+mesma conta do Forge. `system/services/ask/devices.mjs` reconhece o aparelho no começo ou no fim da frase,
 sem IA. Para este mesmo, as regras daqui resolvem sem rede; para outro, o pedido vai ao Forge, que o
 entrega e devolve uma frase. “Meus aparelhos” guarda o aparelho padrão e os apelidos.
 
