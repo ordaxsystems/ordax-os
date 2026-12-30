@@ -207,3 +207,7 @@ Ferramentas: `system.info`, `shell.run`, `artifact.push|fetch` (galeria do Forge
 `process.start|stop|list|logs|list_all` e `git.status|log|diff`; o resto se faz
 por `shell.run`. Os comandos rodam no hospedeiro. O PARAR remoto só trava;
 liberar é feito na janela, neste computador.
+
+A pessoa também pode ver esta tela e mexer nela pelo próprio celular (`forge_screen.py`).
+É desligado até ela marcar em Acesso remoto; nenhuma IA alcança, e um aviso aparece aqui
+quando a tela é aberta de longe.

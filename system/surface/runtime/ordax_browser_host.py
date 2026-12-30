@@ -16,6 +16,7 @@ import secrets
 import socket
 import sys
 import threading
+import time
 from urllib.parse import urlsplit
 
 
@@ -174,6 +175,8 @@ INTELLIGENCE_HOST_REQUEST_EVENT = "ordax-native-intelligence-request"
 # Keep the privileged browser probe scope identical to the Native probation
 # adapter; that adapter consumes the component package SSOT.
 FORGE_START_SECONDS = 8  # the desktop first, then Forge
+WATCHED_FILE = "/run/ordax-forge-screen"
+WATCHED_SECONDS = 25
 SUPPORTED_PROBATION_COMPONENTS = tuple(sorted(SUPPORTED_NATIVE_PROBATION_COMPONENTS))
 OWNER_QEMU_GRAPHICS_PROBE_TOKEN = "ordax.owner_qemu_graphics_probe=1"
 # Fixed vocabulary only: never write page content, URLs or credentials to serial.
@@ -451,6 +454,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.owner_remote_access = OwnerRemoteAccessWindow(self)
         self.owner_forge: OwnerForge | None = None
         self.forge_start_asked = False
+        self.watched = False
         self.owner_chrome: OwnerChrome | None = None
         self.account_portal_window = None
         self.find_active_tab_id: str | None = None
@@ -568,6 +572,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 later=lambda run: GLib.idle_add(lambda: run() and False), on_chrome=self.open_chrome,
                 on_call=lambda call: self.emit_host_event({"type": "owner-forge.call", "call": call}))
             self.owner_forge.start()
+            GLib.timeout_add_seconds(5, self.look_for_watcher)
             self.owner_chrome = OwnerChrome(
                 self.owner_panels, self.owner_forge.parts,
                 tell=lambda state: self.emit_host_event({"type": "owner-chrome.state", **state}),
@@ -1122,6 +1127,17 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
               file=sys.stderr, flush=True)
         self.surface_web_process_failed = True
         Gtk.main_quit()
+
+    def look_for_watcher(self) -> bool:
+        """Whoever sits here knows when the phone sees this screen (forge_screen.py)."""
+        try:
+            watched = time.time() - os.stat(WATCHED_FILE).st_mtime < WATCHED_SECONDS
+        except OSError:
+            watched = False
+        if watched != self.watched:
+            self.watched = watched
+            self.emit_host_event({"type": "owner-screen.watched", "watched": watched})
+        return True
 
     def start_forge(self) -> bool:
         try:

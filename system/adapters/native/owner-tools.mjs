@@ -108,6 +108,12 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
   };
 
   const onHostEvent = (event) => {
+    if (event?.detail?.type === "owner-screen.watched") {
+      if (event.detail.watched === true) {
+        notify({ sourceId: "owner-screen", level: "info", title: "Esta tela está aberta no seu celular", message: "Você pode ver e mexer daqui pelo Forge do celular. Para impedir, abra Acesso remoto." });
+      }
+      return;
+    }
     if (event?.detail?.type === "owner-forge.call") {
       onCall(event.detail.call);
       return;
