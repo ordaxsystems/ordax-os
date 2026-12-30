@@ -1533,6 +1533,13 @@ class DevBaseConsumerTests(unittest.TestCase):
                 f"{manifest['surface_runtime']['sha256']}  "
                 f"{consumer.SURFACE_RUNTIME_DEVICE_PATH}\n",
             )
+            offline = state / consumer.SURFACE_RUNTIME_OFFLINE_RELATIVE
+            # One image, two names: a small stick has no room for a second copy.
+            self.assertEqual(offline.stat().st_nlink, 2)
+            with patch.object(consumer.os, "link", side_effect=OSError("another filesystem")):
+                consumer.install_surface_runtime(candidate, SOURCE, root / "copied")
+            copied = root / "copied" / consumer.SURFACE_RUNTIME_OFFLINE_RELATIVE
+            self.assertEqual((copied.stat().st_nlink, copied.read_bytes()), (1, offline.read_bytes()))
             again = consumer.install_surface_runtime(candidate, SOURCE, state)
             self.assertTrue(again["reused"])
             # Tampered candidate bytes are never installed.
