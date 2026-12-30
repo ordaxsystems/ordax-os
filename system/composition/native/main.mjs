@@ -1597,7 +1597,11 @@ async function start() {
     }
   };
   const firstRunPending = !firstRunStateStore.load().completed;
-  if (!firstRunPending) bootScreen.ready();
+  // The Central gets its final look from a part loaded further on. The cover stays
+  // until then, so nobody sees the old one first, but never for long.
+  const showDesktop = () => { if (!firstRunPending) bootScreen.ready(); };
+  if (hasNativeHostBridge(window)) window.setTimeout(showDesktop, 4000);
+  else showDesktop();
   const desktopSurfaceReporter = windowsDesktopHost
     ? mountNativeDesktopSurfaceStateReport(
         window, surface, appActivation, projectCloudLinksReader, projects,
@@ -1868,7 +1872,7 @@ async function start() {
         },
         onError: (error) => reportClientDiagnostic("owner-ask", error),
       });
-    }).catch((error) => reportClientDiagnostic("owner-ask", error));
+    }).catch((error) => reportClientDiagnostic("owner-ask", error)).finally(showDesktop);
     void import("./owner-screenshot.mjs").then(({ mountScreenshotNotice }) => {
       releaseScreenshotNotice = mountScreenshotNotice(window, notifications);
     }).catch((error) => reportClientDiagnostic("owner-screenshot", error));
