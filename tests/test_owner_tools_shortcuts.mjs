@@ -142,6 +142,9 @@ test("a waiting AI makes the browser's button blink and leaves a notice that ope
   host({ type: "owner-forge.call", call });
   host({ type: "owner-forge.call", call: null });
   assert.equal(button.dataset.calling, "false");
+  host({ type: "owner-screen.watched", watched: true });
+  host({ type: "owner-screen.watched", watched: false });
+  assert.deepEqual(notices.slice(2).map((notice) => notice.sourceId), ["owner-screen"]);
 
   const published = [];
   const activation = withForge({ publish: (value) => published.push(value) }, root);
