@@ -278,6 +278,8 @@ def read_message(line: str) -> dict:
     read = {key: True for key in ("mostrar", "esconder", "uso") if message.get(key) is True}
     if type(message.get("tocando")) is bool:
         read["tocando"] = message["tocando"]
+    if type(message.get("iniciar")) is bool:
+        read["iniciar"] = message["iniciar"]
     if message.get("tecla") in SYSTEM_KEYS:
         read["tecla"] = message["tecla"]
     if type(message.get("chrome")) is str:
@@ -350,6 +352,17 @@ class OwnerForge:
             return RETRY_SECONDS[min(failures, len(RETRY_SECONDS) - 1)]
         return CHECK_SECONDS if self.parts.has_app() else RETRY_SECONDS[0]
 
+    @property
+    def stay_closed(self) -> Path:
+        return self.parts.state / "no-start"
+
+    def start_with_desktop(self) -> bool:
+        """Behind the desktop: the AIs work and the first click finds it open."""
+        if not self.is_ready() or self.stay_closed.exists() or (self.process is not None and self.process.poll() is None):
+            return False
+        self._launch()
+        return True
+
     def open(self, url: str | None = None) -> None:
         if not self.is_ready():
             raise RuntimeError("Forge is not ready on this computer")
@@ -393,6 +406,11 @@ class OwnerForge:
             self.playing = message["tocando"]
         if "uso" in message:
             self.on_use()
+        if "iniciar" in message:
+            try:
+                self.stay_closed.unlink(missing_ok=True) if message["iniciar"] else self.stay_closed.touch(mode=0o600)
+            except OSError as error:
+                print(f"ordax-forge: start choice not kept ({error})", file=sys.stderr, flush=True)
         if "tecla" in message:
             self.on_key(message["tecla"])
         if "chrome" in message:

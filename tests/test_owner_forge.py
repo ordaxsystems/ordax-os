@@ -267,6 +267,23 @@ class ForgeTests(unittest.TestCase):
             self.assertEqual(owner_forge.read_message(line), {}, line)
         self.process.say(b"")
 
+    def test_it_starts_with_the_desktop_behind_it_unless_the_owner_said_no(self):
+        self.assertTrue(self.forge.start_with_desktop())
+        self.assertFalse(self.area.exists())
+        self.assertNotIn(("front", "forge"), self.facts)
+        self.assertFalse(self.forge.start_with_desktop())
+        self.forge.open()
+        self.assertTrue(self.area.exists())
+        self.process.say(b'{"iniciar":false}\n')
+        self.turn()
+        self.process.say(b"")
+        self.turn()
+        self.process = Pipe()
+        self.assertFalse(self.forge.start_with_desktop())
+        self.forge.handle({"iniciar": True})
+        self.assertTrue(self.forge.start_with_desktop())
+        self.process.say(b"")
+
     def test_when_it_ends_the_desktop_is_back_and_it_can_open_again(self):
         self.forge.open()
         self.process.say(b"")
