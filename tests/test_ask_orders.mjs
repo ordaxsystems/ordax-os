@@ -109,7 +109,7 @@ test("the owner picks among the AIs that are on, and only on a linked computer",
   assert.deepEqual(sent.at(-1), { action: "choose", account: "groq/api" });
   answers.news = { ...ON, name: "Groq" };
   const now = await setup();
-  assert.deepEqual(now.choices.map((choice) => choice.label), ["Trocar de IA", "Usar a API", "Ver a IA da API"]);
+  assert.deepEqual(now.choices.map((choice) => choice.label), ["Trocar de IA", "Usar a API", "Ver a IA da API", "Meus aparelhos"]);
   await now.choices[1].run();
   assert.equal(orders.state.on, false);
   answers.news = { ...ON, paired: false, on: false };

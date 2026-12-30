@@ -1,11 +1,26 @@
 // "Peça ao OrdaX" answered by the main AI of the owner's Forge account. The
 // request leaves as text and the answer comes back as text, minutes later:
 // what it says is shown, never carried out here.
+import { whereTo } from "./devices.mjs";
 import { explainFailure } from "./requests.mjs";
 
 export const ORDERS_COPY = Object.freeze({
   who: (name) => `Quem responde: ${name ?? "API"}`,
   list: "Meus pedidos",
+});
+
+export const DEVICES_COPY = Object.freeze({
+  usual: "Aparelho padrão, quando eu não disser qual",
+  anyone: "O que eu estiver usando",
+  kind: "O que é",
+  kinds: [["computador", "Computador"], ["notebook", "Notebook"], ["celular", "Celular"]],
+  nicknames: "Também chamo de (separe com vírgula)",
+  example: "escritório, da sala",
+  here: "este",
+  off: "desligado agora",
+  save: "Salvar",
+  saving: "Guardando…",
+  cancel: "Cancelar",
 });
 
 const CLOSE = "Pode fechar ou usar outra coisa: eu aviso quando terminar.";
@@ -22,7 +37,8 @@ export function tellJob(job) {
   return `Suas IAs estão fazendo o trabalho${name}${count ? `: ${count}` : ""}.${project}`;
 }
 
-const inOneLine = ({ name, state, job }) => {
+const inOneLine = ({ name, state, job, direct, reply, error }) => {
+  if (direct) return reply ?? error ?? name;
   if (state === "falhou") return `${name} não conseguiu`;
   if (job) return { andando: "em andamento", pronta: "pronto", parada: "parado" }[job.state] + (steps(job) ? `, ${steps(job)}` : "");
   return { esperando: `esperando ${name}`, trabalhando: `${name} está trabalhando`, respondido: `${name} respondeu` }[state];
@@ -38,6 +54,7 @@ export function createOrders({ send, openForge = null }) {
   const watchers = new Set();
   const told = new Map();
   let asking = null;
+  let known = null; // the owner's devices, as the Forge last told
   const put = (next) => {
     const before = JSON.stringify(state);
     state = { ...state, ...next };
@@ -46,13 +63,16 @@ export function createOrders({ send, openForge = null }) {
 
   /** The order as a reply to show; it is redrawn while it moves. */
   const reply = (order) => {
-    const { id, name, state: at, error, job, finished } = order;
+    const { id, name, state: at, error, job, finished, device } = order;
+    // It ran on a device, without an AI: what that device said is the whole answer.
+    if (order.direct) return { text: order.reply ?? error ?? `${name} não respondeu.`, order: id, busy: false };
     const text = [];
     if (job) text.push(tellJob(job));
     if (!finished && at === "respondido") text.push(CLOSE);
     if (at === "falhou") text.push(`${name} não conseguiu responder.${error ? ` ${error}` : ""}`);
     else if (at === "respondido") text.push(order.reply ? `${name} respondeu:` : `${name} terminou, sem escrever uma resposta.`);
     else if (at === "trabalhando") text.push(`${name} está trabalhando no seu pedido.`);
+    else if (device && !error) text.push(`Pedido enviado para ${name}, para fazer em ${device}. A resposta pode levar alguns minutos.`);
     else text.push(error ? `Pedido guardado para ${name}. ${error}` : `Pedido enviado para ${name}. A resposta pode levar alguns minutos.`);
     if (!finished && at !== "respondido") text.push(CLOSE);
     return {
@@ -97,15 +117,44 @@ export function createOrders({ send, openForge = null }) {
     };
   }
 
+  const keep = (answer) => { known = answer?.devices?.length ? answer : null; return known; };
+  /** The usual device and what the owner calls each one: chosen once, here. */
+  async function devices() {
+    let now;
+    try { now = keep(await send({ action: "devices" })); } catch (error) { return failure(error); }
+    if (!now) return { text: "Nenhum aparelho está ligado à sua conta do Forge." };
+    return {
+      text: "Para agir em outro aparelho, diga qual: “no notebook, abre o bloco de notas”.",
+      devices: {
+        ...now,
+        copy: DEVICES_COPY,
+        /** Resolves to the final reply, or to { problem } to try again. */
+        async save(changes) {
+          try { keep(await send({ action: "devices-save", ...changes })); } catch (error) { return { problem: explainFailure(error) }; }
+          return { text: "Pronto, guardei os seus aparelhos." };
+        },
+      },
+    };
+  }
+
   return Object.freeze({
     get state() { return state; },
+    get knowsDevices() { return known !== null; },
+    devices,
+    async learn() { keep(await send({ action: "devices" })); },
+    /** Where an order goes; null while nobody was named or the devices are not known. */
+    where: (text, isOrder) => whereTo(text, known, isOrder),
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     pick,
     useApi,
     list,
-    /** The reply to show at once, or null while the choice is the API. */
-    async send(text) {
-      const order = await send({ action: "send", text });
+    /**
+     * The reply to show at once, or null while the choice is the API.
+     * device: for another one, named in the text (true) or by its id; here: for
+     * this one, by the owner's AI. Both go to the Forge whoever answers here.
+     */
+    async send(text, { device, here } = {}) {
+      const order = await send({ action: "send", text, ...(device ? { device } : here ? { device: "este" } : {}) });
       if (order === null) {
         put({ on: false });
         return null;

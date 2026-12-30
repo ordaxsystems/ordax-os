@@ -2,6 +2,7 @@ import { ASK_COPY, createAsk } from "../../services/ask/requests.mjs";
 import { createTextBrain } from "../../services/ask/brain.mjs";
 import { createFileActions } from "../../services/ask/files.mjs";
 import { ORDERS_COPY, createOrders } from "../../services/ask/orders.mjs";
+import { createRemote } from "../../services/ask/remote.mjs";
 import { createSetup } from "../../services/ask/setup.mjs";
 import { createVoice } from "../../services/ask/voice.mjs";
 import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
@@ -17,6 +18,8 @@ const VOICE_URL = "/__ordax/native/dev-ask-voice";
 const FILES_URL = "/__ordax/native/dev-ask-files";
 const ORDERS_URL = "/__ordax/native/dev-ask-forge";
 const ORDERS_MS = 10_000; // while an answer is on its way; otherwise three times slower
+const DEVICES_LOOKS = 60; // the list of devices again, every ten minutes
+const TAKE_WAIT_MS = 40_000; // the host answers an empty wait before this
 const BRAIN_WAIT_MS = 30_000; // the host gives up on the AI before this
 const REMINDERS_MS = 30_000;
 const RECORDING_WAIT_MS = 45_000; // the host stops by itself at 30 s
@@ -90,7 +93,7 @@ export async function openOnce(windowRef, session, url, { show, open, attempts =
  * "Peça ao OrdaX" on the Owner Development USB. The host answers the health
  * address only in that profile, so other images keep the launcher bar as it is.
  */
-export async function mountOwnerAsk(windowRef, root, { ports, appActivation, browserSession, hasInternetApp, getTimeZone, notifications, preferences, currentSpace = null, onError }) {
+export async function mountOwnerAsk(windowRef, root, { ports, appActivation, browserSession, hasInternetApp, hasApp = () => true, getTimeZone, notifications, preferences, currentSpace = null, onError }) {
   const readHealth = async () => {
     const response = await windowRef.fetch(HEALTH_URL, { cache: "no-store", credentials: "same-origin" });
     return response.ok ? response.json() : null;
@@ -106,6 +109,7 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
   const actions = {
     openApp(appId) {
       if (appId === "internet") return openTool("browser");
+      if (appId === "notes" && !hasApp(appId)) return false;
       if (appId === "files" || appId === "remote-access") return openTool(appId);
       appActivation.publish({ appId, target: null });
       return true;
@@ -149,7 +153,8 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
   });
   const did = (kind) => send({ action: "did", kind }).catch(onError);
   const voice = createVoice({ setup: setup.api, send: (action) => post(windowRef, VOICE_URL, { action }, action === "wait" ? RECORDING_WAIT_MS : BRAIN_WAIT_MS) });
-  const controls = mountAskControls(root, createAsk({ ports: { ...ports, readHealth, now }, actions, brain, files, did, setup, orders }), { copy: { ...ASK_COPY, orders: ORDERS_COPY }, voice, onError });
+  const ask = createAsk({ ports: { ...ports, readHealth, now }, actions, brain, files, did, setup, orders });
+  const controls = mountAskControls(root, ask, { copy: { ...ASK_COPY, orders: ORDERS_COPY }, voice, onError });
   const title = () => {
     const { tabs, activeTabId } = browserSession.getSnapshot();
     const page = tabs.find((tab) => tab.id === activeTabId);
@@ -188,13 +193,24 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
     });
   };
   orders.watch(tellOrder);
+  const remote = createRemote({
+    send: (message) => post(windowRef, ORDERS_URL, message, message.action === "take" ? TAKE_WAIT_MS : BRAIN_WAIT_MS),
+    run: ask.fromDevice,
+    show: (reply) => controls?.present(reply) === true,
+    notice: (words) => notifications.publish({ sourceId: "owner-remote", level: "info", ...words }),
+    isBlocked: () => root.closest("[inert]") !== null,
+    onError,
+  });
+  void remote.start();
   let looks = 0;
   const answers = createVisibilityPoll({ documentObject: root.ownerDocument, intervalMs: ORDERS_MS, task: () => {
     looks += 1;
     if (orders.state.waiting > 0 || looks % 3 === 1) orders.look().catch(() => {});
+    if (looks % (orders.knowsDevices ? DEVICES_LOOKS : 6) === 1) orders.learn().catch(() => {});
   } });
   return Object.freeze({
     destroy() {
+      remote.stop();
       answers.destroy();
       reminders.destroy();
       ring?.destroy();

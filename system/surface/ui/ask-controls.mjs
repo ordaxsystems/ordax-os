@@ -1,3 +1,4 @@
+import { createAskDevicesForm } from "./ask-devices.mjs";
 import { createAskSetupForm } from "./ask-setup.mjs";
 
 const MICROPHONE = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>';
@@ -74,7 +75,8 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
     items.hidden = !reply?.items?.length;
     choices.replaceChildren(...(reply?.choices ?? []).map(button));
     openForm?.destroy();
-    openForm = reply?.form ? createAskSetupForm(documentObject, reply.form, { finish: show, cancel: () => show(null) }) : null;
+    const ends = { finish: show, cancel: () => show(null) };
+    openForm = reply?.form ? createAskSetupForm(documentObject, reply.form, ends) : reply?.devices ? createAskDevicesForm(documentObject, reply.devices, ends) : null;
     setup.replaceChildren(...(openForm ? [openForm.form] : []));
     origin.hidden = reply?.fromAi !== true;
     answer.hidden = words.textContent === "";
@@ -180,6 +182,13 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
     ask(text) {
       input.value = text;
       void run(() => ask(text));
+    },
+    /** An answer nobody typed for here, from another device; false while the microphone is open. */
+    present(reply) {
+      if (hearing) return false;
+      begin();
+      show(reply);
+      return true;
     },
     /** An order moved: redraws it if it is the one on the screen, and says whether it was. */
     update(order, reply) {

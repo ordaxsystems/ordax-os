@@ -5761,7 +5761,7 @@ class NativeHostServer(ThreadingHTTPServer):
         self.ask_recorder = owner_ask_voice.Recorder(
             lambda: self.audio_outputs_provider.microphone(), lambda: self.local_session_locked)
         self.ask_files = owner_ask_files.AskFiles(self)
-        self.ask_forge = owner_ask_forge.AskForge()
+        self.ask_forge = owner_ask_forge.AskForge(locked=lambda: self.local_session_locked)
         self.owner_dev_apps = None
         self.external_disks = None
         self.disk_copy = None
