@@ -173,6 +173,7 @@ INTELLIGENCE_HOST_TIMEOUT_SECONDS = 150.0
 INTELLIGENCE_HOST_REQUEST_EVENT = "ordax-native-intelligence-request"
 # Keep the privileged browser probe scope identical to the Native probation
 # adapter; that adapter consumes the component package SSOT.
+FORGE_START_SECONDS = 8  # the desktop first, then Forge
 SUPPORTED_PROBATION_COMPONENTS = tuple(sorted(SUPPORTED_NATIVE_PROBATION_COMPONENTS))
 OWNER_QEMU_GRAPHICS_PROBE_TOKEN = "ordax.owner_qemu_graphics_probe=1"
 # Fixed vocabulary only: never write page content, URLs or credentials to serial.
@@ -449,6 +450,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.owner_browser = OwnerBrowserWindow(self)
         self.owner_remote_access = OwnerRemoteAccessWindow(self)
         self.owner_forge: OwnerForge | None = None
+        self.forge_start_asked = False
         self.owner_chrome: OwnerChrome | None = None
         self.account_portal_window = None
         self.find_active_tab_id: str | None = None
@@ -1121,6 +1123,13 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.surface_web_process_failed = True
         Gtk.main_quit()
 
+    def start_forge(self) -> bool:
+        try:
+            self.owner_forge.start_with_desktop()
+        except OSError as error:
+            print(f"ordax-forge: did not start with the desktop ({error})", file=sys.stderr, flush=True)
+        return False
+
     def handle_surface_shell_ready(self, payload: dict) -> None:
         if set(payload) != {"type"}:
             raise ValueError("Surface shell ready fields are invalid")
@@ -1129,6 +1138,9 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.emit_host_event({"type": "owner-forge.state", "ready": self.owner_forge.is_ready()})
             self.owner_chrome.announce()
             self.owner_forge.desktop_works()
+            if not self.forge_start_asked:  # once per desktop, after it is usable
+                self.forge_start_asked = True
+                GLib.timeout_add_seconds(FORGE_START_SECONDS, self.start_forge)
         if self.component_probation_started:
             return
         # This notification comes through the existing isolated, same-origin
