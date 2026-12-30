@@ -55,6 +55,26 @@ const pick = (known, matches) => {
   return { name: best[0][0], ids: [...new Set(same.map(([, id]) => id))] };
 };
 
+// After a device named midway, only what goes on with the order: "no
+// computador na página…", never "no computador do João".
+const FOLLOWS = new Set([...IN, "nos", "nas", "o", "a", "os", "as", "um", "uma"]);
+
+/** "Abra o navegador no computador na página do Google". */
+function midway(original, all, known) {
+  for (let at = 1; at < all.length; at += 1) {
+    if (!IN.has(all[at].said)) continue;
+    const first = at + (OF.has(all[at + 1]?.said) ? 2 : 1);
+    const ahead = all.slice(first).map((word) => word.said).join(" ");
+    const middle = pick(known, (name) => ahead.startsWith(`${name} `));
+    if (!middle) continue;
+    const after = first + middle.name.split(" ").length;
+    const order = all.slice(0, at).map((word) => word.said).join(" ");
+    if (!FOLLOWS.has(all[after].said) || !ORDER.test(order) || SUBJECT.test(order.replace(new RegExp(`^${POLITE}`), ""))) return null;
+    return { ids: middle.ids, text: `${original.slice(0, all[at - 1].end)} ${original.slice(all[after].at).trim()}` };
+  }
+  return null;
+}
+
 /**
  * devices: [{ id, name, kind, nicknames }]. Returns { ids, text }: the devices
  * that fit and the order without the address; null when no device was addressed.
@@ -84,7 +104,7 @@ export function addressOf(text, devices) {
   while (end > 0 && AFTER.has(all[end - 1].said)) end -= 1;
   const behind = all.slice(0, end).map((word) => word.said).join(" ");
   const back = pick(known, (name) => behind.endsWith(` ${name}`));
-  if (!back) return null;
+  if (!back) return midway(original, all, known);
   let last = end - back.name.split(" ").length;
   if (OF.has(all[last - 1]?.said) && IN.has(all[last - 2]?.said)) last -= 1;
   if (!IN.has(all[last - 1]?.said)) return null;

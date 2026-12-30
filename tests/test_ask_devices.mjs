@@ -23,12 +23,14 @@ test("the device is read at the start or at the end, by kind, name or nickname",
     ["OrdaX, no notebook abre o drive", "n", "abre o drive"],
     ["no escritório, abre https://A.com/Bc", "p", "abre https://A.com/Bc"],
     ["abre o Gmail no OrdaX PC B450M", "p", "abre o Gmail"],
+    ["Abra o navegador no computador na página do Google", "p", "Abra o navegador na página do Google"],
+    ["abre no notebook o bloco de notas", "n", "abre o bloco de notas"],
     ["quanta memória livre tem no notebook?", "n", "quanta memória livre tem"],
   ]) assert.deepEqual(addressOf(text, ALL), { ids: [id], text: order }, text);
 });
 
 test("a device that is only the subject is not an address", () => {
-  for (const text of ["um texto sobre o notebook", "escreve um texto sobre o notebook", "faz um vídeo sobre jogos no celular", "mostra um vídeo sobre jogos no celular",
+  for (const text of ["abre um texto no computador do João", "escreve no computador um poema", "abre um tutorial para instalar no notebook o windows", "um texto sobre o notebook", "escreve um texto sobre o notebook", "faz um vídeo sobre jogos no celular", "mostra um vídeo sobre jogos no celular",
     "quero um aplicativo de calculadora no celular", "como faço para tirar print no notebook?", "abre um tutorial para instalar windows no notebook",
     "No notebook é melhor usar Linux?", "o notebook está lento", "procura um notebook", "no celular", "abre o youtube", "", "cria uma imagem de um gato no computador"]) {
     assert.equal(addressOf(text, ALL), null, text);
