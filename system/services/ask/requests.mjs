@@ -28,7 +28,7 @@ const span = (seconds) => {
 };
 
 /** Why the AI did not help, in the owner's words. */
-export function explainFailure({ reason, retryAfter } = {}) {
+export function explainFailure({ reason, retryAfter, detail } = {}) {
   if (reason === "limit") return retryAfter ? `A IA chegou ao limite do seu plano. Tente de novo em ${span(retryAfter)}.` : "A IA chegou ao limite de uso ou está sem crédito.";
   if (reason === "refused") return "A IA recusou a chave.";
   if (reason === "credit") return "A conta dessa IA está sem crédito.";
@@ -37,6 +37,9 @@ export function explainFailure({ reason, retryAfter } = {}) {
   if (reason === "forge-unpaired") return "Este notebook ainda não está ligado ao Forge. Abra Acesso remoto e digite o código.";
   if (reason === "forge-old") return "O Forge ainda não oferece IA para o notebook: falta a atualização dele.";
   if (reason === "forge-off") return "Nenhuma IA está ligada no Forge: ligue no PC, em Segurança > Conexões do Forge > Groq.";
+  if (reason === "forge-old-orders") return "O Forge ainda não recebe pedidos da OrdaX: falta a atualização dele.";
+  if (reason === "forge-silent") return "O Forge não respondeu agora.";
+  if (reason === "forge-says") return detail ?? "O Forge não aceitou o pedido agora.";
   if (reason === "storage") return "Não consegui gravar no pendrive.";
   return "A IA não respondeu agora.";
 }
@@ -192,9 +195,11 @@ const signalWord = (dbm) => (dbm === null ? "" : dbm >= -60 ? ", sinal forte" : 
  * files, optional: the handlers of the file actions (files.mjs).
  * did, optional: (kind) => keeps in the record that the AI did this here.
  * setup, optional: () => the reply that lets the owner choose, change or remove it.
+ * orders, optional: the owner's AI of the Forge (orders.mjs). When it is the
+ * choice, what the rules do not understand goes to it instead of to the brain.
  * The last exchanges live only in the returned function; its forget() drops them.
  */
-export function createAsk({ ports, actions, brain = null, files = null, did = null, setup = null }) {
+export function createAsk({ ports, actions, brain = null, files = null, did = null, setup = null, orders = null }) {
   const web = (query) => ({ label: "Pesquisar na internet", run: () => actions.openSite(searchUrl(query)) });
   const adjust = (label) => (setup ? [{ label, run: setup }] : []);
   const output = async () => {
@@ -366,9 +371,28 @@ export function createAsk({ ports, actions, brain = null, files = null, did = nu
     };
   };
 
+  /** The owner's AI of the Forge; null while the choice is the API. */
+  const order = async (query) => {
+    try {
+      return await orders.send(query);
+    } catch (error) {
+      const api = brain ? [{ label: "Pedir à IA da API", run: async () => await consult(query) ?? perform({ kind: "unknown", query }) }] : [];
+      return { text: explainFailure(error), choices: [...api, ...adjust("Trocar quem responde")], error };
+    }
+  };
+
   const ask = async (text) => {
     let request = understand(text);
     if (request.kind === "ai-setup" && !setup) request = { kind: "unknown", query: request.query };
+    if (orders && request.kind === "unknown") {
+      const sent = await order(request.query);
+      if (sent) return sent;
+    }
+    // That AI may reach this computer by its own tools: erasing waits for a click.
+    if (orders?.state.on && request.kind === "not-yet-safe" && request.query) {
+      const { text: safe } = await perform(request);
+      return { text: safe, choices: [{ label: `Pedir para ${orders.state.name}`, run: async () => await order(request.query) ?? { text: safe } }] };
+    }
     const answer = brain && (request.kind === "unknown" || (request.kind === "not-yet-safe" && request.query)) ? await consult(request.query) : null;
     if (answer) return answer;
     const current = history;
@@ -379,5 +403,5 @@ export function createAsk({ ports, actions, brain = null, files = null, did = nu
     }
     return done;
   };
-  return Object.assign(ask, { setup, history: files?.history, forget() { history = []; readFile = false; } });
+  return Object.assign(ask, { setup, orders, history: files?.history, forget() { history = []; readFile = false; } });
 }

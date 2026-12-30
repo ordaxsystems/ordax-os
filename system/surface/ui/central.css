@@ -387,6 +387,10 @@
 .meridian-native-workspace .ordax-ask-answer p { margin:0; }
 .meridian-native-workspace .ordax-ask-items { max-height:min(16rem, 36vh); margin:.5rem 0 0; padding:0 0 0 1.125rem; overflow-y:auto; font-size:.875rem; overflow-wrap:anywhere; white-space:pre-wrap; }
 .meridian-native-workspace .ordax-ask-items[hidden] { display:none; }
+.meridian-native-workspace .ordax-ask-body { max-height:min(20rem, 30vh); margin-top:.5rem; overflow-y:auto; overflow-wrap:anywhere; white-space:pre-wrap; user-select:text; -webkit-user-select:text; }
+.meridian-native-workspace .ordax-ask-main { display:flex; justify-content:center; gap:.5rem 1.25rem; margin-top:.5rem; }
+.meridian-native-workspace .ordax-ask-main button { min-height:2rem; padding:0 .5rem; border:0; background:transparent; color:var(--ct-lead); font:inherit; font-size:.8125rem; text-decoration:underline; text-underline-offset:.2em; cursor:pointer; }
+.meridian-native-workspace .ordax-ask-main button:is(:hover, :focus-visible) { color:var(--ct-ink); }
 .meridian-native-workspace .ordax-ask-origin { display:block; margin-top:.5rem; color:#cfc7b8; font-size:.8125rem; }
 .meridian-native-workspace .ordax-ask-origin[hidden] { display:none; }
 .meridian-native-workspace .ordax-ask-choices { display:flex; flex-wrap:wrap; gap:.5rem; }

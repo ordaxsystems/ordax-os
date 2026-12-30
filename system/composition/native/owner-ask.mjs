@@ -1,6 +1,7 @@
 import { ASK_COPY, createAsk } from "../../services/ask/requests.mjs";
 import { createTextBrain } from "../../services/ask/brain.mjs";
 import { createFileActions } from "../../services/ask/files.mjs";
+import { ORDERS_COPY, createOrders } from "../../services/ask/orders.mjs";
 import { createSetup } from "../../services/ask/setup.mjs";
 import { createVoice } from "../../services/ask/voice.mjs";
 import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
@@ -14,6 +15,8 @@ const BRAIN_URL = "/__ordax/native/dev-ask";
 const SETUP_URL = "/__ordax/native/dev-ask-setup";
 const VOICE_URL = "/__ordax/native/dev-ask-voice";
 const FILES_URL = "/__ordax/native/dev-ask-files";
+const ORDERS_URL = "/__ordax/native/dev-ask-forge";
+const ORDERS_MS = 10_000; // while an answer is on its way; otherwise three times slower
 const BRAIN_WAIT_MS = 30_000; // the host gives up on the AI before this
 const REMINDERS_MS = 30_000;
 const RECORDING_WAIT_MS = 45_000; // the host stops by itself at 30 s
@@ -29,7 +32,7 @@ async function post(windowRef, url, message, waitMs) {
     if (response.status === 204 || response.status === 404) return null;
     const answer = await response.json();
     if (response.ok) return answer;
-    throw Object.assign(new Error("The AI gave no answer"), { reason: answer.reason, retryAfter: answer.retryAfter, provider: answer.provider });
+    throw Object.assign(new Error("The AI gave no answer"), { reason: answer.reason, retryAfter: answer.retryAfter, provider: answer.provider, detail: answer.message ?? undefined });
   } finally {
     windowRef.clearTimeout(timer);
   }
@@ -131,16 +134,22 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
     return space ? `${time}. Espaço em uso: ${space.name} (pasta ${space.folder})` : time;
   };
   const brain = createTextBrain((question) => askBrain(windowRef, question));
-  const setup = createSetup({ send: (message) => post(windowRef, SETUP_URL, message, BRAIN_WAIT_MS), openPage: actions.openSite });
+  const forge = typeof health.forge === "string" ? health.forge : null;
+  const openForgePage = () => openOnce(windowRef, browserSession, forge, {
+    show: () => appActivation.publish({ appId: "internet", target: null }), open: actions.openSite,
+  });
+  // The Forge of this computer is its browser; before it arrives, its page opens in the Internet app.
+  const showForge = () => (root.dataset.forgeBrowser === "true" ? openTool("browser") : openForgePage());
+  const orders = createOrders({ send: (message) => post(windowRef, ORDERS_URL, message, BRAIN_WAIT_MS), openForge: forge && showForge });
+  const setup = createSetup({ send: (message) => post(windowRef, SETUP_URL, message, BRAIN_WAIT_MS), openPage: actions.openSite, orders });
   const send = (message) => post(windowRef, FILES_URL, message, BRAIN_WAIT_MS);
   const files = createFileActions({
     setup, send, openFolder: actions.openFolder, timeZone: getTimeZone,
     notesOpen: () => root.querySelector('[data-window-id="notes"] [data-app-extension="notes"]') !== null,
   });
   const did = (kind) => send({ action: "did", kind }).catch(onError);
-  const voice = createVoice({ setup, send: (action) => post(windowRef, VOICE_URL, { action }, action === "wait" ? RECORDING_WAIT_MS : BRAIN_WAIT_MS) });
-  const controls = mountAskControls(root, createAsk({ ports: { ...ports, readHealth, now }, actions, brain, files, did, setup }), { copy: ASK_COPY, voice, onError });
-  const forge = typeof health.forge === "string" ? health.forge : null;
+  const voice = createVoice({ setup: setup.api, send: (action) => post(windowRef, VOICE_URL, { action }, action === "wait" ? RECORDING_WAIT_MS : BRAIN_WAIT_MS) });
+  const controls = mountAskControls(root, createAsk({ ports: { ...ports, readHealth, now }, actions, brain, files, did, setup, orders }), { copy: { ...ASK_COPY, orders: ORDERS_COPY }, voice, onError });
   const title = () => {
     const { tabs, activeTabId } = browserSession.getSnapshot();
     const page = tabs.find((tab) => tab.id === activeTabId);
@@ -156,9 +165,7 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
     actions: {
       ask: (text) => controls?.ask(text),
       openPhotos: () => actions.openFolder("/Imagens"),
-      openForge: forge && (() => openOnce(windowRef, browserSession, forge, {
-        show: () => appActivation.publish({ appId: "internet", target: null }), open: actions.openSite,
-      }).catch(onError)),
+      openForge: forge && (() => openForgePage().catch(onError)),
     },
     notifications,
     lastPage: title,
@@ -170,8 +177,25 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
       for (const message of due?.reminders ?? []) notifications.publish({ sourceId: "owner-reminder", level: "info", title: "Lembrete", message: message.slice(0, 360) });
     }).catch(() => {});
   } });
+  // An answer takes minutes. It lands where the request was made, or in a notice.
+  const shell = root.querySelector("[data-ordax-shell]");
+  const tellOrder = (order, reply) => {
+    const seen = controls?.update(order.id, reply) === true && shell?.dataset.scene !== "app";
+    if (!order.finished || seen) return;
+    notifications.publish({
+      sourceId: "owner-order", level: "info", title: order.state === "falhou" ? `${order.name} não conseguiu` : `${order.name} respondeu`,
+      message: `${order.text.slice(0, 200)} Veja em “${ORDERS_COPY.list}”, na tela inicial.`,
+    });
+  };
+  orders.watch(tellOrder);
+  let looks = 0;
+  const answers = createVisibilityPoll({ documentObject: root.ownerDocument, intervalMs: ORDERS_MS, task: () => {
+    looks += 1;
+    if (orders.state.waiting > 0 || looks % 3 === 1) orders.look().catch(() => {});
+  } });
   return Object.freeze({
     destroy() {
+      answers.destroy();
       reminders.destroy();
       ring?.destroy();
       controls?.destroy();

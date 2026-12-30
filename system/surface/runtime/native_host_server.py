@@ -56,6 +56,7 @@ from native_account_gateway import NativeAccountGateway, NativeAccountGatewayErr
 from native_account_vault import AccountVaultError
 import owner_ai
 import owner_ask_files
+import owner_ask_forge
 import owner_ask_voice
 import owner_brain
 import owner_dev_apps
@@ -340,7 +341,7 @@ LOCKED_SENSITIVE_POST_PATHS = frozenset({
     AUDIO_OUTPUTS_PATH, DEVTOOLS_PATH, OWNER_NOTES_PATH,
     CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH,
     OWNER_VOICE_PATH, OWNER_ROUTINES_PATH,
-    owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH, owner_ask_files.PATH,
+    owner_brain.PATH, owner_brain.SETUP_PATH, owner_ask_voice.PATH, owner_ask_files.PATH, owner_ask_forge.PATH,
     SYNC_STATE_PATH, SYNC_CHECKPOINT_PATH, PROJECT_STATE_PATH,
     MEMORY_PATH, DIAGNOSTIC_JOURNAL_PATH, NETWORK_MANAGEMENT_PATH,
 })
@@ -5760,6 +5761,7 @@ class NativeHostServer(ThreadingHTTPServer):
         self.ask_recorder = owner_ask_voice.Recorder(
             lambda: self.audio_outputs_provider.microphone(), lambda: self.local_session_locked)
         self.ask_files = owner_ask_files.AskFiles(self)
+        self.ask_forge = owner_ask_forge.AskForge()
         self.owner_dev_apps = None
         self.external_disks = None
         self.disk_copy = None
@@ -6089,6 +6091,21 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             if reason == "failed":
                 print(f"ordax-native-host: ask action failed: {type(exc).__name__}", file=sys.stderr, flush=True)
             self._write_json(409, {"reason": reason})
+
+    def _serve_ask_forge(self) -> None:
+        if self.server.owner_dev_apps is None or self.path != owner_ask_forge.PATH:
+            self._empty(404)
+            return
+        try:
+            answer = self.server.ask_forge.serve(
+                _owner_state_root(self.server), self._read_json_body(owner_ask_forge.MAX_BODY) or {})
+            self._empty(204) if answer is None else self._write_json(200, answer)
+        except owner_ask_forge.ForgeRefused as exc:
+            self._write_json(502, {"reason": exc.reason, "message": exc.message})
+        except (OSError, ValueError, TypeError) as exc:
+            # Only the kind of error: the request belongs to the owner.
+            print(f"ordax-native-host: request to the Forge failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+            self._write_json(400, {"reason": "storage" if isinstance(exc, OSError) else "failed", "message": None})
 
     def _serve_owner_brain(self, parsed_path: str) -> None:
         if self.server.owner_dev_apps is None or self.path != parsed_path:
@@ -7569,6 +7586,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path == owner_ask_files.PATH:
             self._serve_ask_files()
+            return
+        if parsed_path == owner_ask_forge.PATH:
+            self._serve_ask_forge()
             return
         if parsed_path == native_resources.PATH:
             self._serve_resources(self._read_json_body() or {})

@@ -54,8 +54,9 @@ const OFF_IN_FORGE = "Para desligar, use o Forge no PC: Segurança > Conexões d
 
 export const nameOf = (url) => PROVIDERS.find((item) => item.url === url)?.name ?? new URL(url).hostname;
 
+/** orders, optional: the owner's AI of the Forge (orders.mjs), the other way to be answered. setup.api is only the API part. */
 /** send(message) => the host's answer: { state } off, broken, on (url, model) or forge (name, model); it throws { reason, retryAfter }. */
-export function createSetup({ send, openPage }) {
+export function createSetup({ send, openPage, orders = null }) {
   const failure = (error) => ({ text: explainFailure(error), error });
   const remove = { label: "Desligar a IA", run: async () => {
     let now;
@@ -90,7 +91,7 @@ export function createSetup({ send, openPage }) {
       },
     },
   });
-  return async function setup() {
+  async function api() {
     let now;
     try { now = await send({ action: "status" }); } catch (error) { return { text: "Não consegui ver a IA agora.", error }; }
     if (now.state === "on") return { text: `IA ligada: ${nameOf(now.url)}, modelo ${now.model}.`, choices: [{ label: "Trocar", run: form }, remove] };
@@ -99,5 +100,20 @@ export function createSetup({ send, openPage }) {
     }
     if (now.state === "broken") return { text: "A configuração da IA está com defeito.", choices: [{ label: "Fazer de novo", run: form }, remove] };
     return form();
-  };
+  }
+  async function setup() {
+    if (!orders) return api();
+    await orders.look().catch(() => {});
+    const { paired, on, name } = orders.state;
+    if (!paired) return api();
+    if (on) {
+      return {
+        text: `Quem responde é ${name}, pela sua conta do Forge.`,
+        choices: [{ label: "Trocar de IA", run: orders.pick }, { label: "Usar a API", run: orders.useApi }, { label: "Ver a IA da API", run: api }],
+      };
+    }
+    const now = await api();
+    return { ...now, choices: [{ label: "Usar minha IA do Forge", run: orders.pick }, ...(now.choices ?? [])] };
+  }
+  return Object.assign(setup, { api });
 }

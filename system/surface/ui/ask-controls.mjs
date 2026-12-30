@@ -13,7 +13,7 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
   const area = node("div", "ordax-ask");
   const form = node("form", "ordax-ask-bar");
   const input = node("input", "ordax-ask-input", {
-    type: "text", maxLength: 200, autocomplete: "off", spellcheck: false,
+    type: "text", maxLength: 2000, autocomplete: "off", spellcheck: false,
     placeholder: copy.placeholder, title: copy.shortcut,
   });
   input.setAttribute("aria-label", copy.label);
@@ -21,6 +21,7 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
   const answer = node("div", "ordax-ask-answer", { hidden: true });
   const words = node("p", "");
   words.setAttribute("role", "status");
+  const body = node("div", "ordax-ask-body", { tabIndex: 0, hidden: true });
   const items = node("ul", "ordax-ask-items", { tabIndex: 0 });
   const choices = node("div", "ordax-ask-choices");
   const setup = node("div", "");
@@ -28,15 +29,30 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
   const adjust = node("button", "", { type: "button", textContent: copy.adjust, hidden: !ask.setup });
   const past = node("button", "", { type: "button", textContent: copy.history, hidden: !ask.history });
   origin.append(adjust, past);
-  answer.append(words, items, choices, setup, origin);
+  answer.append(words, body, items, choices, setup, origin);
   const microphone = node("button", "ordax-ask-microphone", { type: "button", hidden: !voice, innerHTML: MICROPHONE });
   launcher.before(area);
   form.append(input, microphone, launcher);
   area.append(form, answer);
+  // Who answers, and what was asked of it: only on a computer linked to the Forge.
+  const { orders } = ask;
+  const main = node("div", "ordax-ask-main", { hidden: true });
+  const who = node("button", "", { type: "button" });
+  const asked = node("button", "", { type: "button", textContent: copy.orders?.list ?? "" });
+  main.append(who, asked);
+  if (orders) form.after(main);
+  const tellWho = () => {
+    const { paired, on, name } = orders.state;
+    main.hidden = !paired;
+    who.textContent = copy.orders.who(on ? name : null);
+  };
+  if (orders) tellWho();
+  const unsubscribeOrders = orders?.subscribe(tellWho);
 
   const listeners = new AbortController();
   let turn = 0;
   let openForm = null;
+  let shownOrder = null; // the order whose answer is on the screen
   let hearing = null; // null, "starting" or "live": the microphone may be open
   const button = (choice) => {
     const made = node("button", "", { type: "button", textContent: choice.label });
@@ -44,8 +60,11 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
     return made;
   };
   const show = (reply) => {
-    if (hearing !== "live") area.setAttribute("data-ask-state", [copy.working, copy.understanding].includes(reply?.text) ? "working" : "");
+    if (hearing !== "live") area.setAttribute("data-ask-state", reply?.busy || [copy.working, copy.understanding].includes(reply?.text) ? "working" : "");
+    shownOrder = reply?.order ?? null;
     words.textContent = reply?.text ?? "";
+    body.textContent = reply?.body ?? "";
+    body.hidden = body.textContent === "";
     // An item is a line of text, or { text, label, run } with a button of its own.
     items.replaceChildren(...(reply?.items ?? []).map((item) => {
       const line = node("li", "", { textContent: item.text ?? item });
@@ -136,6 +155,10 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
   }
   adjust.addEventListener("click", () => run(ask.setup), { signal: listeners.signal });
   past.addEventListener("click", () => run(ask.history), { signal: listeners.signal });
+  if (orders) {
+    who.addEventListener("click", () => run(ask.setup), { signal: listeners.signal });
+    asked.addEventListener("click", () => run(orders.list), { signal: listeners.signal });
+  }
   area.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || launcher.contains(event.target) || (!input.value && answer.hidden)) return;
     event.stopPropagation();
@@ -158,7 +181,14 @@ export function mountAskControls(root, ask, { copy, voice = null, documentObject
       input.value = text;
       void run(() => ask(text));
     },
+    /** An order moved: redraws it if it is the one on the screen, and says whether it was. */
+    update(order, reply) {
+      if (shownOrder !== order || hearing) return false;
+      show(reply);
+      return true;
+    },
     destroy() {
+      unsubscribeOrders?.();
       begin();
       openForm?.destroy();
       listeners.abort();
