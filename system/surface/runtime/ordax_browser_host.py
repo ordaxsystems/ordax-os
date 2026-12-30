@@ -58,7 +58,9 @@ from owner_ai_courier import AiCourier, CourierPage
 from owner_browser import OWNER_BROWSER_TAB_ID, OwnerBrowserWindow
 from owner_files import OwnerFilesWindow
 from overlay_placement import ExactPlacement  # type: ignore  # noqa: E402
+from owner_chrome import OwnerChrome  # type: ignore  # noqa: E402
 from owner_forge import OwnerForge  # type: ignore  # noqa: E402
+from owner_keys import VARIABLE as KEYS_VARIABLE, OwnerKeys  # type: ignore  # noqa: E402
 from owner_panel import OwnerPanels, checked_area
 from owner_remote_access import OwnerRemoteAccessWindow
 from owner_screenshot import OwnerScreenshot
@@ -447,6 +449,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.owner_browser = OwnerBrowserWindow(self)
         self.owner_remote_access = OwnerRemoteAccessWindow(self)
         self.owner_forge: OwnerForge | None = None
+        self.owner_chrome: OwnerChrome | None = None
         self.account_portal_window = None
         self.find_active_tab_id: str | None = None
         self.find_query = ""
@@ -532,7 +535,10 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.window.add(self.overlay)
         self.owner_panels = OwnerPanels(
             self.placement, self.window,
-            lambda name: self.emit_host_event({"type": "owner-panel.state", "visible": name}))
+            self.on_panel_shown)
+        self.owner_keys = OwnerKeys(
+            self.owner_panels, tell=lambda key: self.emit_host_event({"type": "owner-key", "key": key}),
+            ask=lambda: self.send_shortcut("focus-ask", True), close=self.close_panel, on_machine_key=self.on_forge_key)
         self.window.connect("destroy", self.on_window_destroy)
         self.accel_group = Gtk.AccelGroup()
         self.window.add_accel_group(self.accel_group)
@@ -557,11 +563,36 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 self.owner_panels,
                 tell=lambda ready: self.emit_host_event({"type": "owner-forge.state", "ready": ready}),
                 on_key=self.on_forge_key, on_use=self.owner_activity.on_input,
-                later=lambda run: GLib.idle_add(lambda: run() and False))
+                later=lambda run: GLib.idle_add(lambda: run() and False), on_chrome=self.open_chrome)
             self.owner_forge.start()
+            self.owner_chrome = OwnerChrome(
+                self.owner_panels, self.owner_forge.parts,
+                tell=lambda state: self.emit_host_event({"type": "owner-chrome.state", **state}),
+                later=lambda run: GLib.idle_add(lambda: run() and False))
+            self.owner_chrome.start()
+            self.owner_keys.listen(os.environ.get(KEYS_VARIABLE, ""), lambda descriptor, run: GLib.io_add_watch(
+                descriptor, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN, lambda *_event: run() or True))
             self.ai_courier = AiCourier("/ordax/state", CourierPage(
                 lambda: self.external_context, lambda: self.placement, self.external_content.guard))
             self.ai_courier.start()
+
+    def open_chrome(self, url: str | None) -> None:
+        if url is not None and not allowed_external_uri(url):
+            raise ValueError("the page for Chrome is invalid")
+        if self.owner_chrome is None:
+            raise PermissionError("Chrome is an Owner Development tool")
+        self.owner_chrome.open(url)
+
+    def on_panel_shown(self, name: str | None) -> None:
+        self.owner_keys.shown(name)
+        self.emit_host_event({"type": "owner-panel.state", "visible": name})
+
+    def close_panel(self, name: str) -> None:
+        """Alt+F4: a program of its own ends; the desktop's own windows only leave the front."""
+        if name == OwnerForge.NAME:
+            self.owner_forge.leave()
+        elif name == OwnerChrome.NAME:
+            self.owner_chrome.leave()
 
     def on_forge_key(self, key: str) -> None:
         """Volume, brightness and PrintScreen pressed while Forge has the keyboard."""
@@ -1095,6 +1126,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         if self.distribution_profile == "owner-development":
             self.emit_host_event({"type": "owner-tools.available"})
             self.emit_host_event({"type": "owner-forge.state", "ready": self.owner_forge.is_ready()})
+            self.owner_chrome.announce()
             self.owner_forge.desktop_works()
         if self.component_probation_started:
             return
@@ -1364,6 +1396,10 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 if self.owner_forge is None:
                     raise PermissionError("Forge is an Owner Development tool")
                 self.owner_forge.open(url)
+            elif command == "owner-chrome.open":
+                if set(payload) not in ({"type"}, {"type", "url"}):
+                    raise ValueError("Chrome command fields are invalid")
+                self.open_chrome(payload.get("url"))
             elif command == "owner-panel.place":
                 self.owner_panels.place(checked_area(payload))
             elif command == "owner-panel.hide":
@@ -1754,6 +1790,7 @@ def main() -> int:
     Gtk.main()
     if host.owner_forge is not None:
         host.owner_forge.stop()
+        host.owner_chrome.stop()
     if host.surface_web_process_failed:
         return 4
     return 0

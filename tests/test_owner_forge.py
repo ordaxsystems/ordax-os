@@ -5,12 +5,14 @@ import gzip
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 import urllib.error
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -295,6 +297,25 @@ class LaunchTests(unittest.TestCase):
         self.assertFalse([name for name in environment if name.startswith("ORDAX_") and name != "ORDAX_FORGE"])
         self.assertEqual(environment["HOME"], "/home/ordax")
 
+    def test_only_what_pages_fetch_again_leaves_the_stick(self):
+        with tempfile.TemporaryDirectory() as folder:
+            partition = Path(folder, "home/.config/Forge/Partitions/ai-x")
+            for name in ("Cache/data", "Code Cache/js", "IndexedDB/db", "Cookies"):
+                path = partition / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("x")
+            bound = []
+            with mock.patch.multiple(forge_launch, CACHE=f"{folder}/run", USER_ID=os.getuid(),
+                                     bind=lambda source, target: bound.append(target)), \
+                    mock.patch.object(forge_launch.os, "chown"), \
+                    mock.patch.object(forge_launch, "memory_available", side_effect=[4 << 30, 9 << 30]):
+                forge_launch.caches_in_memory(f"{folder}/home")
+                self.assertTrue((partition / "Cache/data").exists(), "a small computer keeps them")
+                forge_launch.caches_in_memory(f"{folder}/home")
+            self.assertEqual(sorted(Path(p).name for p in bound), ["Cache", "Code Cache"])
+            self.assertFalse((partition / "Cache/data").exists())
+            self.assertTrue((partition / "IndexedDB/db").exists() and (partition / "Cookies").exists())
+
     def test_the_launcher_starts_the_patched_compositor_only_with_its_checksum(self):
         script = (ROOT / "system/surface/bin/ordax-surface").read_text(encoding="utf-8")
         body = script[script.index("select_area_compositor() {"):script.index("\nselect_area_compositor\n")]
@@ -319,6 +340,13 @@ class LaunchTests(unittest.TestCase):
             self.assertEqual(choose(), patched)
             cage.write_bytes(b"other")
             self.assertEqual(choose(), "usual")
+            # The one that takes turns comes first and falls back to the engine's own.
+            cage.write_bytes(CAGE)
+            (root / "state/cage.trying").unlink()
+            (root / "state/compositor").write_bytes(b"turns")
+            (root / "system/surface/runtime/compositor.json").write_text(json.dumps({"sha256": hashlib.sha256(b"turns").hexdigest()}))
+            turns = "/ordax/state/ordax/forge-app/compositor"
+            self.assertEqual([choose() for _ in range(5)], [turns, turns, patched, patched, "usual"])
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   NATIVE_HOST_BRIDGE_READY_VALUE,
 } from "../system/adapters/native/host-bridge.mjs";
-import { mountOwnerToolShortcuts } from "../system/adapters/native/owner-tools.mjs";
+import { mountOwnerToolShortcuts, needsChrome } from "../system/adapters/native/owner-tools.mjs";
 
 function fixture(ready) {
   const children = [];
@@ -15,7 +15,7 @@ function fixture(ready) {
     postMessage: (message) => posted.push(JSON.parse(message)),
     document: {
       documentElement: { getAttribute: () => (ready ? NATIVE_HOST_BRIDGE_READY_VALUE : null) },
-      createElement: () => Object.assign(new EventTarget(), { dataset: {}, setAttribute() {} }),
+      createElement: () => Object.assign(new EventTarget(), { dataset: {}, setAttribute() {}, lastElementChild: {} }),
     },
   });
   const announce = () => windowRef.dispatchEvent(
@@ -93,4 +93,32 @@ test("once Forge is here it is the browser: the shelf, the assistant and the mac
   assert.deepEqual([shell.dataset.ownerFront, shelf.dataset.front], ["", "false"]);
   host({ type: "owner-forge.key", key: "MonBrightnessUp" });
   assert.deepEqual(keys, ["BrightnessUp"]);
+});
+
+test("Chrome appears only where it can run, tells the download and takes Google's pages", () => {
+  const { windowRef, children, posted, announce, root } = fixture(true);
+  const tell = (detail) => windowRef.dispatchEvent(new CustomEvent("ordax-browser-host", { detail }));
+  const chrome = (state) => tell({ type: "owner-chrome.state", available: true, ready: false, percent: null, failed: false, ...state });
+  mountOwnerToolShortcuts(windowRef, root);
+  chrome({ available: false });
+  announce();
+  assert.equal(children.length, 3);
+  chrome({});
+  const button = children[3];
+  assert.match(button.title, /150 MB/);
+  chrome({ percent: 40 });
+  assert.equal(button.lastElementChild.textContent, "Chrome 40%");
+  chrome({ failed: true });
+  assert.match(button.lastElementChild.textContent, /tentar de novo/);
+  button.dispatchEvent(new Event("click"));
+  tell({ type: "owner-forge.state", ready: true });
+  const site = (url) => windowRef.dispatchEvent(new CustomEvent("ordax:open-site", { detail: { url }, cancelable: true }));
+  site("https://www.youtube.com/");
+  chrome({ ready: true });
+  site("https://www.youtube.com/");
+  site("https://notyoutube.com/");
+  assert.deepEqual(posted, [{ type: "owner-chrome.open" }, { type: "owner-forge.open", url: "https://www.youtube.com/" },
+    { type: "owner-chrome.open", url: "https://www.youtube.com/" }, { type: "owner-forge.open", url: "https://notyoutube.com/" }]);
+  assert.deepEqual(["https://studio.youtube.com/x", "https://accounts.google.com/", "https://google.com.evil.test/", "x"].map(needsChrome),
+    [true, true, false, false]);
 });
