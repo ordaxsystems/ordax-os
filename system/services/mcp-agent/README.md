@@ -203,7 +203,7 @@ só no pendrive, em `state/ordax/forge/device.json` (0600). Com esse arquivo, a
 sessão Surface mantém uma conexão de saída com o relay do Forge e as IAs do
 dono chamam este computador pelo nome, `OrdaX USB`.
 
-Ferramentas: `system.info`, `shell.run`, `fs.read|write|list|stat`,
+Ferramentas: `system.info`, `shell.run`, `artifact.push|fetch` (galeria do Forge ↔ este computador, até 2 GB), `fs.read|write|list|stat`,
 `process.start|stop|list|logs|list_all` e `git.status|log|diff`; o resto se faz
 por `shell.run`. Os comandos rodam no hospedeiro. O PARAR remoto só trava;
 liberar é feito na janela, neste computador.
