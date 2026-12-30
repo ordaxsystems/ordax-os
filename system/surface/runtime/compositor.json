@@ -1,6 +1,6 @@
 {
   "$schema": "ordax.compositor/1",
   "url": "https://github.com/ordaxsystems/ordax-os/releases/download/desktop-compositor-2/ordax-compositor",
-  "sha256": "98ad3919f36515ec6b497ab34190c11a67dfa0700e0e92f7b02c1f08a64f8ebc",
-  "bytes": 59216
+  "sha256": "3e8fb5dafafed877a11f7b7a0250141ce908801ef125103a89cf30dad381e4a8",
+  "bytes": 63312
 }
