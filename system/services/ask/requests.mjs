@@ -101,7 +101,15 @@ const TRASH = /\b(?:apaga|apagar|exclui|excluir|deleta|deletar)\b/;
 
 const clamp = (value) => Math.max(0, Math.min(100, value));
 
+// "o navegador na página do Google", "no site da Netflix": the place is what comes last.
+const ON_THE_WAY = /^(?:(?:(?:o|no) )?(?:navegador|browser) (?:e )?)?(?:(?:em|no|na|com) )?(?:(?:o|a) )?(?:(?:p[áa]gina|site)(?: inicial)? (?:(?:do|da|de) )?)?(?=\S)/i;
+
 function destination(raw) {
+  const place = raw.replace(ON_THE_WAY, "");
+  return place === raw ? named(raw) : named(raw) ?? named(place);
+}
+
+function named(raw) {
   const name = fold(raw).replace(/^(?:o|a|os|as|no|na)\s+/, "");
   const app = APPS.find(([, , names]) => names.includes(name));
   if (app) return { kind: "open-app", appId: app[0], label: app[1] };
