@@ -319,6 +319,13 @@ class LaunchTests(unittest.TestCase):
             self.assertEqual(choose(), patched)
             cage.write_bytes(b"other")
             self.assertEqual(choose(), "usual")
+            # The one that takes turns comes first and falls back to the engine's own.
+            cage.write_bytes(CAGE)
+            (root / "state/cage.trying").unlink()
+            (root / "state/compositor").write_bytes(b"turns")
+            (root / "system/surface/runtime/compositor.json").write_text(json.dumps({"sha256": hashlib.sha256(b"turns").hexdigest()}))
+            turns = "/ordax/state/ordax/forge-app/compositor"
+            self.assertEqual([choose() for _ in range(5)], [turns, turns, patched, patched, "usual"])
 
 
 if __name__ == "__main__":

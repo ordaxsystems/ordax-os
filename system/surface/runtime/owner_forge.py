@@ -219,26 +219,31 @@ class Parts:
         os.replace(part, self.state / "cage")
 
 
-def write_area(path: str, area: dict | None) -> None:
+def write_area(path: str, area: dict | None, app_id: str | None = None) -> None:
+    """Without a name the compositor means Forge. Whoever leaves takes away only its own turn."""
     if area is None:
         try:
-            os.unlink(path)
+            with open(path, encoding="ascii") as handle:
+                turn = handle.read().split()[4:]
+            if turn == ([app_id] if app_id else []):
+                os.unlink(path)
         except FileNotFoundError:
             pass
         return
     with open(f"{path}.new", "w", encoding="ascii") as handle:
-        handle.write("{x} {y} {width} {height}\n".format(**area))
+        handle.write(" ".join([*(str(area[key]) for key in ("x", "y", "width", "height")), *([app_id] if app_id else [])]) + "\n")
     os.replace(f"{path}.new", path)
 
 
 class ForgePanel:
     """An owner panel whose window belongs to another process."""
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, app_id: str | None = None) -> None:
         self.path = path
+        self.app_id = app_id
         self.area: dict | None = None
         self.visible = False
-        write_area(path, None)
+        write_area(path, None, app_id)
 
     def put(self, area: dict) -> None:
         self.area = dict(area)
@@ -249,7 +254,7 @@ class ForgePanel:
         self.sync()
 
     def sync(self) -> None:
-        write_area(self.path, self.area if self.visible else None)
+        write_area(self.path, self.area if self.visible else None, self.app_id)
 
     def get_child(self) -> None:
         return None  # the compositor hands the keyboard over
@@ -268,18 +273,21 @@ def read_message(line: str) -> dict:
         read["tocando"] = message["tocando"]
     if message.get("tecla") in SYSTEM_KEYS:
         read["tecla"] = message["tecla"]
+    if type(message.get("chrome")) is str:
+        read["chrome"] = message["chrome"]  # a page Google only lets in there; the desktop checks the address
     return read
 
 
 class OwnerForge:
     NAME = "forge"
 
-    def __init__(self, panels: object, *, tell, on_key, on_use, later, parts: Parts | None = None,
+    def __init__(self, panels: object, *, tell, on_key, on_use, later, on_chrome=lambda _url: None, parts: Parts | None = None,
                  spawn=subprocess.Popen, environ=os.environ) -> None:
         self.panels = panels
         self.tell = tell
         self.on_key = on_key
         self.on_use = on_use
+        self.on_chrome = on_chrome
         self.later = later  # runs a function on the desktop's own thread
         self.parts = parts or Parts(read_pin())
         self.spawn = spawn
@@ -373,6 +381,8 @@ class OwnerForge:
             self.on_use()
         if "tecla" in message:
             self.on_key(message["tecla"])
+        if "chrome" in message:
+            self.on_chrome(message["chrome"])
         if "mostrar" in message:
             self.panels.show(self.NAME)
         elif "esconder" in message and self.panels.current == self.NAME:

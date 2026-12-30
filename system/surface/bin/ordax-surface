@@ -2061,19 +2061,24 @@ CAGE=/usr/bin/cage
 AREA_CAGE_STATE=$STATE_ROOT/forge-app
 select_area_compositor() {
     [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
-    [ -f "$AREA_CAGE_STATE/cage" ] || return 0
-    pinned=$(/bin/busybox sed -n 's/.*"cageSha256": *"\([0-9a-f]\{64\}\)".*/\1/p' "$SYSTEM_ROOT/surface/runtime/forge-engine.json" 2>/dev/null)
-    [ -n "$pinned" ] || return 0
-    [ "$(/bin/busybox sha256sum "$AREA_CAGE_STATE/cage" | /bin/busybox cut -c1-64)" = "$pinned" ] || return 0
+    # The newer one lets Forge and Chrome take turns; the engine's own knows only Forge.
+    try_area_compositor compositor compositor.json sha256 forge,ordax-chrome && return 0
+    try_area_compositor cage forge-engine.json cageSha256 forge || return 0
+}
+try_area_compositor() {
+    [ -f "$AREA_CAGE_STATE/$1" ] || return 1
+    pinned=$(/bin/busybox sed -n 's/.*"'"$3"'": *"\([0-9a-f]\{64\}\)".*/\1/p' "$SYSTEM_ROOT/surface/runtime/$2" 2>/dev/null)
+    [ -n "$pinned" ] || return 1
+    [ "$(/bin/busybox sha256sum "$AREA_CAGE_STATE/$1" | /bin/busybox cut -c1-64)" = "$pinned" ] || return 1
     # The desktop erases these lines when it works. A cut of power is one of them.
     if [ "$(/bin/busybox grep -c "^$pinned\$" "$AREA_CAGE_STATE/cage.trying" 2>/dev/null)" -ge 2 ] 2>/dev/null; then
-        printf 'ordax-surface: the compositor with an area failed twice; using the usual one\n' >>"$HOST_LOG"
-        return 0
+        printf 'ordax-surface: the compositor %s failed twice; using the one before it\n' "$1" >>"$HOST_LOG"
+        return 1
     fi
-    /bin/busybox chroot "$RUNTIME_ROOT" /ordax/state/ordax/forge-app/cage -v >>"$HOST_LOG" 2>&1 || return 0
-    printf '%s\n' "$pinned" >>"$AREA_CAGE_STATE/cage.trying" || return 0
-    CAGE=/ordax/state/ordax/forge-app/cage
-    export ORDAX_AREA_APP_ID=forge ORDAX_AREA_FILE=/run/ordax-surface/forge-area
+    /bin/busybox chroot "$RUNTIME_ROOT" "/ordax/state/ordax/forge-app/$1" -v >>"$HOST_LOG" 2>&1 || return 1
+    printf '%s\n' "$pinned" >>"$AREA_CAGE_STATE/cage.trying" || return 1
+    CAGE=/ordax/state/ordax/forge-app/$1
+    export ORDAX_AREA_APP_ID=$4 ORDAX_AREA_FILE=/run/ordax-surface/forge-area
 }
 select_area_compositor
 /bin/busybox chroot "$RUNTIME_ROOT" \

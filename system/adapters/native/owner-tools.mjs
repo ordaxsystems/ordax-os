@@ -15,6 +15,16 @@ const TOOLS = Object.freeze([
   },
 ]);
 
+const CHROME_ICON = '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 8h8.5M8.5 14 4.3 6.8M15.5 14l-4.3 7"/>';
+
+export function needsChrome(url) {
+  try {
+    return /(^|\.)(youtube\.com|youtu\.be|google\.com|gmail\.com)$/.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 // Dock buttons for the host's Owner Development windows. The host announces
 // them, so profiles without those windows never show a dead button.
 export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "UTC", openApp = () => false } = {}) {
@@ -24,6 +34,8 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
   // Forge is the browser as soon as it is on this machine; until then the
   // Internet app stays exactly as it was.
   let forgeReady = false;
+  // Google's login only works in Chrome, so its pages open there when it is here.
+  let chrome = { available: false, ready: false, percent: null, failed: false };
 
   // The tools open over the area between the sidebar and the taskbar, so the
   // clock, the volume and the other apps stay within reach.
@@ -33,6 +45,17 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     const [x, right, bottom] = [bar.left, bar.right, bar.top].map(Math.round);
     send({ type: "owner-panel.place", x, y: 0, width: right - x, height: bottom });
   };
+  const createButton = (tool, onClick) => {
+    const button = windowRef.document.createElement("button");
+    button.type = "button";
+    button.className = "ordax-dock-shortcut";
+    button.dataset.ownerTool = tool.id;
+    button.title = tool.label;
+    button.setAttribute("aria-label", tool.label);
+    button.innerHTML = `<span class="ordax-rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${tool.icon}</svg></span><span>${tool.label}</span>`;
+    button.addEventListener("click", onClick);
+    return button;
+  };
   const openTool = (message) => {
     place();
     send(message);
@@ -40,7 +63,31 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
 
   const openForge = (url = null) => openTool(url === null ? { type: "owner-forge.open" } : { type: "owner-forge.open", url });
 
+  const openChrome = (url = null) => openTool(url === null ? { type: "owner-chrome.open" } : { type: "owner-chrome.open", url });
+  const drawChrome = () => {
+    const dock = root.querySelector(".ordax-dock-shortcuts");
+    let button = dock?.querySelector('[data-owner-tool="chrome"]');
+    if (!dock || (!chrome.available && !button)) return;
+    if (!button) {
+      button = createButton({ id: "chrome", label: "Chrome", icon: CHROME_ICON }, () => openChrome());
+      dock.append(button);
+    }
+    button.hidden = !chrome.available;
+    const text = chrome.percent !== null ? `Chrome ${chrome.percent}%` : chrome.failed ? "Chrome: tentar de novo" : "Chrome";
+    button.lastElementChild.textContent = text;
+    button.title = chrome.ready ? "Chrome" : chrome.percent !== null ? "Baixando o Chrome do Google"
+      : chrome.failed ? "O Chrome não pôde ser baixado. Confira a internet e o espaço, e clique de novo"
+        : "Baixar o Chrome do Google (150 MB) para entrar no YouTube e no Google";
+    button.setAttribute("aria-label", button.title);
+  };
+
   const onHostEvent = (event) => {
+    if (event?.detail?.type === "owner-chrome.state") {
+      const { available, ready, percent, failed } = event.detail;
+      chrome = { available: available === true, ready: ready === true, percent: Number.isInteger(percent) ? percent : null, failed: failed === true };
+      drawChrome();
+      return;
+    }
     if (event?.detail?.type === "owner-forge.state") {
       forgeReady = event.detail.ready === true;
       if (root.dataset) root.dataset.forgeBrowser = String(forgeReady);
@@ -67,14 +114,7 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     if (!dock) return;
     for (const tool of TOOLS) {
       if (dock.querySelector(`[data-owner-tool="${tool.id}"]`)) continue;
-      const button = windowRef.document.createElement("button");
-      button.type = "button";
-      button.className = "ordax-dock-shortcut";
-      button.dataset.ownerTool = tool.id;
-      button.title = tool.label;
-      button.setAttribute("aria-label", tool.label);
-      button.innerHTML = `<span class="ordax-rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${tool.icon}</svg></span><span>${tool.label}</span>`;
-      button.addEventListener("click", () => {
+      dock.append(createButton(tool, () => {
         if (tool.id === "browser" && forgeReady) return openForge();
         // The full app replaces the emergency window as soon as it is here.
         if (openApp(tool.id === "browser" ? "internet" : tool.id)) {
@@ -82,9 +122,9 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
           return;
         }
         openTool(tool.id === "files" ? { type: tool.command, target: "", timeZone: getTimeZone() } : { type: tool.command });
-      });
-      dock.append(button);
+      }));
     }
+    drawChrome();
   };
   // Documentos, Imagens and Downloads belong to the Files app. While it is not
   // installed (absent from the launcher) they opened nothing at all.
@@ -103,9 +143,10 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
   };
   // The assistant opens sites; whoever takes this event is the browser.
   const onOpenSite = (event) => {
-    if (!forgeReady) return;
+    const inChrome = chrome.ready && needsChrome(event.detail.url);
+    if (!inChrome && !forgeReady) return;
     event.preventDefault();
-    openForge(event.detail.url);
+    (inChrome ? openChrome : openForge)(event.detail.url);
   };
   // Anything else the owner opens belongs in front; a popover from the tray
   // only borrows the place and gives it back when it closes.

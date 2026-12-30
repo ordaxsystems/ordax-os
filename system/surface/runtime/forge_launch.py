@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Starts the Forge browser in a room of its own.
+"""Starts the Forge browser, or Chrome (owner_chrome.py), in a room of its own.
 
 forge_launch.py ENGINE.erofs APP_DIR HOME_DIR DOWNLOADS_DIR RUNTIME_DIR FONTS_DIR [chromium flags...]
 
@@ -22,6 +22,7 @@ import sys
 USER_ID = 1200
 HOST_ROOT = os.environ.get("ORDAX_FORGE_HOST_ROOT", "/proc/1/root")
 ROOM = "/run/ordax-forge/root"
+CHROME_TMP = "/run/ordax-chrome/tmp"
 CLONE_NEWNS = 0x00020000
 MS_RDONLY, MS_NOSUID, MS_NODEV, MS_NOEXEC, MS_REMOUNT = 1, 2, 4, 8, 32
 MS_BIND, MS_REC, MS_PRIVATE = 4096, 16384, 1 << 18
@@ -90,12 +91,21 @@ def sockets(runtime: str) -> None:
             mount(source, f"{room}/{name}", None, MS_BIND)
 
 
+def is_chrome(app: str) -> bool:
+    return os.path.isfile(f"{app}/chrome")
+
+
 def furnish(app: str, home: str, downloads: str, runtime: str, fonts: str) -> None:
     devices()
     mount("proc", f"{ROOM}/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC, "hidepid=2")
     mount("/sys", f"{ROOM}/sys", None, MS_BIND)  # Mesa looks up the graphics card there
     mount("none", f"{ROOM}/sys", None, MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC)
-    mount("tmp", f"{ROOM}/tmp", "tmpfs", MS_NOSUID | MS_NODEV, "mode=1777")
+    if is_chrome(app):  # a second start finds the open one here and hands it the page
+        os.makedirs(CHROME_TMP, 0o700, exist_ok=True)
+        os.chown(CHROME_TMP, USER_ID, USER_ID)
+        bind(CHROME_TMP, f"{ROOM}/tmp")
+    else:
+        mount("tmp", f"{ROOM}/tmp", "tmpfs", MS_NOSUID | MS_NODEV, "mode=1777")
     mount("run", f"{ROOM}/run", "tmpfs", MS_NOSUID | MS_NODEV, "mode=755,size=1m")
     os.makedirs(f"{ROOM}/run/user", 0o700)
     os.mkdir(f"{ROOM}/run/old")
@@ -159,7 +169,7 @@ def main(arguments: list[str]) -> None:
     except OSError:
         pass
     leave_root()
-    program = "/opt/electron/electron"
+    program = "/app/chrome" if is_chrome("/app") else "/opt/electron/electron"
     os.execve(program, [program, "--ozone-platform=wayland", *arguments[6:]], environment())
 
 
