@@ -1017,6 +1017,15 @@ thermal_guard_alive() {
     return 1
 }
 
+# By default a fifth of the memory may wait to be written: 3 GB on a 16 GB
+# computer, behind a stick that takes 65 KB/s. Then one save stops everything
+# for minutes. A short queue writes sooner and never blocks for long.
+limit_write_queue() {
+    vm=${ORDAX_VM_ROOT:-/proc/sys/vm}
+    echo 16777216 2>/dev/null >"$vm/dirty_background_bytes" || true
+    echo 67108864 2>/dev/null >"$vm/dirty_bytes" || true
+}
+
 ensure_thermal_guard() {
     # Runs from tmpfs: an update may replace the release under it, and the
     # power seal must not find its script open on the ORDAX filesystem.
@@ -1030,6 +1039,7 @@ ensure_thermal_guard() {
     ( cd / && exec /bin/busybox sh "$THERMAL_GUARD" ) </dev/null >/dev/null 2>>"$GUARDIAN_LOG" 8>&- &
     THERMAL_GUARD_PID=$!
     log "thermal guard started pid=$THERMAL_GUARD_PID"
+    limit_write_queue
     return 0
 }
 
