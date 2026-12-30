@@ -27,9 +27,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: bash bootstrap/windows-engine/build-wine.sh out/wine
+      - run: python3 bootstrap/windows-compat-runtime/build.py fetch-source --cache-dir out/source --proof-out out/source-proof.json
+      - run: bash bootstrap/windows-engine/build-wine.sh out/source/wine-11.0.tar.xz out/wine
       - run: bash bootstrap/windows-engine/build-image.sh out/wine out/windows-engine.erofs
-      - run: bash bootstrap/windows-engine/smoke/run.sh out/windows-engine.erofs out/pictures
+      - run: bash bootstrap/windows-engine/smoke/prove_program.sh out/windows-engine.erofs out/pictures
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with: {name: windows-pictures, path: out/pictures, retention-days: 7}

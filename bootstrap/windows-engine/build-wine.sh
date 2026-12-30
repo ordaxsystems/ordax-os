@@ -1,13 +1,13 @@
 #!/bin/bash
-# Debian: Wine from the pinned source, 64 and 32 bits in one build. build-wine.sh OUT_DIR
+# Debian: Wine from the pinned source, 64 and 32 bits in one build. build-wine.sh ARCHIVE OUT_DIR
+# ARCHIVE is what bootstrap/windows-compat-runtime/build.py fetch-source checked.
 # 32-bit programs run without any 32-bit Linux library (new WoW64).
 # WINE_BUILD names a finished build directory instead, for a local trial.
 set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd); OUT=$(realpath -m "$1"); W=$(mktemp -d); mkdir -p "$OUT"
+ARCHIVE=$(realpath -m "$1"); OUT=$(realpath -m "$2"); W=$(mktemp -d); mkdir -p "$OUT"
 export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0
 if [ -z "${WINE_BUILD:-}" ]; then
-    python3 "$HERE/../windows-compat-runtime/build.py" fetch-source --cache-dir "$W/cache" --proof-out "$W/proof.json"
-    tar xJf "$W"/cache/wine-*.tar.xz -C "$W"
+    tar xJf "$ARCHIVE" -C "$W"
     WINE_BUILD=$W/build; mkdir "$WINE_BUILD"; cd "$WINE_BUILD"
     FLAGS="-O2 -g0 -ffile-prefix-map=$W=/build"
     "$(ls -d "$W"/wine-*/)configure" --prefix=/opt/wine --enable-archs=i386,x86_64 --disable-tests --with-wayland --without-x \

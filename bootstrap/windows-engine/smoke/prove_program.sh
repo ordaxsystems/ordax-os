@@ -1,6 +1,6 @@
 #!/bin/bash
 # No screen, root: a real .exe, 64 and 32 bits, through windows_launch.py as on
-# the computer. smoke/run.sh IMAGE PICTURES_DIR
+# the computer. smoke/prove_program.sh IMAGE PICTURES_DIR
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); IMAGE=$(realpath "$1"); mkdir -p "$2"; PICTURES=$(realpath "$2"); W=$(mktemp -d)
 LAUNCH=$HERE/../../../system/surface/runtime/windows_launch.py

@@ -164,13 +164,14 @@ class AreaTestsMatrixTests(unittest.TestCase):
         )
 
     def test_phase2_3_consolidation_shape(self):
-        # 98 workflows -> 40: image/foundation/heavy/schedule/secret and
+        # 98 workflows -> 41: image/foundation/heavy/schedule/secret and
         # ceremony workflows stay; converted wrappers are gone. The browser
-        # engine is an image of its own, in containers of its own; the Surface
+        # engine and the Windows engine are images of their own, in containers
+        # of their own (the second one mounts its image); the Surface
         # compile attempt is one reusable job, called by the two workflows
         # that produce the Surface.
         workflows = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
-        self.assertEqual(len(workflows), 40)
+        self.assertEqual(len(workflows), 41)
         for kept in (
             "dev-base-channel.yml", "foundation.yml", "area-tests.yml",
             "branch-hygiene.yml", "kernel-lts-update-proposal.yml",
