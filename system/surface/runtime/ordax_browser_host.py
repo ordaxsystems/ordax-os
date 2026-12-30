@@ -40,7 +40,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import GLib, Gtk, WebKit2  # type: ignore  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, WebKit2  # type: ignore  # noqa: E402
 
 from external_web_content import ExternalWebContent
 from browser_session_runtime import InternetBrowserSession
@@ -512,6 +512,10 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             None,
         )
         self.manager.add_script(bridge_script)
+        # WebKit paints white until the page has its first frame: start on the page's own ground.
+        ground = Gdk.RGBA()
+        ground.parse("#04161f")
+        self.surface_view.set_background_color(ground)
         self.surface_view.set_hexpand(True)
         self.surface_view.set_vexpand(True)
         self.surface_view.connect("load-changed", self.on_surface_load_changed)

@@ -1597,11 +1597,33 @@ async function start() {
     }
   };
   const firstRunPending = !firstRunStateStore.load().completed;
-  // The Central gets its final look from a part loaded further on. The cover stays
-  // until then, so nobody sees the old one first, but never for long.
+  // The Central gets its final look from the ring. It mounts here, before the
+  // Store and the installed apps are read, and the cover stays until it is there:
+  // the plain Central underneath is never shown first. The limit is only for a
+  // host that does not answer.
   const showDesktop = () => { if (!firstRunPending) bootScreen.ready(); };
-  if (hasNativeHostBridge(window)) window.setTimeout(showDesktop, 4000);
-  else showDesktop();
+  if (hasNativeHostBridge(window)) {
+    window.setTimeout(showDesktop, 10_000);
+    void import("./owner-ask.mjs").then(async ({ mountOwnerAsk }) => {
+      askControls = await mountOwnerAsk(window, root, {
+        ports: { audio: audioOutputs, networkStatus, networkManagement, metrics: systemMetrics, fileSearch },
+        appActivation,
+        browserSession,
+        hasInternetApp: () => ownerDevApps?.has("internet") === true,
+        getTimeZone: () => preferenceStore.load()["regional.time-zone"] ?? "America/Sao_Paulo",
+        notifications,
+        preferences: surface.preferences,
+        currentSpace: {
+          read() {
+            const space = spaceSelection.getSnapshot().selectedSpace;
+            return space ? { name: space.name, folder: localSpaces?.folderOf(space.id) ?? "/" } : null;
+          },
+          subscribe: (listener) => spaceSelection.subscribe(listener),
+        },
+        onError: (error) => reportClientDiagnostic("owner-ask", error),
+      });
+    }).catch((error) => reportClientDiagnostic("owner-ask", error)).finally(showDesktop);
+  } else showDesktop();
   const desktopSurfaceReporter = windowsDesktopHost
     ? mountNativeDesktopSurfaceStateReport(
         window, surface, appActivation, projectCloudLinksReader, projects,
@@ -1854,25 +1876,6 @@ async function start() {
   };
   publishAppCatalog();
   if (hasNativeHostBridge(window)) {
-    void import("./owner-ask.mjs").then(async ({ mountOwnerAsk }) => {
-      askControls = await mountOwnerAsk(window, root, {
-        ports: { audio: audioOutputs, networkStatus, networkManagement, metrics: systemMetrics, fileSearch },
-        appActivation,
-        browserSession,
-        hasInternetApp: () => ownerDevApps?.has("internet") === true,
-        getTimeZone: () => preferenceStore.load()["regional.time-zone"] ?? "America/Sao_Paulo",
-        notifications,
-        preferences: surface.preferences,
-        currentSpace: {
-          read() {
-            const space = spaceSelection.getSnapshot().selectedSpace;
-            return space ? { name: space.name, folder: localSpaces?.folderOf(space.id) ?? "/" } : null;
-          },
-          subscribe: (listener) => spaceSelection.subscribe(listener),
-        },
-        onError: (error) => reportClientDiagnostic("owner-ask", error),
-      });
-    }).catch((error) => reportClientDiagnostic("owner-ask", error)).finally(showDesktop);
     void import("./owner-screenshot.mjs").then(({ mountScreenshotNotice }) => {
       releaseScreenshotNotice = mountScreenshotNotice(window, notifications);
     }).catch((error) => reportClientDiagnostic("owner-screenshot", error));

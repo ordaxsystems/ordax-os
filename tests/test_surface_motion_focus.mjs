@@ -9,7 +9,7 @@ const read = (p) => readFileSync(join(root, p), 'utf8');
 // Search/command inputs remove their own outline; the container must show focus.
 const focusWithin = [
   ['system/surface/ui/identity.css', '.ordax-native-navigation-search:focus-within'],
-  ['system/surface/ui/meridian.css', '.meridian-command:focus-within'],
+  ['system/surface/ui/ring-look.css', '.ordax-ask-bar:focus-within'],
   ['system/surface/ui/surface.css', '.ordax-launcher-search:focus-within'],
   ['system/surface/workspace/components/central/styles.css', '.aura-search:focus-within'],
   ['system/surface/workspace/components/central/styles.css', '.desktop-menu-search:focus-within'],
