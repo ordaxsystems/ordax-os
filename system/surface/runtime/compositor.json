@@ -1,0 +1,6 @@
+{
+  "$schema": "ordax.compositor/1",
+  "url": "https://github.com/ordaxsystems/ordax-os/releases/download/desktop-compositor-1/ordax-compositor",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "bytes": 1
+}

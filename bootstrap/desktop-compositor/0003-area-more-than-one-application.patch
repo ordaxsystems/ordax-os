@@ -1,0 +1,217 @@
+From: OrdaX <ordax@local>
+Subject: [PATCH] area: more than one application may take turns in it
+
+Forge and Chrome are separate programs sharing the free area of the
+desktop. The file now also names whose turn it is; the others stay hidden.
+
+--- a/area.c
+--- a/area.c
++++ b/area.c
+@@ -16,9 +16,11 @@
+ 
+ #define AREA_MIN_WIDTH 200
+ #define AREA_MIN_HEIGHT 150
++#define AREA_MAX_ID 64
+ 
+ static struct {
+-	const char *app_id;
++	const char *app_ids; /* separated by commas; the first one is meant when the file names none */
++	char front[AREA_MAX_ID];
+ 	const char *path;
+ 	const char *name; /* last part of path */
+ 	int watch;
+@@ -28,9 +30,23 @@
+ } area = {.watch = -1};
+ 
+ static bool
+-area_read(struct wlr_box *box)
++area_lists(const char *app_id)
+ {
+-	char line[80] = "";
++	size_t size = strlen(app_id);
++	for (const char *at = area.app_ids; size > 0 && at; at = strchr(at, ',')) {
++		at += *at == ',';
++		if (strncmp(at, app_id, size) == 0 && (at[size] == ',' || at[size] == '\0')) {
++			return true;
++		}
++	}
++	return false;
++}
++
++/* "x y width height" or "x y width height app-id" */
++static bool
++area_read(struct wlr_box *box, char *front)
++{
++	char line[160] = "";
+ 	char extra;
+ 	FILE *file = fopen(area.path, "re");
+ 	if (!file) {
+@@ -39,7 +55,11 @@
+ 	size_t size = fread(line, 1, sizeof(line) - 1, file);
+ 	fclose(file);
+ 	line[size] = '\0';
+-	return sscanf(line, "%d %d %d %d %c", &box->x, &box->y, &box->width, &box->height, &extra) == 4 &&
++	int found = sscanf(line, "%d %d %d %d %63s %c", &box->x, &box->y, &box->width, &box->height, front, &extra);
++	if (found == 4) {
++		snprintf(front, AREA_MAX_ID, "%.*s", (int) strcspn(area.app_ids, ","), area.app_ids);
++	}
++	return (found == 4 || (found == 5 && area_lists(front))) &&
+ 	       box->x >= 0 && box->y >= 0 && box->x <= SHRT_MAX && box->y <= SHRT_MAX &&
+ 	       box->width >= AREA_MIN_WIDTH && box->width <= SHRT_MAX && box->height >= AREA_MIN_HEIGHT &&
+ 	       box->height <= SHRT_MAX;
+@@ -48,24 +68,25 @@
+ bool
+ area_owns(struct cg_view *view)
+ {
+-	if (!area.app_id || !view->impl->get_app_id) {
++	if (!area.app_ids || !view->impl->get_app_id) {
+ 		return false;
+ 	}
+ 	const char *app_id = view->impl->get_app_id(view);
+-	return app_id && strcmp(app_id, area.app_id) == 0 && view_is_primary(view);
++	return app_id && !strchr(app_id, ',') && area_lists(app_id) && view_is_primary(view);
+ }
+ 
+ bool
+-area_shown(void)
++area_shown(struct cg_view *view)
+ {
+-	return area.shown;
++	return area.shown && strcmp(view->impl->get_app_id(view), area.front) == 0;
+ }
+ 
+ void
+ area_position(struct cg_view *view)
+ {
++	bool shown = area_shown(view);
+ 	if (view->scene_tree) {
+-		wlr_scene_node_set_enabled(&view->scene_tree->node, area.shown);
++		wlr_scene_node_set_enabled(&view->scene_tree->node, shown);
+ 	}
+ 	/* Hidden windows are told a size too: a new one waits for it to start. */
+ 	struct wlr_box box = area.box;
+@@ -76,7 +97,7 @@
+ 	view->ly = box.y;
+ 	if (view->scene_tree) {
+ 		wlr_scene_node_set_position(&view->scene_tree->node, view->lx, view->ly);
+-		if (area.shown) {
++		if (shown) {
+ 			wlr_scene_node_raise_to_top(&view->scene_tree->node);
+ 		}
+ 	}
+@@ -87,24 +108,28 @@
+ area_update(struct cg_server *server)
+ {
+ 	struct wlr_box box = {0};
++	char front[AREA_MAX_ID] = "";
+ 	bool was_shown = area.shown;
+-	area.shown = area_read(&box);
++	area.shown = area_read(&box, front);
++	bool changed = area.shown && (!was_shown || strcmp(front, area.front) != 0);
+ 	if (area.shown) {
+ 		area.box = box;
++		memcpy(area.front, front, sizeof(front));
+ 	}
+ 
++	/* The list starts with the last window used: going backwards, it ends on top. */
+ 	struct cg_view *view, *owner = NULL, *desktop = NULL;
+-	wl_list_for_each (view, &server->views, link) {
++	wl_list_for_each_reverse (view, &server->views, link) {
+ 		if (area_owns(view)) {
+ 			area_position(view);
+-			owner = owner ? owner : view;
++			owner = area_shown(view) ? view : owner;
+ 		} else {
+-			desktop = desktop ? desktop : view;
++			desktop = view;
+ 		}
+ 	}
+ 	/* Moving it keeps the focus where it was; showing and hiding hand it over. */
+-	if (owner && area.shown && !was_shown) {
+-		seat_set_focus(server->seat, owner);
++	if (changed) {
++		seat_set_focus(server->seat, owner ? owner : desktop);
+ 	} else if (!area.shown && was_shown) {
+ 		struct cg_view *focused = seat_get_focus(server->seat);
+ 		if (desktop && (!focused || area_owns(focused))) {
+@@ -135,10 +160,10 @@
+ bool
+ area_init(struct cg_server *server)
+ {
+-	const char *app_id = getenv("ORDAX_AREA_APP_ID");
++	const char *app_ids = getenv("ORDAX_AREA_APP_ID");
+ 	const char *path = getenv("ORDAX_AREA_FILE");
+ 	const char *slash = path ? strrchr(path, '/') : NULL;
+-	if (!app_id || !*app_id || !slash || slash == path || !slash[1]) {
++	if (!app_ids || !*app_ids || !slash || slash == path || !slash[1]) {
+ 		return true;
+ 	}
+ 
+@@ -158,10 +183,10 @@
+ 	free(directory);
+ 	area.source = wl_event_loop_add_fd(wl_display_get_event_loop(server->wl_display), area.watch,
+ 					   WL_EVENT_READABLE, handle_area_event, server);
+-	area.app_id = app_id;
++	area.app_ids = app_ids;
+ 	area.path = path;
+ 	area.name = slash + 1;
+-	area.shown = area_read(&area.box);
++	area.shown = area_read(&area.box, area.front);
+ 	return true;
+ }
+ 
+@@ -176,5 +201,5 @@
+ 		close(area.watch);
+ 		area.watch = -1;
+ 	}
+-	area.app_id = NULL;
++	area.app_ids = NULL;
+ }
+--- a/area.h
++++ b/area.h
+@@ -7,17 +7,19 @@
+ #include "server.h"
+ #include "view.h"
+ 
+-/* OrdaX: one application may live inside the desktop instead of over it.
++/* OrdaX: some applications may live inside the desktop instead of over it.
+  *
+- * ORDAX_AREA_APP_ID names its app-id and ORDAX_AREA_FILE a file, written by
+- * the desktop, holding "x y width height" in layout pixels. While the file has
+- * a valid area the window sits exactly there, above the desktop. Without one it
+- * is hidden: still running, but it draws nothing and receives no input.
++ * ORDAX_AREA_APP_ID names their app-ids, separated by commas, and
++ * ORDAX_AREA_FILE a file, written by the desktop, holding "x y width height
++ * app-id" in layout pixels; without the last word the first app-id is meant.
++ * That application's windows sit exactly there, above the desktop. The others,
++ * and all of them without a valid area, are hidden: still running, but they
++ * draw nothing and receive no input.
+  * Neither variable set: cage behaves as upstream. */
+ bool area_init(struct cg_server *server);
+ void area_finish(void);
+ bool area_owns(struct cg_view *view);
+-bool area_shown(void);
++bool area_shown(struct cg_view *view); /* only for a view it owns */
+ void area_position(struct cg_view *view);
+ 
+ #endif
+--- a/view.c
++++ b/view.c
+@@ -181,7 +181,7 @@
+ 	view->request_close.notify = handle_surface_request_close;
+ 	wl_signal_add(&view->foreign_toplevel_handle->events.request_close, &view->request_close);
+ 
+-	if (!area_owns(view) || area_shown()) {
++	if (!area_owns(view) || area_shown(view)) {
+ 		seat_set_focus(view->server->seat, view);
+ 	}
+ 	return;
+@@ -206,7 +206,7 @@
+ 	if (!empty) {
+ 		struct cg_view *prev;
+ 		wl_list_for_each (prev, &server->views, link) {
+-			if (!area_owns(prev) || area_shown()) {
++			if (!area_owns(prev) || area_shown(prev)) {
+ 				seat_set_focus(server->seat, prev);
+ 				break;
+ 			}
