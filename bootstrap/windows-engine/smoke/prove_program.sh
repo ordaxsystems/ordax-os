@@ -26,4 +26,5 @@ for bits in 64 32; do
     grep -qx "bits=$bits windows=x86_64 own-file-writable=0" <(tr -d '\r' <"$shared/prova.txt")
     python3 "$HERE/green.py" "$PICTURES/prova$bits.png"
 done
+grep -v fixme "$W/wine32.log" | cut -c1-200 | head -20 || true
 du -sh "$W/state/home"

@@ -35,7 +35,10 @@ printf 'root:x:0:0::/root:/bin/sh\nordax:x:1200:1200::/home/ordax:/bin/sh\n' >"$
 printf 'root:x:0:\nordax:x:1200:\n' >"$R/etc/group"
 # Every library Wine is linked to is inside.
 missing=$(cd "$R"; find opt/wine -type f \( -name '*.so' -o -path '*/bin/*' \) |
-    while read -r file; do chroot "$R" /lib64/ld-linux-x86-64.so.2 --list "/$file" 2>&1 | sed -n "s#.*not found.*#$file: &#p"; done)
+    while read -r file; do # Wine loads its own ones by hand
+        [ "$(head -c4 "$file" | tail -c3)" = ELF ] || continue
+        found=$(chroot "$R" /lib64/ld-linux-x86-64.so.2 --library-path /opt/wine/lib/wine/x86_64-unix --list "/$file" 2>&1) || echo "$file: $found"
+    done)
 [ -z "$missing" ] || { echo "$missing"; echo "libraries are missing" >&2; exit 1; }
 find "$R" -exec touch -hd @0 {} +
 rm -f "$OUT"; mkfs.erofs -zlz4hc,12 -C65536 -T0 --all-root -U00000000-0000-0000-0000-000000000000 --quiet "$OUT" "$R"

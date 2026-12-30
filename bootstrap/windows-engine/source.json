@@ -6,6 +6,7 @@
     "suite": "trixie",
     "packages": [
       "libc-bin",
+      "libgcc-s1",
       "libwayland-client0",
       "libwayland-egl1",
       "libxkbcommon0",
