@@ -63,6 +63,22 @@ class BaseRecheck(unittest.TestCase):
         for settled in ("exact", "compatible-ancestor", "newer-published"):
             self.assertEqual(self.ask(settled, "c" * 40), (False, False))
 
+    def test_the_receipt_is_withdrawn_when_the_supervisor_already_dropped_its_request(self):
+        for better, kept in (("return 0", False), ("return 1", True)):
+            with tempfile.TemporaryDirectory() as temporary:
+                ready = Path(temporary) / "ready"
+                ready.write_text("b" * 40 + "\n" + "a" * 40 + "\n")
+                script = (
+                    'busybox() { "$@"; }\nis_sha() { [ "${#1}" -eq 40 ]; }\n'
+                    'read_state_value() { [ ! -s "$1" ] || head -n 1 "$1"; }\n'
+                    'dev_base_better_published() { [ "$1$2" = "$WANT" ] || exit 9; ' + better + '; }\n'
+                    + function("system/services/base-update/agent.sh", "prepare_dev_base_candidate").replace("/bin/busybox", "busybox")
+                    + "prepare_dev_base_candidate\n")
+                subprocess.run(["sh", "-c", script], check=True, env={
+                    "PATH": os.environ["PATH"], "WANT": "a" * 40 + "b" * 40,
+                    "DEV_BASE_REQUEST_FILE": str(Path(temporary) / "request"), "DEV_BASE_READY_FILE": str(ready)})
+                self.assertEqual(ready.exists(), kept)
+
 
 if __name__ == "__main__":
     unittest.main()
