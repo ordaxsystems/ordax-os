@@ -265,8 +265,8 @@ class DevBaseProducerTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("awk"), "requires canonical awk interpreter")
     def test_complete_main_push_range_gates_producer_before_queue(self):
         workflow = (ROOT / ".github/workflows/dev-base-channel.yml").read_text(encoding="utf-8")
-        verify, publish = workflow.split("\n  publish:\n", 1)
-        self.assertIn("publish: ${{ steps.scope.outputs.publish }}", verify)
+        verify, publish = workflow.split("\n  surface-1:\n", 1)
+        self.assertIn("publish: ${{ steps.scope.outputs.publish == 'true' || steps.debt.outputs.publish == 'true' }}", verify)
         self.assertIn("fetch-depth: 2", verify)
         self.assertIn("needs.verify.outputs.publish == 'true'", publish)
         # Direct dispatch: no PR number and no actor allowlist gate the
@@ -453,12 +453,14 @@ class DevBaseProducerTests(unittest.TestCase):
         self.assertIn("${ImageOS}", workflow)
         # Seed caches (ccache/downloads) fall back by prefix; the Surface
         # seed keys are shared verbatim with the canonical producer.
-        for key in ("ordax-independent-surface-ccache-v2-",
-                    "ordax-independent-surface-dl-v1-",
-                    "ordax-owner-buildroot-seed-v1-"):
-            self.assertIn(key, workflow)
-        self.assertIn("ordax-independent-surface-ccache-v2-", surface)
-        self.assertGreaterEqual(workflow.count("restore-keys:"), 3)
+        attempt = (ROOT / ".github/workflows/surface-compile-attempt.yml").read_text()
+        for key in ("ordax-independent-surface-ccache-v3-",
+                    "ordax-independent-surface-dl-v1-"):
+            self.assertIn(key, attempt)
+            self.assertIn(key, surface)
+        self.assertIn("ordax-owner-buildroot-seed-v1-", workflow)
+        self.assertEqual(workflow.count("restore-keys:"), 2)
+        self.assertEqual(attempt.count("restore-keys:"), 2)
         # Verified component caches stay exact: no restore-keys on them.
         for step in ("Restore verified kernel component",
                      "Restore verified Owner Buildroot for Development Base",
@@ -469,7 +471,9 @@ class DevBaseProducerTests(unittest.TestCase):
         group = "ordax-surface-producer-${{ github.event.pull_request.number || github.ref }}"
         self.assertIn(group, workflow)
         self.assertIn(group, surface)
+        self.assertIn(group, attempt)
         self.assertIn("queue: max", workflow)
+        self.assertIn("queue: max", attempt)
         image = workflow.split("- name: Upload Owner USB Dev image", 1)[1]
         self.assertIn("retention-days: 1", image.split("- name:", 1)[0])
         # A public repository's artifact is public: no credential in it.

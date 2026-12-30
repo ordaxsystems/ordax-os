@@ -13,6 +13,7 @@ on:
       - 'tests/test_independent_surface_qemu_binding.py'
       - 'tests/test_independent_surface_impact.py'
       - 'tests/test_independent_surface_component_cache.py'
+      - 'tests/test_surface_compile_attempts.py'
       - 'tests/test_independent_surface_cutover_audit.py'
       - 'tests/test_independent_surface_cold_health_contract.py'
       - 'tests/test_portable_v2_qemu_boot_proof_contract.py'
@@ -22,6 +23,7 @@ on:
       - 'tools/ci/independent_surface_github_artifact.sh'
       - 'tools/ci/independent_surface_cutover_audit.py'
       - '.github/workflows/independent-surface-runtime.yml'
+      - '.github/workflows/surface-compile-attempt.yml'
       - '.github/workflows/portable-v2-qemu-boot-proof.yml'
       - 'docs/contracts/ci-supply-chain.json'
   push:
@@ -102,7 +104,8 @@ jobs:
             tests.test_independent_surface_impact \
             tests.test_independent_surface_component_cache \
             tests.test_independent_surface_cutover_audit \
-            tests.test_independent_surface_cold_health_contract -v
+            tests.test_independent_surface_cold_health_contract \
+            tests.test_surface_compile_attempts -v
           bash -n tools/ci/independent_surface_r2.sh
           python3 -m unittest tests.test_ci_two_stage_release_gate -v
           python3 -m py_compile \
@@ -154,9 +157,40 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
 
 
-  buildroot-surface:
+  # A cold Surface does not fit one hosted job. On main, finish it here in
+  # resumable attempts, so the next Base (a kernel change, for example) finds
+  # it ready. buildroot-surface then reuses the result, or is the last try.
+  surface-1:
     needs: [contract, impact]
-    if: ${{ !cancelled() && needs.contract.result == 'success' && needs.impact.outputs.required == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.ORDAX_SURFACE_RUNNER_LABEL == '' && needs.impact.outputs.required == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/surface-compile-attempt.yml
+    with:
+      attempt: 1
+      symbol_sidecar: ${{ inputs.symbol_sidecar || false }}
+    secrets:
+      ORDAX_R2_ACCESS_KEY_ID: ${{ secrets.ORDAX_R2_ACCESS_KEY_ID }}
+      ORDAX_R2_SECRET_ACCESS_KEY: ${{ secrets.ORDAX_R2_SECRET_ACCESS_KEY }}
+
+  surface-2:
+    needs: surface-1
+    if: needs.surface-1.outputs.ready == 'false'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/surface-compile-attempt.yml
+    with:
+      attempt: 2
+      symbol_sidecar: ${{ inputs.symbol_sidecar || false }}
+    secrets:
+      ORDAX_R2_ACCESS_KEY_ID: ${{ secrets.ORDAX_R2_ACCESS_KEY_ID }}
+      ORDAX_R2_SECRET_ACCESS_KEY: ${{ secrets.ORDAX_R2_SECRET_ACCESS_KEY }}
+
+  buildroot-surface:
+    needs: [contract, impact, surface-1, surface-2]
+    if: ${{ !cancelled() && needs.surface-1.result != 'failure' && needs.surface-2.result != 'failure' && needs.contract.result == 'success' && needs.impact.outputs.required == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     # This repository is public: PRs must not reach a private, persistent runner.
     # Only canonical main (push or explicit dispatch) may select the trusted
     # dedicated Linux producer; public PRs always remain on hosted runners.
@@ -337,17 +371,24 @@ jobs:
             build-essential bc perl bison flex gawk cpio unzip rsync file ccache \
             wget curl patch git xz-utils
 
+      # Resolved once, from committed files: the build materializes the
+      # defconfig in place, so a later hashFiles() would differ. Same key
+      # family as surface-compile-attempt.yml.
+      - name: Resolve Surface compiler cache key
+        id: surface-ccache-key
+        run: |
+          echo 'prefix=ordax-independent-surface-ccache-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}-' >> "$GITHUB_OUTPUT"
+
       - name: Restore exact Surface compiler cache on durable artifact miss
         if: steps.surface-artifact-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true' && env.ORDAX_SURFACE_PERSISTENT_WORK_ROOT == ''
         id: surface-ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ordax-independent-surface-ccache
-          key: ordax-independent-surface-ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ steps.surface-ccache-key.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}-0
           restore-keys: |
-            ordax-independent-surface-ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}-
-            ordax-independent-surface-ccache-v2-${{ runner.os }}-${{ runner.arch }}-
-            ordax-independent-surface-ccache-v1-${{ runner.os }}-${{ runner.arch }}-
+            ${{ steps.surface-ccache-key.outputs.prefix }}
+            ordax-independent-surface-ccache-v3-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Restore Surface Buildroot source downloads on durable artifact miss
         if: steps.surface-artifact-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true' && env.ORDAX_SURFACE_PERSISTENT_WORK_ROOT == ''
@@ -546,12 +587,19 @@ jobs:
           path: ${{ runner.temp }}/ordax-independent-surface-dl
           key: ${{ steps.surface-download-cache.outputs.cache-primary-key }}
 
+      # Interrupted and failed builds save their progress too; a finished one
+      # is saved once per profile, so repeats do not spend the cache quota.
       - name: Save exact Surface compiler cache
-        if: always() && steps.surface-reuse-state.outputs.reused != 'true' && steps.surface-ccache.outputs.cache-hit != 'true' && env.ORDAX_SURFACE_PERSISTENT_WORK_ROOT == '' && !startsWith(steps.surface-ccache.outputs.cache-matched-key, format('ordax-independent-surface-ccache-v2-{0}-{1}-{2}-', runner.os, runner.arch, hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json')))
+        if: >-
+          always() && env.ORDAX_SURFACE_PERSISTENT_WORK_ROOT == '' &&
+          steps.surface-build.outcome != '' && steps.surface-build.outcome != 'skipped' &&
+          !(steps.surface-build.outcome == 'success' &&
+            startsWith(steps.surface-ccache.outputs.cache-matched-key, steps.surface-ccache-key.outputs.prefix) &&
+            endsWith(steps.surface-ccache.outputs.cache-matched-key, '-complete'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ordax-independent-surface-ccache
-          key: ${{ steps.surface-ccache.outputs.cache-primary-key }}
+          key: ${{ steps.surface-ccache-key.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}-0${{ steps.surface-build.outcome == 'success' && '-complete' || '' }}
 
       - name: Upload candidate evidence
         # Do not generate a second error when a missing durable producer
@@ -603,7 +651,7 @@ jobs:
     needs: buildroot-surface
     # Proof is independent from compilation: verified reused bytes must still be
     # exercised by the canonical Independent QEMU gate. Cache hits only skip build.
-    if: needs.buildroot-surface.result == 'success'
+    if: ${{ !cancelled() && needs.buildroot-surface.result == 'success' }}
     uses: ./.github/workflows/portable-v2-qemu-boot-proof.yml
     with:
       base_source: independent

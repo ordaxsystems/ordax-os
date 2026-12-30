@@ -11,7 +11,7 @@ class IndependentSurfaceQemuBindingTests(unittest.TestCase):
         for marker in (
             "portable-qemu:",
             "needs: buildroot-surface",
-            "if: needs.buildroot-surface.result == 'success'",
+            "if: ${{ !cancelled() && needs.buildroot-surface.result == 'success' }}",
             "artifact_reused: ${{ steps.surface-reuse-state.outputs.reused }}",
             "uses: ./.github/workflows/portable-v2-qemu-boot-proof.yml",
             "base_source: independent",

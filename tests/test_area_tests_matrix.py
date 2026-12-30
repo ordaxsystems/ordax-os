@@ -164,11 +164,13 @@ class AreaTestsMatrixTests(unittest.TestCase):
         )
 
     def test_phase2_3_consolidation_shape(self):
-        # 98 workflows -> 39: image/foundation/heavy/schedule/secret and
+        # 98 workflows -> 40: image/foundation/heavy/schedule/secret and
         # ceremony workflows stay; converted wrappers are gone. The browser
-        # engine is an image of its own, in containers of its own.
+        # engine is an image of its own, in containers of its own; the Surface
+        # compile attempt is one reusable job, called by the two workflows
+        # that produce the Surface.
         workflows = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
-        self.assertEqual(len(workflows), 39)
+        self.assertEqual(len(workflows), 40)
         for kept in (
             "dev-base-channel.yml", "foundation.yml", "area-tests.yml",
             "branch-hygiene.yml", "kernel-lts-update-proposal.yml",
@@ -315,12 +317,11 @@ class AreaTestsMatrixTests(unittest.TestCase):
         # unguarded save uploads a fresh multi-GB entry every run, evicting
         # the other component caches from the repo cache quota. Saving is
         # only useful when the restored entry predates the current
-        # fingerprint (or nothing was restored).
+        # fingerprint (or nothing was restored). The Surface ccache also saves
+        # unfinished builds: tests/test_surface_compile_attempts.py.
         for workflow, step in (
             ("dev-base-channel.yml", "kernel-seed-cache"),
-            ("dev-base-channel.yml", "surface-ccache"),
             ("kernel-candidate.yml", "kernel-seed-cache"),
-            ("independent-surface-runtime.yml", "surface-ccache"),
         ):
             body = (ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
             self.assertIn(

@@ -14,7 +14,7 @@ except ImportError:  # run as tests.<module>
 
 ROOT = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 TARGETS = {
-    "independent-surface-runtime.yml": ("buildroot-surface:", "if: ${{ !cancelled() && needs.contract.result == 'success' && needs.impact.outputs.required == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}"),
+    "independent-surface-runtime.yml": ("buildroot-surface:", "if: ${{ !cancelled() && needs.surface-1.result != 'failure' && needs.surface-2.result != 'failure' && needs.contract.result == 'success' && needs.impact.outputs.required == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}"),
     "portable-v2-qemu-boot-proof.yml": ("qemu-portable-v2:", "if: needs.impact.outputs.required == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)"),
     "independent-base-experiment.yml": ("buildroot-qemu:", "if: " + chr(36) + "{{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}"),
     "independent-portable-v2-integration.yml": ("independent-real-portable-qemu:", "if: " + chr(36) + "{{ github.event_name == 'workflow_dispatch' }}"),
@@ -147,7 +147,7 @@ class ReleaseCandidateGateTests(unittest.TestCase):
         dependent = text.split("\n  portable-qemu:\n", 1)[1]
         for marker in (
             "needs: buildroot-surface",
-            "if: needs.buildroot-surface.result == 'success'",
+            "if: ${{ !cancelled() && needs.buildroot-surface.result == 'success' }}",
             "uses: ./.github/workflows/portable-v2-qemu-boot-proof.yml",
             "base_source: independent",
             "surface_source: independent",
@@ -260,7 +260,7 @@ class ReleaseCandidateGateTests(unittest.TestCase):
     def test_surface_compilation_accepts_free_github_runner_without_private_producer(self):
         workflow = (ROOT / "independent-surface-runtime.yml").read_text(encoding="utf-8")
         build = workflow.split("  buildroot-surface:", 1)[1].split("\n  portable-qemu:", 1)[0]
-        self.assertIn("needs: [contract, impact]", build)
+        self.assertIn("needs: [contract, impact, surface-1, surface-2]", build)
         self.assertIn("needs.contract.result == 'success'", build)
         self.assertIn("needs.impact.outputs.required == 'true'", build)
         self.assertIn("|| 'ubuntu-24.04'", build)
