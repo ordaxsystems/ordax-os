@@ -98,3 +98,21 @@ sobre `relayUrl`. O OrdaX não segue redirecionamento.
 
 IA local (`ordax.local-ai/1`): o contrato existe, mas 4 GB e um Celeron não rodam
 um modelo bom.
+
+## Minha IA do Forge, sem abrir o chat
+
+Em "Quem responde", abaixo do campo, o dono troca a API pela IA principal da conta
+dele (ChatGPT, Muse, Claude). A linha só aparece num computador ligado ao Forge.
+As regras continuam atendendo primeiro; o que elas não entendem vai como pedido:
+
+- `GET /v1/pedidos`, `POST /v1/pedidos` e `PUT /v1/pedidos/principal`, com a chave
+  deste aparelho, que não sai de `owner_ask_forge.py`. Vai só o texto do pedido.
+- A resposta leva minutos. A tela fica livre; o computador guarda os números dos
+  pedidos em andamento (por até 24 horas) e pergunta a cada 10 segundos só enquanto
+  houver algum. Ela aparece no lugar do pedido ou vira aviso, e fica em "Meus pedidos".
+- Pedido grande vira `tarefa`, feita por várias IAs: a tela diz "3 de 8 etapas" e
+  acompanha até ficar pronta ou parar.
+- A resposta é texto e só é mostrada: não passa pela lista de ações. Pedido de
+  apagar algo espera um clique antes de sair, porque essa IA pode ter ferramentas próprias.
+- Servidor antigo (404), recusa ou falta de contato: a tela explica e oferece a API.
+- A fala continua virando texto pela IA da API; depois o pedido segue a escolha acima.

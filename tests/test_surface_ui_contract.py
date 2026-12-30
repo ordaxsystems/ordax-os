@@ -930,15 +930,16 @@ class SurfaceUiContractTests(unittest.TestCase):
                 contrast(values["--md-muted"], values[background]), 4.5,
                 f"muted on {background}")
         # Keyboard focus is visible on the space links, the window
-        # titlebar (Alt+arrows move target) and the command card.
+        # titlebar (Alt+arrows move target) and the ask field.
         surface_css = (SURFACE / "surface.css").read_text(encoding="utf-8")
         self.assertIn(".ordax-space-link:focus-visible", surface_css)
         self.assertIn("box-shadow: inset 0 0 0 2px var(--ordax-focus)",
                       surface_css)
         self.assertIn(".ordax-window-titlebar:focus-visible", surface_css)
-        meridian_css = (SURFACE / "meridian.css").read_text(
-            encoding="utf-8")
-        self.assertIn(".meridian-command:focus-within", meridian_css)
+        ring_css = (SURFACE / "ring-look.css").read_text(encoding="utf-8")
+        self.assertRegex(
+            ring_css,
+            r"\.ordax-ask-bar:focus-within \{ box-shadow:0 0 0 3px var\(--ring-amber\)")
         # Placeholder-only fields carry a real accessible name.
         shell = DESKTOP_SHELL.read_text(encoding="utf-8")
         self.assertIn("data-meridian-navigation-query", shell)

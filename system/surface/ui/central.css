@@ -81,7 +81,7 @@
   backdrop-filter:var(--ct-blur);
   color:var(--ct-ink);
 }
-.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-statusbar :is(.ordax-dock-shortcut, .ordax-tray-item, .ordax-presentation-toggle, .ordax-native-theme-toggle, .ordax-window-button) {
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-statusbar :is(.ordax-dock-shortcut, .ordax-tray-item, .ordax-presentation-toggle, .ordax-native-theme-toggle) {
   color:var(--ct-lead);
 }
 .meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-statusbar :is(.ordax-dock-shortcut, .ordax-tray-item, .ordax-presentation-toggle, .ordax-native-theme-toggle):is(:hover, :focus-visible) {
@@ -365,45 +365,32 @@
 /* On this device both lead nowhere: one browses the system's own folders, the other downloads to itself. */
 .ordax-owner-app :is([data-file-import-toggle], [data-file-export]) { display:none !important; }
 .ordax-owner-app :is(.ordax-image-viewer, .ordax-media-player) main { grid-template:minmax(0, 1fr) / minmax(0, 1fr); }
-/* The bar answers: a field in front, the launcher reduced to its shortcut. */
-.meridian-native-workspace .ordax-ask { order:2; width:min(100%, 40rem); margin-top:clamp(1rem, 2.4cqi, 2.25rem); }
-.meridian-native-workspace .ordax-ask-bar {
-  display:flex; align-items:center; gap:.625rem; min-height:clamp(3.5rem, 4.6cqi, 4rem);
-  padding:.375rem .625rem .375rem 1.125rem; border:1px solid var(--ct-glass-line); border-radius:20px;
-  background:var(--ct-glass); -webkit-backdrop-filter:var(--ct-blur); backdrop-filter:var(--ct-blur);
-  box-shadow:0 20px 50px rgb(0 0 0 / 40%);
-}
-.meridian-native-workspace .ordax-ask-bar:focus-within { border-color:var(--ct-clay-strong, #d9764f); }
-.meridian-native-workspace .ordax-ask-input {
-  flex:1; min-width:0; height:2.75rem; padding:0; border:0; outline:0; background:transparent;
-  color:var(--ct-ink); font:inherit; font-size:clamp(.9375rem, 1.2cqi, 1.0625rem);
-}
+/* The field and its answer. The ring dresses them (ring-look.css); only the structure is here. */
+.meridian-native-workspace .ordax-ask { order:2; }
+.meridian-native-workspace .ordax-ask-bar { display:flex; align-items:center; gap:.625rem; }
+.meridian-native-workspace .ordax-ask-input { flex:1; min-width:0; height:2.75rem; padding:0; border:0; outline:0; background:transparent; font:inherit; }
 /* The bar around it already shows the focus. */
 .meridian-native-workspace .ordax-home-panel .ordax-ask-input:focus-visible { outline:0; }
-.meridian-native-workspace .ordax-ask-input::placeholder { color:#cfc7b8; opacity:1; }
+.meridian-native-workspace .ordax-ask-input::placeholder { opacity:1; }
 .meridian-native-workspace .ordax-ask-microphone {
-  flex:none; display:grid; place-items:center; width:2.75rem; height:2.75rem; padding:0; border:1px solid transparent; border-radius:14px;
-  background:transparent; color:var(--ct-ink); cursor:pointer;
+  flex:none; display:grid; place-items:center; width:2.75rem; height:2.75rem; padding:0; border:1px solid transparent; cursor:pointer;
 }
 .meridian-native-workspace .ordax-ask-microphone[hidden] { display:none; }
 .meridian-native-workspace .ordax-ask-microphone svg { width:1.375rem; height:1.375rem; }
 .meridian-native-workspace .ordax-ask-microphone:hover { border-color:var(--ct-glass-line); }
-.meridian-native-workspace .ordax-ask-microphone[aria-pressed="true"] { background:#c62828; color:#fff; box-shadow:0 0 0 4px rgb(198 40 40 / 35%); }
-.meridian-native-workspace .ordax-ask .ordax-home-search {
-  width:auto; min-height:2.75rem; margin:0; padding:0; border:0; background:transparent; box-shadow:none;
-  -webkit-backdrop-filter:none; backdrop-filter:none;
-}
-.meridian-native-workspace .ordax-ask .ordax-home-search > span:nth-child(2) { display:none; }
-.meridian-native-workspace .ordax-ask .ordax-home-search .ordax-rail-icon { box-shadow:none; }
+.meridian-native-workspace .ordax-ask-microphone[aria-pressed="true"] { box-shadow:0 0 0 4px rgb(198 40 40 / 35%); }
 .meridian-native-workspace .ordax-ask-answer {
-  margin-top:.625rem; padding:.75rem 1.125rem; border:1px solid var(--ct-glass-line); border-radius:16px;
-  background:var(--ct-glass); -webkit-backdrop-filter:var(--ct-blur); backdrop-filter:var(--ct-blur);
-  color:var(--ct-ink); font-size:.9375rem; line-height:1.5;
+  margin-top:.625rem; padding:.75rem 1.125rem; border:1px solid; border-radius:16px;
+  -webkit-backdrop-filter:var(--ct-blur); backdrop-filter:var(--ct-blur); font-size:.9375rem; line-height:1.5;
 }
 .meridian-native-workspace .ordax-ask-answer[hidden] { display:none; }
 .meridian-native-workspace .ordax-ask-answer p { margin:0; }
 .meridian-native-workspace .ordax-ask-items { max-height:min(16rem, 36vh); margin:.5rem 0 0; padding:0 0 0 1.125rem; overflow-y:auto; font-size:.875rem; overflow-wrap:anywhere; white-space:pre-wrap; }
 .meridian-native-workspace .ordax-ask-items[hidden] { display:none; }
+.meridian-native-workspace .ordax-ask-body { max-height:min(20rem, 30vh); margin-top:.5rem; overflow-y:auto; overflow-wrap:anywhere; white-space:pre-wrap; user-select:text; -webkit-user-select:text; }
+.meridian-native-workspace .ordax-ask-main { display:flex; justify-content:center; gap:.5rem 1.25rem; margin-top:.5rem; }
+.meridian-native-workspace .ordax-ask-main button { min-height:2rem; padding:0 .5rem; border:0; background:transparent; color:var(--ct-lead); font:inherit; font-size:.8125rem; text-decoration:underline; text-underline-offset:.2em; cursor:pointer; }
+.meridian-native-workspace .ordax-ask-main button:is(:hover, :focus-visible) { color:var(--ct-ink); }
 .meridian-native-workspace .ordax-ask-origin { display:block; margin-top:.5rem; color:#cfc7b8; font-size:.8125rem; }
 .meridian-native-workspace .ordax-ask-origin[hidden] { display:none; }
 .meridian-native-workspace .ordax-ask-choices { display:flex; flex-wrap:wrap; gap:.5rem; }
