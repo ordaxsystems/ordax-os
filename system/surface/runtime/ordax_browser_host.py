@@ -59,6 +59,7 @@ from owner_browser import OWNER_BROWSER_TAB_ID, OwnerBrowserWindow
 from owner_files import OwnerFilesWindow
 from overlay_placement import ExactPlacement  # type: ignore  # noqa: E402
 from owner_forge import OwnerForge  # type: ignore  # noqa: E402
+from owner_windows import OwnerWindows  # type: ignore  # noqa: E402
 from owner_panel import OwnerPanels, checked_area
 from owner_remote_access import OwnerRemoteAccessWindow
 from owner_screenshot import OwnerScreenshot
@@ -447,6 +448,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.owner_browser = OwnerBrowserWindow(self)
         self.owner_remote_access = OwnerRemoteAccessWindow(self)
         self.owner_forge: OwnerForge | None = None
+        self.owner_windows: OwnerWindows | None = None
         self.account_portal_window = None
         self.find_active_tab_id: str | None = None
         self.find_query = ""
@@ -559,6 +561,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 on_key=self.on_forge_key, on_use=self.owner_activity.on_input,
                 later=lambda run: GLib.idle_add(lambda: run() and False))
             self.owner_forge.start()
+            self.owner_windows = OwnerWindows(later=lambda run: GLib.idle_add(lambda: run() and False))
             self.ai_courier = AiCourier("/ordax/state", CourierPage(
                 lambda: self.external_context, lambda: self.placement, self.external_content.guard))
             self.ai_courier.start()
@@ -1754,6 +1757,8 @@ def main() -> int:
     Gtk.main()
     if host.owner_forge is not None:
         host.owner_forge.stop()
+    if host.owner_windows is not None:
+        host.owner_windows.stop()
     if host.surface_web_process_failed:
         return 4
     return 0
