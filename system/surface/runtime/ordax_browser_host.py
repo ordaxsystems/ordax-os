@@ -563,7 +563,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 self.owner_panels,
                 tell=lambda ready: self.emit_host_event({"type": "owner-forge.state", "ready": ready}),
                 on_key=self.on_forge_key, on_use=self.owner_activity.on_input,
-                later=lambda run: GLib.idle_add(lambda: run() and False), on_chrome=self.open_chrome)
+                later=lambda run: GLib.idle_add(lambda: run() and False), on_chrome=self.open_chrome,
+                on_call=lambda call: self.emit_host_event({"type": "owner-forge.call", "call": call}))
             self.owner_forge.start()
             self.owner_chrome = OwnerChrome(
                 self.owner_panels, self.owner_forge.parts,

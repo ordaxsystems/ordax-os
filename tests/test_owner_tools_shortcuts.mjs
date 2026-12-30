@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   NATIVE_HOST_BRIDGE_READY_VALUE,
 } from "../system/adapters/native/host-bridge.mjs";
-import { mountOwnerToolShortcuts, needsChrome } from "../system/adapters/native/owner-tools.mjs";
+import { mountOwnerToolShortcuts, needsChrome, withForge } from "../system/adapters/native/owner-tools.mjs";
 
 function fixture(ready) {
   const children = [];
@@ -121,4 +121,31 @@ test("Chrome appears only where it can run, tells the download and takes Google'
     { type: "owner-chrome.open", url: "https://www.youtube.com/" }, { type: "owner-forge.open", url: "https://notyoutube.com/" }]);
   assert.deepEqual(["https://studio.youtube.com/x", "https://accounts.google.com/", "https://google.com.evil.test/", "x"].map(needsChrome),
     [true, true, false, false]);
+});
+
+test("a waiting AI makes the browser's button blink and leaves a notice that opens Forge", () => {
+  const { windowRef } = fixture(true);
+  const button = { dataset: {}, clicks: 0, click() { this.clicks += 1; } };
+  const root = Object.assign(new EventTarget(), { dataset: {}, querySelector: (selector) => (selector.includes("browser") ? button : null), querySelectorAll: () => [button] });
+  const notices = [];
+  mountOwnerToolShortcuts(windowRef, root, { notify: (words) => notices.push(words) });
+  const host = (detail) => windowRef.dispatchEvent(new CustomEvent("ordax-browser-host", { detail }));
+  const call = { title: "Muse está esperando você", message: "Abra e aprove." };
+  host({ type: "owner-forge.call", call });
+  assert.equal(button.dataset.calling, "true");
+  assert.deepEqual(notices, [{ sourceId: "owner-forge", level: "warning", ...call, destination: { appId: "internet", target: "forge" } }]);
+  host({ type: "owner-panel.state", visible: "forge" });
+  assert.equal(button.dataset.calling, "false");
+  host({ type: "owner-forge.call", call });
+  assert.equal(notices.length, 1);
+  host({ type: "owner-panel.state", visible: null });
+  host({ type: "owner-forge.call", call });
+  host({ type: "owner-forge.call", call: null });
+  assert.equal(button.dataset.calling, "false");
+
+  const published = [];
+  const activation = withForge({ publish: (value) => published.push(value) }, root);
+  activation.publish(notices[0].destination);
+  activation.publish({ appId: "internet", target: null });
+  assert.deepEqual([button.clicks, published], [1, [{ appId: "internet", target: null }]]);
 });
