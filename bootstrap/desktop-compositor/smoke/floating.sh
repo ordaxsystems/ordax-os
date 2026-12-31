@@ -44,6 +44,14 @@ hand "to 200 300" down up; see first-in-front
 hand "to 720 400" down up; kill $SECOND; see dialog-closed
 "$W/early" & SECOND=$!; see early                                    # the whole screen, asked for before its first picture
 kill $SECOND; see early-closed
+"$W/early" large & SECOND=$!; see stubborn                           # larger than the area whatever it is asked: it fills it
+kill $SECOND; sleep 1
+foot -a green -w 1600x900 -o colors-dark.background=00ffff -o csd.preferred=client -o csd.size=26 -o csd.button-width=26 \
+    -o csd.color=ffffffff -o csd.border-width=5 -o pad=0x0 -o resize-by-cells=no sleep 600 &
+SECOND=$!; sleep 2; see large                                         # larger too, but it listens: 1152x612 at 64,34
+hand "to 1177 47" down up; see large-maximized                        # so its own button has something to do
+wtype -k F11; see large-restored
+kill $SECOND; sleep 1
 # By its edges, 5 wide in this program; the other side stays.
 hand "to 727 240" down "wait 300" "to 780 240" "to 827 240" up; see wider           # 700 wide
 hand "to 133 240" down "wait 300" "to 180 240" "to 233 240" up; see narrower        # 230,40 and 600 wide

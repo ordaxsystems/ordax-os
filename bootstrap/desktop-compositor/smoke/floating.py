@@ -36,6 +36,12 @@ assert at("first-in-front", 640, 400) == "green" and at("first-in-front", 760, 4
 window("dialog-closed", 130, 40)
 assert [at("early", *point) for point in ((5, 5), (1270, 5), (640, 340), (1270, 710))] == ["cyan"] * 4
 window("early-closed", 130, 40)
+corners = ((5, 60), (1275, 60), (5, 670), (1275, 670))
+assert [at("stubborn", *point) for point in corners] == ["cyan"] * 4 and at("stubborn", 640, 700) == "blue"
+assert [at("large-maximized", *point) for point in corners] == ["cyan"] * 4
+for name in ("large", "large-restored"):
+    assert [at(name, *point) for point in ((70, 100), (1210, 100), (70, 640), (1210, 640))] == ["cyan"] * 4, name
+    assert [at(name, *point) for point in ((40, 100), (1240, 100), (640, 664))] == ["blue"] * 3, name
 window("wider", 130, 40, 700)
 window("narrower", 230, 40)
 window("smaller", 230, 40, 500, 200)
