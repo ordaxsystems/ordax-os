@@ -22,7 +22,6 @@ class LocalAiRuntimeBuilderTests(unittest.TestCase):
         lock = BUILDER.load_source_lock()
         self.assertEqual(lock["engine"]["commit"], "7ab4ee7baad2d920464cbacfad4f4b07cf111fd2")
         self.assertEqual(lock["engine"]["build_targets"], ["llama-server"])
-        self.assertEqual(lock["engine"]["linux_build_toolchain"]["libc6_dev"], "2.39-0ubuntu8.13")
         self.assertEqual(
             lock["engine"]["artifact"],
             {
@@ -85,14 +84,23 @@ class LocalAiRuntimeBuilderTests(unittest.TestCase):
             with self.assertRaisesRegex(BUILDER.RuntimeBuildError, "runtime security"):
                 BUILDER.load_source_lock(path)
 
-    def test_builder_rejects_missing_linux_toolchain_authority(self):
-        lock = json.loads(SOURCE_LOCK.read_text(encoding="utf-8"))
-        lock["engine"].pop("linux_build_toolchain")
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "source-lock.json"
-            path.write_text(json.dumps(lock), encoding="utf-8")
-            with self.assertRaisesRegex(BUILDER.RuntimeBuildError, "Linux inference build toolchain pin"):
-                BUILDER.load_source_lock(path)
+    def test_builder_rejects_a_loose_build_environment(self):
+        def without(change):
+            lock = json.loads(SOURCE_LOCK.read_text(encoding="utf-8"))
+            change(lock["engine"])
+            return lock
+        for lock in (
+            without(lambda engine: engine.pop("linux_build_environment")),
+            without(lambda engine: engine["linux_build_environment"].update(base_image="docker.io/library/ubuntu:24.04")),
+            without(lambda engine: engine["linux_build_environment"].update(apt_snapshot="latest")),
+            without(lambda engine: engine["linux_build_environment"]["packages"].pop("libc6-dev")),
+            without(lambda engine: engine["linux_build_environment"]["packages"].update({"cmake": "3; reboot"})),
+        ):
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "source-lock.json"
+                path.write_text(json.dumps(lock), encoding="utf-8")
+                with self.assertRaisesRegex(BUILDER.RuntimeBuildError, "Linux inference build environment pin"):
+                    BUILDER.load_source_lock(path)
 
     def test_builder_rejects_malformed_engine_artifact_pin(self):
         lock = json.loads(SOURCE_LOCK.read_text(encoding="utf-8"))

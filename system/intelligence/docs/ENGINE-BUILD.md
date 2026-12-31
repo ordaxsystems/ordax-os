@@ -4,15 +4,16 @@ This module contains the **canonical technical inference builder** at `ordax-os/
 
 ## Invocation
 
-Run on a pinned, verified Linux x86_64 build runner with the OS source checkout and required native toolchain. The source lock must be `OS/system/services/local-ai/source-lock.json`; the versioned product contract is `OS/docs/contracts/local-ai.json`.
+Run on a Linux x86_64 host with Docker, through `OS/bootstrap/local-ai-runtime/in_environment.py`: the toolchain is the one pinned by the source lock. The source lock must be `OS/system/services/local-ai/source-lock.json`; the versioned product contract is `OS/docs/contracts/local-ai.json`.
 
 ```sh
+python3 bootstrap/local-ai-runtime/in_environment.py --work /tmp/ordax-local-ai -- \
+  python3 system/intelligence/tools/inference-builder/build.py \
+  --os-source /path/to/verified/ordax-os \
+  build --out-dir /tmp/ordax-local-ai/artifact --cache-dir /tmp/ordax-local-ai/cache
 python3 system/intelligence/tools/inference-builder/build.py \
   --os-source /path/to/verified/ordax-os \
-  build --out-dir /tmp/ordax-local-ai-artifact --cache-dir /tmp/ordax-model-cache
-python3 system/intelligence/tools/inference-builder/build.py \
-  --os-source /path/to/verified/ordax-os \
-  verify --out-dir /tmp/ordax-local-ai-artifact
+  verify --out-dir /tmp/ordax-local-ai/artifact
 ```
 
 The CLI cannot silently select a different lock or use a copy within `ordax-intelligence`. Its OS checkout, manifest parents and OS-owned model-license parents must be real directories without symbolic links. The builder also requires that checkout to be the Git repository root and verifies that the OS source lock, product contract and model license are **regular Git blobs whose on-disk bytes exactly match HEAD**, before any model download/compilation and again during artifact verification. Receipt provenance always uses the Git HEAD of the selected OS checkout: `ORDAX_SOURCE_COMMIT`, when set, must match that HEAD exactly and cannot override it. It reads OS manifests and model license through the **explicit** `--os-source` directory, refusing missing or symlinked manifests. The `--out-dir` and `--cache-dir` paths must be real, non-symlinked directories with no symlinked parent components, and cannot overlap (including parent/child relationships). `verify` applies the same output-root checks. Cached GGUF targets cannot be symlinks. Downloads use one **unique, exclusive temporary file per attempt** in the verified cache directory, never a shared `.part`; both exact size and SHA-256 must pass before atomic promotion to the canonical GGUF path. Parallel builds may download concurrently, but their temporary files cannot overwrite or erase each other, and a completed verified cache from another build is reused instead of replaced. Failed downloads leave existing cache bytes untouched and clean only their own temporary files. The cached bare `llama.cpp.git` mirror and its `HEAD` must also be regular, local entries. These checks happen before using network or Git caches, without changing model/engine pins. It rejects shell metacharacters, path separators, URL query/fragment controls and other unsafe model filenames before interpolating the OS-owned GGUF basename into the launch script; the model repository must also be a literal Hugging Face `owner/repository` pair. This is one builder input validator reused by OS-lock loading, model URL construction and launcher generation, not a separate source lock. It checks the pinned upstream llama.cpp commit, exact static ELF SHA/size, GGUF SHA/size, CPU architecture, license, EROFS image/hash and runtime loopback policy. No credentials, model weights or engine executables belong in this Git repository.

@@ -83,6 +83,7 @@ COMPONENTS = {
             ".github/actions/resolve-intelligence-builder/action.yml",
             # Retained only for cross-verification until signed v4 cutover.
             "bootstrap/local-ai-runtime/build.py",
+            "bootstrap/local-ai-runtime/in_environment.py",
             "system/services/local-ai/source-lock.json",
             "docs/contracts/local-ai.json",
         ),

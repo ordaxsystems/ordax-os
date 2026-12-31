@@ -47,6 +47,11 @@ def model_download_budget_seconds(expected_size):
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 REVISION_RE = re.compile(r"^[0-9a-f]{7,64}$")
+BASE_IMAGE_RE = re.compile(r"^docker\.io/library/ubuntu@sha256:[0-9a-f]{64}$")
+SNAPSHOT_RE = re.compile(r"^20[0-9]{6}T[0-9]{6}Z$")
+PACKAGE_RE = re.compile(r"^[a-z0-9][a-z0-9.+-]+$")
+VERSION_RE = re.compile(r"^[0-9][0-9A-Za-z.:~+_-]{0,63}$")
+REQUIRED_PACKAGES = {"binutils", "cmake", "g++-13", "libc6-dev", "libstdc++-13-dev", "python3"}
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
 
 
@@ -106,23 +111,22 @@ def load_source_lock(path=SOURCE_LOCK):
         raise RuntimeBuildError("llama.cpp source commit is not exact 40-hex")
     if engine.get("license") != "MIT" or engine.get("build_targets") != ["llama-server"]:
         raise RuntimeBuildError("unexpected llama.cpp build identity")
-    # Compiler/linker/libc versions are release inputs for the pinned Linux
-    # engine bytes. Reject silent hosted-runner upgrades before compilation.
-    build_toolchain = engine.get("linux_build_toolchain")
-    required_toolchain_keys = {
-        "runner_os", "gcc", "libc6", "libc6_dev", "binutils", "cmake"
-    }
+    # Compiler, linker and libc are release inputs of the pinned Linux engine
+    # bytes: in_environment.py builds inside exactly this.
+    environment = engine.get("linux_build_environment")
     if (
-        not isinstance(build_toolchain, dict)
-        or set(build_toolchain) != required_toolchain_keys
-        or build_toolchain.get("runner_os") != "ubuntu-24.04"
+        not isinstance(environment, dict)
+        or set(environment) != {"base_image", "apt_snapshot", "packages"}
+        or not BASE_IMAGE_RE.fullmatch(str(environment["base_image"]))
+        or not SNAPSHOT_RE.fullmatch(str(environment["apt_snapshot"]))
+        or not isinstance(environment["packages"], dict)
+        or not REQUIRED_PACKAGES <= set(environment["packages"])
         or any(
-            not isinstance(build_toolchain.get(key), str)
-            or not re.fullmatch(r"[0-9][0-9A-Za-z.:~+_-]{0,63}", build_toolchain[key])
-            for key in required_toolchain_keys - {"runner_os"}
+            not PACKAGE_RE.fullmatch(name) or not VERSION_RE.fullmatch(str(version))
+            for name, version in environment["packages"].items()
         )
     ):
-        raise RuntimeBuildError("Linux inference build toolchain pin is invalid")
+        raise RuntimeBuildError("Linux inference build environment pin is invalid")
 
     engine_artifact = engine.get("artifact")
     if not isinstance(engine_artifact, dict) or set(engine_artifact) != {
