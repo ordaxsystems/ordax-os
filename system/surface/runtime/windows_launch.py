@@ -122,7 +122,9 @@ def environment() -> dict[str, str]:
     # No menus or file types written, and none of the questions about Mono and Gecko.
     return {**kept, "LANG": "pt_BR.UTF-8", "PATH": "/opt/wine/bin:/usr/bin:/bin", "WINEPREFIX": f"{room.HOME}/windows",
             "WINEDLLOVERRIDES": "winemenubuilder.exe=d;mscoree=d;mshtml=d", "WINEDEBUG": "-all,err+all",
-            "DXVK_LOG_LEVEL": "warn", "DXVK_LOG_PATH": "none"}  # no log files beside the program
+            "DXVK_LOG_LEVEL": "warn", "DXVK_LOG_PATH": "none",  # no log files beside the program
+            # Windows' own drivers take old and new OpenGL words in one shader, and programs count on it.
+            "force_compat_shaders": "true"}
 
 
 def run(command: list[str], values: dict[str, str]) -> int:
