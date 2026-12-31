@@ -8,6 +8,10 @@ chmod 755 "$W"; mkdir -p "$W"/{run,state,files/Downloads,files/Documentos}; chmo
 x86_64-w64-mingw32-gcc -O2 -mwindows -o "$W/files/Downloads/prova64.exe" "$HERE/program.c" -lshell32 -lgdi32 -lole32 -luuid
 i686-w64-mingw32-gcc -O2 -mwindows -o "$W/files/Downloads/prova32.exe" "$HERE/program.c" -lshell32 -lgdi32 -lole32 -luuid
 cp "$W/files/Downloads/prova64.exe" "$W/files/Downloads/instalar.exe"
+for name in jogo nove; do
+    x86_64-w64-mingw32-gcc -O2 -Wall -mwindows -o "$W/files/Downloads/${name}64.exe" "$HERE/direct3d.c" -lshell32 -lole32 -ld3d9 -ld3d11 -ldxgi
+    i686-w64-mingw32-gcc -O2 -Wall -mwindows -o "$W/files/Downloads/${name}32.exe" "$HERE/direct3d.c" -lshell32 -lole32 -ld3d9 -ld3d11 -ldxgi
+done
 cp "$HERE/installer.wxs" "$W/files/Downloads/"
 (cd "$W/files/Downloads"; wixl -a x64 -o "Um pacote.msi" installer.wxs; rm installer.wxs)
 chmod 600 "$W"/files/Downloads/*; chmod 700 "$W/files" "$W/files/Downloads"
@@ -31,6 +35,25 @@ for bits in 64 32; do
     grep -qx "bits=$bits windows=x86_64 own-file-writable=0" <(tr -d '\r' <"$shared/prova.txt")
     python3 "$HERE/green.py" "$PICTURES/prova$bits.png"
 done
+# A small game with each Direct3D, on this computer's processor: without a card
+# it is Wine's own on OpenGL, and DXVK when the processor is let pass for one.
+# The same C: goes from one to the other, as when the card changes.
+for card in none any none; do
+    for game in jogo64 jogo32 nove64 nove32; do
+        rm -f "$shared/prova.txt"
+        ORDAX_WINDOWS_CARD=$card python3 -I "$LAUNCH" "$IMAGE" "$W/state/home" "$shared" "$W/run" /usr/share/fonts "$W/files/Downloads/$game.exe" \
+            >"$W/$game-$card.log" 2>&1 & APP=$!
+        for _ in $(seq 180); do [ -s "$shared/prova.txt" ] && break; kill -0 $APP 2>/dev/null || break; sleep 0.5; done
+        sleep 4; WAYLAND_DISPLAY=wayland-0 grim "$PICTURES/$game-$card.png"
+        code=0; wait $APP || code=$?
+        cat "$shared/prova.txt" || true
+        [ $code = 0 ] || { echo "$game ($card) ended with $code" >&2; tail -40 "$W/$game-$card.log" >&2; exit 1; }
+        on=opengl; [ $card = none ] || on=vulkan
+        grep -q "bits=${game: -2} on=$on " "$shared/prova.txt" || { tail -40 "$W/$game-$card.log" >&2; exit 1; }
+        python3 "$HERE/green.py" "$PICTURES/$game-$card.png"
+    done
+done
+[ -z "$(find "$W/files" "$W/state/home" -name '*_d3d*.log' -o -name '*_dxgi.log')" ]
 launch() { # LOG PROGRAM [ARGUMENT...]
     local log=$W/$1.log code=0; shift
     timeout 180 python3 -I "$LAUNCH" "$IMAGE" "$W/state/home" "$shared" "$W/run" /usr/share/fonts "$@" </dev/null >"$log" 2>&1 || code=$?

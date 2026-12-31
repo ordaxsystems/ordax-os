@@ -409,6 +409,7 @@ class LaunchTests(unittest.TestCase):
         for code, fine, expected in ((3010, windows_launch.MSI_FINE, 0), (1602, windows_launch.MSI_FINE, 0),
                                      (1603, windows_launch.MSI_FINE, 67), (3010, set(), 125)):
             with mock.patch.object(windows_launch, "run"), mock.patch("signal.signal"), \
+                    mock.patch.object(windows_launch, "direct3d", return_value=""), \
                     mock.patch.object(windows_launch, "wait_for", return_value=code & 0xFF):
                 self.assertEqual(windows_launch.live(["wine"], fine), expected)
 
@@ -440,6 +441,13 @@ class LaunchTests(unittest.TestCase):
             values = windows_launch.environment()
         self.assertEqual((values["WINEPREFIX"], values["LANG"]), ("/home/ordax/windows", "pt_BR.UTF-8"))
         self.assertNotIn("FORGE_HOME", values)
+
+    def test_each_start_asks_which_direct3d_this_card_can_run(self):
+        for card, code, asked, expected in (("", 0, [], "vulkan"), ("", 1, [], "opengl"), ("", -11, [], "opengl"),
+                                            ("any", 0, ["any"], "vulkan"), ("other", 1, [], "opengl")):
+            with mock.patch.object(windows_launch, "run") as run, mock.patch.object(windows_launch, "wait_for", return_value=code):
+                self.assertEqual(windows_launch.direct3d({}, card), f"/opt/direct3d/{expected}")
+                run.assert_called_once_with(["/opt/direct3d/has-vulkan", *asked], {})
 
     def test_the_first_process_waits_for_its_own_and_collects_the_others(self):
         with mock.patch("os.wait", side_effect=[(7, 0), (9, 256), (5, 0)]):

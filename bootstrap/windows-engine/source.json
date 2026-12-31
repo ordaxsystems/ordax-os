@@ -1,6 +1,6 @@
 {
   "$schema": "prototype-ordax.windows-engine-source/1",
-  "purpose": "What a Windows program needs on the musl Surface: Wine (new WoW64, Wayland, no X11) and its glibc libraries. The Wine source itself is pinned by bootstrap/windows-compat-runtime/source.json.",
+  "purpose": "What a Windows program needs on the musl Surface: Wine (new WoW64, Wayland, no X11), DXVK and the glibc libraries and graphics drivers they use. The Wine source itself is pinned by bootstrap/windows-compat-runtime/source.json.",
   "debian": {
     "snapshot": "20261215T000000Z",
     "suite": "trixie",
@@ -14,6 +14,8 @@
       "libegl1",
       "libegl-mesa0",
       "libgl1-mesa-dri",
+      "libvulkan1",
+      "mesa-vulkan-drivers",
       "libfreetype6",
       "libfontconfig1",
       "libgnutls30t64",
@@ -22,6 +24,19 @@
       "libudev1",
       "libunwind8",
       "ca-certificates"
-    ]
+    ],
+    "newer": {
+      "suite": "trixie-backports",
+      "sources": [
+        "mesa",
+        "libdrm"
+      ]
+    }
+  },
+  "dxvk": {
+    "version": "3.2.1",
+    "url": "https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz",
+    "sha256": "18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c",
+    "license": "Zlib"
   }
 }
