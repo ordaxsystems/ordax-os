@@ -122,10 +122,10 @@ index 7be8df8..b63ca58 100644
  
 diff --git a/floating.c b/floating.c
 new file mode 100644
-index 0000000..2957003
+index 0000000..040bd67
 --- /dev/null
 +++ b/floating.c
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,206 @@
 +#define _POSIX_C_SOURCE 200809L
 +
 +#include <wlr/types/wlr_cursor.h>
@@ -240,7 +240,7 @@ index 0000000..2957003
 +		if (!view->placed) {
 +			view->placed = true;
 +			if (width > area.width || height > area.height) {
-+				floating_maximize(view, true);
++				floating_state(view, true, false);
 +			} else {
 +				put(view, area.x + (area.width - width) / 2, area.y + (area.height - height) / 2);
 +			}
@@ -257,29 +257,26 @@ index 0000000..2957003
 +}
 +
 +void
-+floating_maximize(struct cg_view *view, bool maximized)
++floating_state(struct cg_view *view, bool maximized, bool fullscreen)
 +{
-+	if (view->maximized != maximized) {
-+		if (maximized) {
-+			view->restored = (struct wlr_box){view->lx, view->ly, view->seen.width, view->seen.height};
-+		}
-+		view->maximized = maximized;
-+		if (!maximized && view->scene_tree) {
-+			struct wlr_box area;
-+			area_box(view, &area);
-+			struct wlr_box *back = &view->restored;
-+			bool fits = back->width > 0 && back->width <= area.width && back->height <= area.height;
-+			view->placed = fits; /* otherwise it opens in the middle, a little smaller than the area */
-+			view->lx = fits ? back->x : area.x;
-+			view->ly = fits ? back->y : area.y;
-+			view->impl->resize(view, fits ? back->width : area.width * 4 / 5, fits ? back->height : area.height * 4 / 5);
-+			return;
-+		}
++	bool was_whole = view->maximized || view->fullscreen, whole = maximized || fullscreen;
++	if (whole && !was_whole) {
++		view->restored = (struct wlr_box){view->lx, view->ly, view->seen.width, view->seen.height};
 +	}
-+	/* Asking twice deserves an answer too: the program waits for one. */
-+	if (maximized) {
++	view->maximized = maximized;
++	view->fullscreen = fullscreen;
++	if (whole) {
 +		floating_position(view);
++	} else if (was_whole && view->scene_tree) {
++		struct wlr_box area, *back = &view->restored;
++		area_box(view, &area);
++		bool fits = back->width > 0 && back->width <= area.width && back->height <= area.height;
++		view->placed = fits; /* otherwise it opens in the middle, a little smaller than the area */
++		view->lx = fits ? back->x : area.x;
++		view->ly = fits ? back->y : area.y;
++		view->impl->resize(view, fits ? back->width : area.width * 4 / 5, fits ? back->height : area.height * 4 / 5);
 +	} else {
++		/* Asking for what it already has deserves an answer too: the program waits for one. */
 +		view->impl->resize(view, view->seen.width, view->seen.height);
 +	}
 +}
@@ -337,7 +334,7 @@ index 0000000..2957003
 +}
 diff --git a/floating.h b/floating.h
 new file mode 100644
-index 0000000..ba3af6a
+index 0000000..3f7300f
 --- /dev/null
 +++ b/floating.h
 @@ -0,0 +1,21 @@
@@ -356,14 +353,14 @@ index 0000000..ba3af6a
 + * maximize to the whole area and come back. */
 +void floating_position(struct cg_view *view);
 +void floating_committed(struct cg_view *view);
-+void floating_maximize(struct cg_view *view, bool maximized);
++void floating_state(struct cg_view *view, bool maximized, bool fullscreen);
 +void floating_grab(struct cg_view *view, uint32_t edges);
 +bool floating_moved(double x, double y); /* true while a window follows the pointer */
 +void floating_drop(struct cg_view *view); /* NULL: whichever it is */
 +
 +#endif
 diff --git a/keys.c b/keys.c
-index b000f29..1c84371 100644
+index b000f29..7552a3c 100644
 --- a/keys.c
 +++ b/keys.c
 @@ -12,6 +12,7 @@
@@ -387,7 +384,21 @@ index b000f29..1c84371 100644
  /* The program in front, if it is one of those inside the desktop. */
  static struct cg_view *
  guest(struct cg_server *server)
-@@ -114,7 +121,14 @@ take_press(struct cg_server *server, uint32_t modifiers, xkb_keysym_t sym)
+@@ -73,8 +80,12 @@ leave_fullscreen(struct cg_view *view)
+ 		return false;
+ 	}
+ 	struct cg_xdg_shell_view *xdg = wl_container_of(view, xdg, view);
+-	view->fullscreen = false;
+ 	wlr_xdg_toplevel_set_fullscreen(xdg->xdg_toplevel, false);
++	if (area_floats(view)) {
++		floating_state(view, view->maximized, false);
++		return true;
++	}
++	view->fullscreen = false;
+ 	area_position(view);
+ 	return true;
+ }
+@@ -114,7 +125,14 @@ take_press(struct cg_server *server, uint32_t modifiers, xkb_keysym_t sym)
  		return tell("alt-f4", "");
  	}
  	if (sym == XKB_KEY_F11 && !(modifiers & (WLR_MODIFIER_ALT | WLR_MODIFIER_CTRL | WLR_MODIFIER_SHIFT))) {
@@ -396,7 +407,7 @@ index b000f29..1c84371 100644
 +			return true;
 +		}
 +		if (front && area_floats(front)) {
-+			floating_maximize(front, !front->maximized);
++			floating_state(front, !front->maximized, false);
 +			return true;
 +		}
 +		return tell("f11", "");
@@ -531,7 +542,7 @@ index e2d6560..20b5a5d 100644
  	void (*destroy)(struct cg_view *view);
  };
 diff --git a/xdg_shell.c b/xdg_shell.c
-index 7c44480..d7c6560 100644
+index 7c44480..7fbcd04 100644
 --- a/xdg_shell.c
 +++ b/xdg_shell.c
 @@ -16,6 +16,8 @@
@@ -558,7 +569,20 @@ index 7c44480..d7c6560 100644
  static void
  destroy(struct cg_view *view)
  {
-@@ -225,6 +235,45 @@ handle_xdg_toplevel_request_fullscreen(struct wl_listener *listener, void *data)
+@@ -209,6 +219,12 @@ handle_xdg_toplevel_request_fullscreen(struct wl_listener *listener, void *data)
+ 		return;
+ 	}
+ 
++	if (area_floats(&xdg_shell_view->view)) {
++		wlr_xdg_toplevel_set_fullscreen(xdg_shell_view->xdg_toplevel, fullscreen);
++		floating_state(&xdg_shell_view->view, xdg_shell_view->view.maximized, fullscreen);
++		return;
++	}
++
+ 	/**
+ 	 * Certain clients do not like figuring out their own window geometry if they
+ 	 * display in fullscreen mode, so we set it here.
+@@ -225,6 +241,46 @@ handle_xdg_toplevel_request_fullscreen(struct wl_listener *listener, void *data)
  	}
  }
  
@@ -586,7 +610,8 @@ index 7c44480..d7c6560 100644
 +{
 +	struct cg_xdg_shell_view *xdg_shell_view = wl_container_of(listener, xdg_shell_view, request_maximize);
 +	if (area_floats(&xdg_shell_view->view) && xdg_shell_view->xdg_toplevel->base->initialized) {
-+		floating_maximize(&xdg_shell_view->view, xdg_shell_view->xdg_toplevel->requested.maximized);
++		floating_state(&xdg_shell_view->view, xdg_shell_view->xdg_toplevel->requested.maximized,
++			       xdg_shell_view->view.fullscreen);
 +	}
 +}
 +
@@ -604,7 +629,7 @@ index 7c44480..d7c6560 100644
  static void
  handle_xdg_toplevel_unmap(struct wl_listener *listener, void *data)
  {
-@@ -257,10 +306,20 @@ handle_xdg_toplevel_commit(struct wl_listener *listener, void *data)
+@@ -257,10 +313,20 @@ handle_xdg_toplevel_commit(struct wl_listener *listener, void *data)
  	struct cg_xdg_shell_view *xdg_shell_view = wl_container_of(listener, xdg_shell_view, commit);
  
  	if (!xdg_shell_view->xdg_toplevel->base->initial_commit) {
@@ -626,7 +651,7 @@ index 7c44480..d7c6560 100644
  
  	/* When an xdg_surface performs an initial commit, the compositor must
  	 * reply with a configure so the client can map the surface. */
-@@ -278,6 +337,10 @@ handle_xdg_toplevel_destroy(struct wl_listener *listener, void *data)
+@@ -278,6 +344,10 @@ handle_xdg_toplevel_destroy(struct wl_listener *listener, void *data)
  	wl_list_remove(&xdg_shell_view->unmap.link);
  	wl_list_remove(&xdg_shell_view->destroy.link);
  	wl_list_remove(&xdg_shell_view->request_fullscreen.link);
@@ -637,7 +662,7 @@ index 7c44480..d7c6560 100644
  	xdg_shell_view->xdg_toplevel = NULL;
  
  	view_destroy(view);
-@@ -291,6 +354,7 @@ static const struct cg_view_impl xdg_shell_view_impl = {
+@@ -291,6 +361,7 @@ static const struct cg_view_impl xdg_shell_view_impl = {
  	.is_transient_for = is_transient_for,
  	.activate = activate,
  	.maximize = maximize,
@@ -645,7 +670,7 @@ index 7c44480..d7c6560 100644
  	.destroy = destroy,
  	.close = close,
  };
-@@ -321,6 +385,15 @@ handle_new_xdg_toplevel(struct wl_listener *listener, void *data)
+@@ -321,6 +392,15 @@ handle_new_xdg_toplevel(struct wl_listener *listener, void *data)
  	xdg_shell_view->request_fullscreen.notify = handle_xdg_toplevel_request_fullscreen;
  	wl_signal_add(&toplevel->events.request_fullscreen, &xdg_shell_view->request_fullscreen);
  
