@@ -26,11 +26,11 @@ class P1(unittest.TestCase):
    self.assertIn(f"BR2_PACKAGE_LINUX_FIRMWARE_{s}=y\n",F,s)
   self.assertIn("Nouveau GSP firmware is not selected",K)
  def test_userspace_and_matrix(self):
-  # AMD/NVIDIA userspace lives in the full profile layer; basic audio,
+  # AMD userspace lives in the full profile layer; basic audio,
   # webcam and the Bluetooth client are in the runtime (2026-12-28).
   for s in "BR2_PACKAGE_ALSA_UTILS=y BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2=y".split():
    self.assertIn(s+"\n",S,s)
-  for s in "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_RADEONSI=y BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_NOUVEAU=y BR2_PACKAGE_PIPEWIRE_V4L2=y".split():
+  for s in "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_RADEONSI=y BR2_PACKAGE_PIPEWIRE_V4L2=y".split():
    self.assertNotIn(s+"\n",S,s)
   opt={i["id"]:i for i in M["optional_observed_capabilities"]}
   for id_ in ("audio","bluetooth","webcam","amd-nvidia-gpu-basic"):
