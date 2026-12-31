@@ -58,5 +58,6 @@ missing=$(cd "$R"; find opt/wine opt/direct3d usr/lib/x86_64-linux-gnu/libvulkan
 # The clock of the image is its release number: Wine brings a C: made by another one up to date when it changes.
 RELEASE=$(sed -n 's/.*windows-engine-\([0-9]*\)\/.*/\1/p' "$HERE/../../system/surface/runtime/windows-engine.json"); [ -n "$RELEASE" ]
 find "$R" -exec touch -hd "@$RELEASE" {} +
-rm -f "$OUT"; mkfs.erofs -zlz4hc,12 -C65536 -T"$RELEASE" --all-root -U00000000-0000-0000-0000-000000000000 --quiet "$OUT" "$R"
+# mkfs takes the clock of the environment before its own -T.
+rm -f "$OUT"; SOURCE_DATE_EPOCH=$RELEASE mkfs.erofs -zlz4hc,12 -C65536 -T"$RELEASE" --all-root -U00000000-0000-0000-0000-000000000000 --quiet "$OUT" "$R"
 du -sh "$R" "$R/opt/wine" "$OUT"; sha256sum "$OUT"; stat -c %s "$OUT"

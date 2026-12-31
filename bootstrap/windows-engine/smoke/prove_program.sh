@@ -15,6 +15,11 @@ done
 cp "$HERE/installer.wxs" "$W/files/Downloads/"
 (cd "$W/files/Downloads"; wixl -a x64 -o "Um pacote.msi" installer.wxs; rm installer.wxs)
 chmod 600 "$W"/files/Downloads/*; chmod 700 "$W/files" "$W/files/Downloads"
+# The clock of the image is its release number; a C: of another one is brought up to date by it.
+RELEASE=$(sed -n 's/.*windows-engine-\([0-9]*\)\/.*/\1/p' "$(dirname "$LAUNCH")/windows-engine.json")
+mkdir "$W/image"; mount -t erofs -o ro,loop "$IMAGE" "$W/image"
+clock=$(stat -c %Y "$W/image/opt/wine/share/wine/wine.inf"); umount "$W/image"
+[ "$clock" = "$RELEASE" ] || { echo "the clock of the image is $clock, not its release $RELEASE" >&2; exit 1; }
 # What a program plants in its own folders leads the next start nowhere else.
 python3 -I "$HERE/prove_room.py"
 export XDG_RUNTIME_DIR=$W/run WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 ORDAX_FORGE_HOST_ROOT=/
@@ -35,6 +40,11 @@ for bits in 64 32; do
     grep -qx "bits=$bits windows=x86_64 own-file-writable=0" <(tr -d '\r' <"$shared/prova.txt")
     python3 "$HERE/green.py" "$PICTURES/prova$bits.png"
 done
+# The C: of an engine before this one: the first program below finds the title of OrdaX again.
+prefix=$W/state/home/windows
+[ "$(cat "$prefix/.update-timestamp")" = "$RELEASE" ]
+grep -q '"ActiveTitle"="233 238 237"' "$prefix/user.reg"
+sed -i 's/"233 238 237"/"50 150 250"/' "$prefix/user.reg"; echo 0 >"$prefix/.update-timestamp"
 # A small game with each Direct3D, on this computer's processor: without a card
 # it is Wine's own on OpenGL, and DXVK when the processor is let pass for one.
 # The same C: goes from one to the other, as when the card changes.
@@ -54,6 +64,7 @@ for card in none any none; do
     done
 done
 [ -z "$(find "$W/files" "$W/state/home" -name '*_d3d*.log' -o -name '*_dxgi.log')" ]
+[ "$(cat "$prefix/.update-timestamp")" = "$RELEASE" ] || { echo "the C: of another engine was not brought up to date" >&2; exit 1; }
 launch() { # LOG PROGRAM [ARGUMENT...]
     local log=$W/$1.log code=0; shift
     timeout 180 python3 -I "$LAUNCH" "$IMAGE" "$W/state/home" "$shared" "$W/run" /usr/share/fonts "$@" </dev/null >"$log" 2>&1 || code=$?
