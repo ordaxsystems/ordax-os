@@ -391,6 +391,11 @@ class LaunchTests(unittest.TestCase):
         self.assertTrue(windows_launch.is_loose("/state/ordax/home/Downloads/jogo.exe"))
         self.assertFalse(windows_launch.is_loose("/state/ordax/home/Downloads/Jogo/jogo.exe"))
 
+    def test_a_loose_program_brings_its_own_data_and_no_document(self):
+        beside = ["BayGame.exe", "BayGame.pck", "baygame.INI", "BayGame_Data", "BayGame.pdf", "BayGame.docx", "BayGame.txt",
+                  "BayGame.zip", "BayGame 2.pck", "Outro.pck", "BayGame", ".pck"]
+        self.assertEqual(windows_launch.its_data("BayGame.exe", beside), ["BayGame.pck", "BayGame_Data", "baygame.INI"])
+
     def test_each_kind_of_program_has_its_command_and_its_folder(self):
         wine = windows_launch.WINE
         installed = "C:\\Program Files\\Prova\\prova.exe"

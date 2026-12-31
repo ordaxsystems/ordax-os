@@ -10,7 +10,7 @@ read-only engine as root, an ordinary user and no way back to root. Wine is not
 a sandbox, so the room is what keeps the owner's files away from the program.
 
 The other paths are the ones PID 1 sees. Inside: /app the program, read-only (its
-folder, only the file when it lies loose among the owner's files, or nothing when
+folder, only its own files when it lies loose among the owner's, or nothing when
 it is installed), /home/ordax the Windows disk C:, /home/ordax/Downloads the one
 folder shared with the owner.
 
@@ -32,6 +32,11 @@ import forge_launch as room  # noqa: E402
 LOOSE = "/run/ordax-windows"
 CLONE_NEWPID = 0x20000000
 MAIN_FOLDERS = ("Documentos", "Imagens", "Downloads", "Projetos", "home")
+# What a program without a folder of its own brings along: its data under its own
+# name (jogo.exe, jogo.pck, jogo_Data). Never a document: whoever names a program
+# could name it after one of the owner's.
+DATA_FILES = (".bin", ".cab", ".cfg", ".dat", ".dll", ".exe.config", ".ini", ".mst", ".pak", ".pck")
+DATA_FOLDER = "_data"
 DISK = f"{room.HOME}/windows/drive_c"
 WINE = "/opt/wine/bin/wine"
 WINESERVER = "/opt/wine/bin/wineserver"
@@ -46,6 +51,12 @@ USER_DIRS = b"".join(b'XDG_%s_DIR="$HOME/Downloads"\n' % name for name in
 def is_loose(program: str) -> bool:
     """Directly in one of the owner's own folders: its neighbours are not its own."""
     return os.path.basename(os.path.dirname(program)) in MAIN_FOLDERS
+
+
+def its_data(program: str, neighbours: list[str]) -> list[str]:
+    stem = os.path.splitext(program)[0].lower()  # Windows does not tell capitals apart
+    wanted = {stem + end for end in (*DATA_FILES, DATA_FOLDER)}
+    return sorted(name for name in neighbours if name.lower() in wanted)
 
 
 def is_installed(program: str) -> bool:
@@ -176,11 +187,22 @@ def furnish(program: str, *places: str) -> None:
             let_read_all(folder)
             room.furnish(room.opened(folder), *places)
             return
-        let_read(file)
-        app = alone()
-        open(f"{app}/{name}", "w").close()
-        room.furnish(app, *places)
-        room.bind(room.opened(file), f"{room.ROOM}/app/{name}", room.MS_RDONLY | room.MS_NOSUID | room.MS_NODEV)
+        with contextlib.ExitStack() as held:
+            parts = {name: file}
+            for data in its_data(name, os.listdir(folder)):
+                with contextlib.suppress(OSError):  # a link, or gone meanwhile
+                    parts[data] = held.enter_context(room.reach(folder, data, kind=os.O_RDONLY))
+            app = alone()
+            for part, place in parts.items():
+                if stat.S_ISDIR(os.fstat(place).st_mode):
+                    let_read_all(place)
+                    os.mkdir(f"{app}/{part}", 0o755)
+                else:
+                    let_read(place)
+                    open(f"{app}/{part}", "w").close()
+            room.furnish(app, *places)
+            for part, place in parts.items():
+                room.bind(room.opened(place), f"{room.ROOM}/app/{part}", room.MS_RDONLY | room.MS_NOSUID | room.MS_NODEV)
 
 
 def main(arguments: list[str]) -> None:

@@ -25,7 +25,7 @@ SHARED = "Documentos/Programas do Windows"
 PARTITION = ".config/Forge/Partitions/ai"
 REPORT = """#!/bin/sh
 cd /home/ordax/Downloads
-{ id -u; ls /tmp; cat /app/*.txt /app/*/*.txt /home/ordax/kept; ls "$HOME/.config/Forge/Partitions/ai/Cache"; } >report 2>/dev/null
+{ id -u; ls /tmp /app; cat /app/*.ini /app/*.txt /app/*/*.txt /home/ordax/kept; ls "$HOME/.config/Forge/Partitions/ai/Cache"; } >report 2>/dev/null
 cat "$HOME/.config/user-dirs.dirs" >folders 2>/dev/null
 exit 0
 """
@@ -155,7 +155,15 @@ def prove_normal(computer: Computer) -> None:
         assert (home / PARTITION / "Cache/old").exists() == (kind != "forge"), f"{kind}: the cache"
     assert "fase" in computer.opens("windows"), "a file saved by the desktop is not readable"
     assert (computer.shared / "folders").read_text().count("$HOME/Downloads") == 6
-    computer.opens("windows", computer.downloads / "solto.exe")
+    # A loose one brings its own data, never a document or a link of the same name.
+    (computer.downloads / "solto_Data").mkdir(mode=0o700)
+    computer.write(computer.downloads / "solto_Data/mapa.txt", "o mapa")
+    for name in ("solto.pck", "solto.pdf", "outro.pck"):
+        computer.write(computer.downloads / name, "x")
+    (computer.downloads / "solto.ini").symlink_to(computer.outside / "secret.txt")
+    seen = computer.opens("windows", computer.downloads / "solto.exe")
+    assert "o mapa" in seen and seen.split("/app:\n")[1].split("/tmp:")[0].split()[:3] == ["solto.exe", "solto.pck", "solto_Data"], seen
+    assert ".pdf" not in seen and "outro" not in seen and ".ini" not in seen, seen
     give(computer.home("windows"), "windows/drive_c/Programa")
     computer.opens("windows", "C:\\Programa\\x.exe")
     for shared in (computer.shared, computer.downloads):
