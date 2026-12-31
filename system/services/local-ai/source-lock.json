@@ -137,7 +137,7 @@
     },
     "linux_build_environment": {
       "base_image": "docker.io/library/ubuntu@sha256:a61567bd31828687156d735ea8eb01ba4e37636e225dd6a48ba94136a70d9d61",
-      "apt_snapshot": "20261207T000000Z",
+      "apt_snapshot": "20261211T000000Z",
       "packages": {
         "binutils": "2.42-4ubuntu2.11",
         "cmake": "3.28.3-1build7",
