@@ -152,11 +152,13 @@ class OwnerWindows:
         return place
 
     def request(self, path: object, agreed: bool) -> None:
-        """A file of the owner's, from Files."""
+        """A file of the owner's, from Files. "Abrir" there is the owner's word: only
+        a download is asked about."""
         def answer() -> tuple[str, str | None]:
             place = self.find(path)
-            question = self.question(place)
-            return (self.accept(place, path), None) if agreed else question
+            (check_installer if place.suffix.lower() == ".msi" else check_program)(place)
+            question = self.offer()
+            return question if question and not agreed else (self.accept(place, path), None)
         self.answer(path, answer)
 
     def open_installed(self, chosen: object) -> None:
@@ -182,13 +184,9 @@ class OwnerWindows:
             text, action = "Não consegui abrir este programa.", None
         self.announce(path, text, action)
 
-    def question(self, place: Path) -> tuple[str, str]:
-        """What the owner agrees to; refuses with the reason when it cannot open."""
-        (check_installer if place.suffix.lower() == ".msi" else check_program)(place)
-        return self.offer()
-
-    def offer(self) -> tuple[str, str]:
-        """What the next step is, on this computer and now."""
+    def offer(self) -> tuple[str, str] | None:
+        """What the owner has to agree to first, on this computer and now; refuses
+        with the reason when no program can open."""
         if self.engine is None:
             raise Refused("O suporte a programas do Windows ainda não foi publicado para o OrdaX.")
         if not self.area_file or not self.takes_turns:
@@ -198,8 +196,7 @@ class OwnerWindows:
         if self.is_open():
             raise Refused(f"“{self.title}” está aberto. Feche-o antes de abrir outro programa do Windows.")
         if self.engine.has_engine():
-            return ("O OrdaX não verifica programas do Windows. Abra só se você confia em quem fez este. "
-                    f"Ele pode usar a internet e só grava em “{SHARED}”.", "Abrir")
+            return None
         missing = self.engine.missing_room()
         if missing:
             raise Refused("Não há espaço neste disco para o suporte a programas do Windows. "
@@ -212,7 +209,8 @@ class OwnerWindows:
         if not self.engine.has_engine():
             return self.fetch(path)
         self._launch(place.stem, path, f"{HOST_FILES}/{place.relative_to(self.files)}")
-        return "Abrindo… a primeira vez pode levar alguns minutos."
+        return ("Abrindo… O OrdaX não verifica programas do Windows: se você não confia em quem fez este, feche-o. "
+                f"Ele pode usar a internet e só grava em “{SHARED}”.")
 
     def fetch(self, path: str | None) -> str:
         self.fetching = True

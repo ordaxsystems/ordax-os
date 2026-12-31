@@ -175,10 +175,9 @@ class OwnerWindowsTests(unittest.TestCase):
         self.assertEqual([command[-1] for command in self.commands], [""])
         self.commands.clear()
         self.process.closed.clear()
-        text, action = self.ask(windows)
-        self.assertIn("não verifica programas", text)
-        self.assertEqual(action, "Abrir")
-        self.assertIn("Abrindo", self.ask(windows, agreed=True)[0])
+        text, action = self.ask(windows)  # one "Abrir" is enough
+        self.assertRegex(text, "Abrindo.*não verifica programas")
+        self.assertIsNone(action)
         self.assertEqual(self.told[-1]["open"], "jogo")
         self.assertEqual(self.commands[0][-1], "/state/ordax/home/Downloads/jogo.exe")
         self.assertEqual(self.commands[0][-4], "/state/ordax/home/Documentos/Programas do Windows")
@@ -225,16 +224,13 @@ class OwnerWindowsTests(unittest.TestCase):
                 self.turn()
             self.assertEqual("com um erro" in self.told[-1]["text"], not owner_closes)
 
-    def test_an_msi_opens_with_the_same_question_when_it_is_one(self):
+    def test_an_msi_opens_the_same_way_when_it_is_one(self):
         windows = self.ready()
         package = self.files / "Downloads/Meu app.MSI"
         package.write_bytes(program())
         self.assertIn("não é um instalador", self.ask(windows, "/Downloads/Meu app.MSI", True)[0])
         package.write_bytes(OLE + bytes(504))
-        text, action = self.ask(windows, "/Downloads/Meu app.MSI")
-        self.assertEqual((action, self.commands), ("Abrir", []))
-        self.assertIn("não verifica programas", text)
-        self.ask(windows, "/Downloads/Meu app.MSI", True)
+        self.assertIn("Abrindo", self.ask(windows, "/Downloads/Meu app.MSI")[0])
         self.assertEqual(self.commands[0][-1], "/state/ordax/home/Downloads/Meu app.MSI")
         self.assertEqual(self.told[-1]["open"], "Meu app")
 

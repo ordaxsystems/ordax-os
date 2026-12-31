@@ -50,15 +50,16 @@ export function placeOwnerPanels(windowRef, root) {
   postNativeHostMessage(windowRef, { type: "owner-panel.place", x, y: 0, width: right - x, height: bottom });
 }
 
-/** Windows programs, for Files: one question, one agreement, and the answers. */
+/** Windows programs, for Files: it opens, or the host says what it needs first. */
 export function createWindowsPrograms(windowRef) {
   if (!hasNativeHostBridge(windowRef)) return null;
+  const send = (type) => (path) => {
+    placeOwnerPanels(windowRef, windowRef.document);
+    postNativeHostMessage(windowRef, { type, path });
+  };
   return Object.freeze({
-    ask: (path) => postNativeHostMessage(windowRef, { type: "owner-windows.ask", path }),
-    open(path) {
-      placeOwnerPanels(windowRef, windowRef.document);
-      postNativeHostMessage(windowRef, { type: "owner-windows.open", path });
-    },
+    ask: send("owner-windows.ask"),
+    open: send("owner-windows.open"),
     subscribe(listener) {
       const onHostEvent = ({ detail }) => {
         if (detail?.type === "owner-windows.state" && detail.path) listener(detail);
