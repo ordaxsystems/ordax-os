@@ -788,6 +788,36 @@ owner_usb_writable_aliases_restored() {
     return 0
 }
 
+# Turning off ends every program, also the ones no service of OrdaX looks
+# after (a site being previewed, a job left running). The helper names who
+# still writes to the disk: asked to end, made to end 3 seconds later. Fails
+# when it named nobody, so the refusal stays for causes that are not a program.
+owner_usb_end_disk_writers() {
+    writers=$(/bin/busybox sed -n 's/^ordax-usb-mountattr: possible writer pid=\([0-9][0-9]*\) .*/\1/p' "$OWNER_USB_HELPER_ERROR" | /bin/busybox sort -u)
+    ended=1
+    for signal in TERM KILL; do
+        waited=0
+        for writer in $writers; do
+            case "$writer" in 1|"$$"|"$PPID") continue ;; esac
+            ended=0
+            kill -0 "$writer" 2>/dev/null || continue
+            log "still writing to the disk at power-off: $signal to pid $writer ($(/bin/busybox head -c 80 "/proc/$writer/cmdline" 2>/dev/null | /bin/busybox tr '\0' ' '))"
+            kill "-$signal" "$writer" 2>/dev/null || true
+        done
+        while [ "$waited" -lt 3 ]; do
+            alive=0
+            for writer in $writers; do
+                case "$writer" in 1|"$$"|"$PPID") continue ;; esac
+                ! supervisor_process_active "$writer" || alive=1
+            done
+            [ "$alive" -eq 1 ] || return "$ended"
+            /bin/busybox sleep 1
+            waited=$((waited + 1))
+        done
+    done
+    return "$ended"
+}
+
 owner_usb_seal_root_for_power() {
     OWNER_USB_ROOT_SOURCE=""
     OWNER_USB_WRITABLE_ALIASES=""
@@ -803,18 +833,21 @@ owner_usb_seal_root_for_power() {
     OWNER_USB_ROOT_SOURCE=$device
     # First close every writable VFS alias, then seal the ext4 journal.
     # The real Owner QEMU ACPI proof observed EBUSY on the superblock while
-    # writable bind aliases were still present. Do not retry or bypass EBUSY:
-    # the caller restores only the aliases captured above and refuses power.
+    # writable bind aliases were still present. EBUSY is never bypassed: the
+    # programs that cause it are ended, or the caller restores only the
+    # aliases captured above and refuses power.
     # The native static Owner helper uses mount_setattr for VFS aliases
     # and mount(2) for the superblock, never BusyBox, mtab or a fallback.
     # Diagnostic stderr stays in the volatile /run Guardian log.
     for target in $OWNER_USB_WRITABLE_ALIASES; do
         OWNER_USB_SEAL_FAILURE_STAGE=alias-remount
+        rounds=4 # the helper names at most 24 open files at a time
         : >"$OWNER_USB_HELPER_ERROR" || return 1
-        /usr/local/bin/ordax-usb-mountattr alias-ro "$target" >>"$GUARDIAN_LOG" 2>"$OWNER_USB_HELPER_ERROR" || {
+        until /usr/local/bin/ordax-usb-mountattr alias-ro "$target" >>"$GUARDIAN_LOG" 2>"$OWNER_USB_HELPER_ERROR"; do
             /bin/busybox cat "$OWNER_USB_HELPER_ERROR" >>"$GUARDIAN_LOG" 2>&1 || true
-            return 1
-        }
+            rounds=$((rounds - 1))
+            [ "$rounds" -gt 0 ] && owner_usb_end_disk_writers || return 1
+        done
     done
     OWNER_USB_SEAL_FAILURE_STAGE=superblock-remount
     : >"$OWNER_USB_HELPER_ERROR" || return 1
