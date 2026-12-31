@@ -3,7 +3,7 @@
 # floating.sh DIR_WITH_CAGE_AND_WLROOTS PICTURES_DIR
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); D=$(realpath "$1"); W=$(mktemp -d); mkdir -p "$2"; PICTURES=$(realpath "$2")
-bash "$HERE/build-hand.sh" "$W"
+"$HERE/build-hand.sh" "$W"
 export XDG_RUNTIME_DIR=$W WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 LD_LIBRARY_PATH=$D LC_ALL=C.UTF-8
 export ORDAX_AREA_APP_ID=red,green ORDAX_AREA_FLOATING=green ORDAX_AREA_FILE=$W/area ORDAX_AREA_KEYS=$W/keys
 mkfifo "$W/keys"; : >"$W/told"
