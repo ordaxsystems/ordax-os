@@ -27,9 +27,9 @@ hand() { "$W/hand" "$@"; }
 see() { sleep 1; grim "$PICTURES/$1.png"; }
 printf '0 0 1280 680 green\n' >"$W/area"
 sleep 6; see opened                                                   # 600x400 in the middle: 340,140
-hand "to 500 153" down "to 510 160" "to 300 60" "to 290 53" up; see moved       # 130,40
-hand "to 500 53" down "to 500 300" "to 500 719" up; see bottom        # it stops at the area: 130,280
-hand "to 500 293" down "to 500 200" "to 500 53" up; see back          # 130,40
+hand "to 500 153" down "wait 300" "to 510 160" "to 300 60" "to 290 53" up; see moved       # 130,40
+hand "to 500 53" down "wait 300" "to 500 300" "to 500 719" up; see bottom        # it stops at the area: 130,280
+hand "to 500 293" down "wait 300" "to 500 200" "to 500 53" up; see back          # 130,40
 hand "to 691 53" down up; see maximized                               # the button before the last
 wtype -k F11; see restored
 wtype -k F11; see by-key
