@@ -6,6 +6,7 @@ const kinds = {
   "abrir o YouTube": ["open-site", "https://www.youtube.com/"],
   "Abre o youtube pra mim": ["open-site", "https://www.youtube.com/"],
   "quero ver a netflix": ["open-site", "https://www.netflix.com/"],
+  "abre o telegram": ["open-site", "https://web.telegram.org/"],
   "entra no github.com/ordaxsystems/OrdaX": ["open-site", "https://github.com/ordaxsystems/OrdaX"],
   "OrdaX, abre o gmail por favor": ["open-site", "https://mail.google.com/"],
   "Abra o navegador na página do Google": ["open-site", "https://www.google.com/"],

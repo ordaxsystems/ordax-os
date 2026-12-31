@@ -24,6 +24,7 @@ export const SITES = Object.freeze({
   whatsapp: "https://web.whatsapp.com/",
   "whatsapp web": "https://web.whatsapp.com/",
   zap: "https://web.whatsapp.com/",
+  telegram: "https://web.telegram.org/",
   instagram: "https://www.instagram.com/",
   facebook: "https://www.facebook.com/",
   netflix: "https://www.netflix.com/",
