@@ -42,7 +42,7 @@ foot -a green -w 300x200 -o colors-dark.background=00ffff -o csd.preferred=clien
 SECOND=$!; sleep 2; see dialog                                        # 300x200 in the middle: 490,240, over the first
 hand "to 200 300" down up; see first-in-front
 hand "to 720 400" down up; kill $SECOND; see dialog-closed
-"$W/early" & SECOND=$!; see early                                    # the whole area, asked for before its first picture
+"$W/early" & SECOND=$!; see early                                    # the whole screen, asked for before its first picture
 kill $SECOND; see early-closed
 # By its edges, 5 wide in this program; the other side stays.
 hand "to 727 240" down "wait 300" "to 780 240" "to 827 240" up; see wider           # 700 wide
