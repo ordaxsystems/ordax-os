@@ -10,6 +10,7 @@ engine is a stand-in, this computer's own /usr with small scripts as programs.
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 from pathlib import Path
 import shutil
@@ -190,7 +191,7 @@ def prove_planted_programs(computer: Computer) -> None:
         plant(link, target)
         code, seen = computer.start("windows", computer.downloads / program)
         assert code != 0 and not seen, f"{program} opened through a link"
-        assert "symbolic links" in computer.log or "Not a directory" in computer.log, computer.log
+        assert any(f"[Errno {number}]" in computer.log for number in (errno.ELOOP, errno.ENOTDIR)), computer.log
 
 
 def prove_rooms_apart(computer: Computer) -> None:
