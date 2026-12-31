@@ -458,7 +458,7 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual((values["WINEPREFIX"], values["LANG"]), ("/home/ordax/windows", "pt_BR.UTF-8"))
         self.assertNotIn("FORGE_HOME", values)
 
-    def test_the_disk_is_prepared_once_for_each_engine_and_without_a_screen(self):
+    def test_the_disk_is_prepared_once_for_each_engine(self):
         with tempfile.TemporaryDirectory() as folder:
             inf = Path(folder, "wine.inf")
             inf.touch()
@@ -467,20 +467,19 @@ class LaunchTests(unittest.TestCase):
             codes = [1, 0, 0, 0]
 
             def run(command: list[str], values: dict[str, str]) -> int:
-                ran.append((command[-1], bool(values)))
+                ran.append(command[-1])
                 Path(folder, ".update-timestamp").write_text("3\r\n")  # Wine writes it when it begins
                 return len(ran)
 
             with mock.patch.multiple(windows_launch, PREFIX=folder, WINE_INF=str(inf), run=run,
                                      wait_for=lambda _child: codes.pop(0) if codes else 0):
-                values = {"WAYLAND_DISPLAY": "wayland-0", "XDG_RUNTIME_DIR": "/run/user"}
-                self.assertEqual(windows_launch.prepare(values), 1)
-                self.assertEqual(windows_launch.prepare(values), 0)
-                self.assertEqual(windows_launch.prepare(values), 0)
-                self.assertEqual(ran, [("--init", False), ("-w", False), ("-u", False), ("-w", False)])
+                self.assertEqual(windows_launch.prepare({}), 1)
+                self.assertEqual(windows_launch.prepare({}), 0)
+                self.assertEqual(windows_launch.prepare({}), 0)
+                self.assertEqual(ran, ["--init", "-w", "-u", "-w"])
                 os.utime(inf, (4, 4))
-                windows_launch.prepare(values)
-                self.assertEqual(ran[4], ("--init", False))
+                windows_launch.prepare({})
+                self.assertEqual(ran[4], "--init")
                 os.unlink(f"{folder}/.ordax-ready")
                 os.mkfifo(f"{folder}/.ordax-ready")
                 self.assertEqual(windows_launch.note(".ordax-ready"), "")

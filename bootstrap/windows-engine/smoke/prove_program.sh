@@ -28,11 +28,13 @@ shared="$W/files/Documentos/Programas do Windows"
 cage -- foot -o colors.background=0000ff sleep 900 >"$W/cage.log" 2>&1 & CAGE=$!
 trap 'kill $CAGE 2>/dev/null || true' EXIT
 for _ in $(seq 20); do [ -S "$W/run/wayland-0" ] && break; sleep 0.5; done
-# C: is made without a screen, once: no window of Wine's for anyone to wait at.
+# C: is made unseen, once: no window of Wine's for anyone to wait at.
 prepare() { python3 -I "$LAUNCH" "$IMAGE" "$W/state/home" "$shared" "$W/run" /usr/share/fonts "" >"$W/$1.log" 2>&1; }
+picture() { WAYLAND_DISPLAY=wayland-0 grim -t ppm - | sha256sum; }
+sleep 3; before=$(picture); (while sleep 0.3; do picture; done) >"$W/screens" & WATCH=$!
 start=$(date +%s%N); prepare first || { tail -40 "$W/first.log" >&2; exit 1; }
 echo "C: ready after $((($(date +%s%N) - start) / 1000000)) ms"
-if grep -a "waylanddrv" "$W/first.log"; then echo "the screen was used to make C:" >&2; exit 1; fi
+kill $WATCH; [ "$(sort -u "$W/screens")" = "$before" ] || { echo "something showed up while C: was made" >&2; exit 1; }
 start=$(date +%s%N); prepare again; again=$((($(date +%s%N) - start) / 1000000)); echo "again: $again ms"
 [ "$again" -lt 5000 ] && [ "$(cat "$W/state/home/windows/.ordax-ready")" = "$RELEASE" ]
 for bits in 64 32; do

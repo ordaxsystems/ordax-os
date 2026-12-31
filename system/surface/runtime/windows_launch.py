@@ -158,17 +158,15 @@ def note(name: str) -> str:
 
 
 def prepare(values: dict[str, str]) -> int:
-    """C: made, or brought up to date after a new engine: a minute or more. Wine
-    does it by itself at the first program, under a window of its own; without a
-    screen there is no window. The last note is ours: one cut short starts again."""
+    """C: made, or brought up to date after a new engine: a minute or more, unseen
+    (the engine's Wine has no window for it). Wine notes the release when it
+    begins; the last note is ours, so that one cut short starts again."""
     release = str(int(os.stat(WINE_INF).st_mtime))
     updated = note(".update-timestamp") == release
     if updated and note(".ordax-ready") == release:
         return 0
-    # Without the name alone it would still be found under its usual one.
-    unseen = {name: value for name, value in values.items() if name not in ("WAYLAND_DISPLAY", "XDG_RUNTIME_DIR")}
-    code = wait_for(run([WINE, "wineboot", "-u" if updated else "--init"], unseen))
-    wait_for(run([WINESERVER, "-w"], unseen))
+    code = wait_for(run([WINE, "wineboot", "-u" if updated else "--init"], values))
+    wait_for(run([WINESERVER, "-w"], values))
     if code == 0:
         with contextlib.suppress(OSError):
             os.unlink(f"{PREFIX}/.ordax-ready")
@@ -196,11 +194,11 @@ def live(command: list[str] | None, fine: set[int]) -> int:
         os._exit(143)
 
     signal.signal(signal.SIGTERM, stop)
-    ready = prepare(values)
-    if command is None:
-        return min(abs(ready), 125)
     # "any" is for the proof (smoke/prove_program.sh): the processor counts as a card.
     values["WINEDLLPATH"] = direct3d(values, os.environ.get("ORDAX_WINDOWS_CARD", ""))
+    ready = prepare(values)  # C: gets a place for each library that is found now
+    if command is None:
+        return min(abs(ready), 125)
     code = wait_for(run(command, values))
     # An installer starts the real program and leaves: the room stays for it.
     wait_for(run([WINESERVER, "-w"], values))

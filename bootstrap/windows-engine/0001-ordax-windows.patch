@@ -136,6 +136,25 @@ exists take the new colours when the engine changes.
      wl_display_flush(process_wayland.wl_display);
      return ret;
  }
+--- a/programs/wineboot/wineboot.c
++++ b/programs/wineboot/wineboot.c
+@@ -1663,7 +1663,7 @@
+ 
+         if ((process = start_rundll32( inf_path, L"PreInstall", IMAGE_FILE_MACHINE_TARGET_HOST )))
+         {
+-            HWND hwnd = show_wait_window();
++            /* No window: the desktop prepares C: before a program needs it. */
+             for (;;)
+             {
+                 if (process)
+@@ -1684,7 +1684,6 @@
+                     process = start_rundll32( inf_path, L"Wow64Install", machines[count].Machine );
+                 count++;
+             }
+-            DestroyWindow( hwnd );
+         }
+         install_root_pnp_devices();
+         update_user_profile();
 --- a/loader/wine.inf.in
 +++ b/loader/wine.inf.in
 @@ -1005,6 +1005,7 @@
