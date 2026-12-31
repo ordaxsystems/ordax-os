@@ -15,10 +15,13 @@ import os
 import stat
 import threading
 import time
+import zipfile
+import zlib
 
 import owner_activity
 import owner_ask_notes
 import owner_dev_apps
+import owner_documents
 import owner_external_disks
 
 TEMPORARY = ".ordax-copiando"
@@ -32,6 +35,7 @@ ENDS_THE_COPY = (errno.ENOSPC, errno.EIO, errno.EROFS, errno.ENODEV, errno.ENXIO
 # A worn disk has spots that no longer read. Each costs one file, not the copy;
 # this many in a row mean the disk itself is gone.
 UNREADABLE = 25
+MAX_ENTRIES = 50000
 _FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
@@ -95,11 +99,19 @@ class DiskCopy:
         else:
             os.unlink(name, dir_fd=parent)
 
+    def unpack(self, path: object) -> None:
+        """Opens a .zip into a new folder beside it. The .zip stays as it was."""
+        from native_host_server import valid_logical_file_path
+        if not valid_logical_file_path(path) or not path.lower().endswith(".zip"):
+            raise ValueError("invalid archive")
+        parent, _slash, name = path.rpartition("/")
+        self._begin(parent or "/", name, parent or "/", self._unpacked, unpack=True)
+
     def save_mine(self, folder: str) -> None:
         """The owner's folders and notes, whole, into a new folder of that disk."""
         self._begin("/", f"Cópia do OrdaX {time.strftime('%Y-%m-%d')}", f"/{folder}", self._mine)
 
-    def _begin(self, parent: str, name: str, target: str, work) -> None:
+    def _begin(self, parent: str, name: str, target: str, work, **more) -> None:
         from native_host_server import open_user_directory
         with self.lock:
             if self.state and self.state["state"] == "running":
@@ -113,7 +125,7 @@ class DiskCopy:
             self.stop.clear()
             self.unreadable = 0
             self.at_home = owner_external_disks.folder(target.split("/")[1]) is None
-            self.state = {"name": name, "to": target, "bytes": 0, "skipped": 0, "state": "running"}
+            self.state = {"name": name, "to": target, "bytes": 0, "skipped": 0, "state": "running", **more}
             threading.Thread(target=self._run, args=(work, source, name, place), name="ordax-disk-copy", daemon=True).start()
 
     def _run(self, work, source: int, name: str, place: int) -> None:
@@ -127,6 +139,8 @@ class DiskCopy:
             outcome = "stopped"
         except Kept:
             outcome = "kept"
+        except owner_documents.Unreadable as error:
+            outcome = str(error)
         except OSError as error:
             outcome = {errno.ENOSPC: "full", errno.EFBIG: "too-big"}.get(error.errno, "failed")
         finally:
@@ -172,6 +186,63 @@ class DiskCopy:
             os.fsync(there)
         finally:
             os.close(there)
+
+    def _unpacked(self, source: int, name: str, place: int) -> None:
+        from native_host_server import valid_file_name
+        with open(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=source), "rb") as handle, \
+                owner_documents.open_zip(handle) as bundle:
+            entries = bundle.infolist()
+            if len(entries) > MAX_ENTRIES:
+                raise owner_documents.Unreadable("big")
+            if any(entry.flag_bits & 1 for entry in entries):
+                raise owner_documents.Unreadable("locked")
+            room = os.fstatvfs(place)
+            if sum(entry.file_size for entry in entries) > room.f_bavail * room.f_frsize - (KEEP_FREE if self.at_home else 0):
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+            folder = self._free_name(place, name[:-4].strip(" .") or "Arquivos")
+            os.mkdir(folder, 0o700, dir_fd=place)
+            top = os.open(folder, _FOLDER, dir_fd=place)
+            try:
+                for entry in entries:
+                    written = owner_documents.entry_name(entry)
+                    parts = [part for part in written.split("/") if part not in ("", ".")]
+                    # A name may try to land outside the new folder: it is left out.
+                    if not parts or written.startswith("/") or owner_documents.is_link(entry) \
+                            or not all(valid_file_name(part) for part in parts):
+                        self.state["skipped"] += bool(parts)
+                        continue
+                    try:
+                        self._entry(bundle, entry, top, parts, written.endswith("/"))
+                    except OSError as error:
+                        if error.errno in ENDS_THE_COPY:
+                            raise
+                        self.state["skipped"] += 1
+                os.fsync(top)
+            finally:
+                os.close(top)
+
+    def _entry(self, bundle: zipfile.ZipFile, entry: zipfile.ZipInfo, top: int, parts: list[str], folder: bool) -> None:
+        if self.stop.is_set():
+            raise Stopped
+        here = os.dup(top)
+        try:
+            for part in parts if folder else parts[:-1]:
+                try:
+                    os.mkdir(part, 0o700, dir_fd=here)
+                except FileExistsError:
+                    pass
+                inside = os.open(part, _FOLDER, dir_fd=here)
+                os.close(here)
+                here = inside
+            if folder:
+                return
+            try:
+                with bundle.open(entry) as packed:
+                    self._store(lambda: packed.read(STEP), here, parts[-1])
+            except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as error:
+                raise OSError(errno.EBADMSG, "damaged entry") from error
+        finally:
+            os.close(here)
 
     @staticmethod
     def _free_name(place: int, name: str) -> str:
@@ -225,35 +296,39 @@ class DiskCopy:
         return chunk
 
     def _file(self, source: int, name: str, place: int, new_name: str) -> None:
-        from native_host_server import _renameat2_noreplace
         reading = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=source)
         try:
-            writing = os.open(TEMPORARY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC,
-                              0o600, dir_fd=place)
-            try:
-                try:
-                    steps = 0
-                    while chunk := self._read(reading):
-                        if self.stop.is_set():
-                            raise Stopped
-                        room = os.fstatvfs(writing)
-                        if self.at_home and room.f_bavail * room.f_frsize < KEEP_FREE:
-                            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
-                        view = memoryview(chunk)
-                        while view:
-                            view = view[os.write(writing, view):]
-                        self.state["bytes"] += len(chunk)
-                        steps += 1
-                        if steps % FLUSH_EVERY == 0:
-                            # Keeps the memory free and the progress honest.
-                            os.fdatasync(writing)
-                            owner_activity.mark_copy()
-                    os.fsync(writing)
-                finally:
-                    os.close(writing)
-                _renameat2_noreplace(place, TEMPORARY, new_name)
-            except BaseException:
-                os.unlink(TEMPORARY, dir_fd=place)
-                raise
+            self._store(lambda: self._read(reading), place, new_name)
         finally:
             os.close(reading)
+
+    def _store(self, read, place: int, new_name: str) -> None:
+        """Writes what "read" gives; the file only gets its name once it is whole."""
+        from native_host_server import _renameat2_noreplace
+        writing = os.open(TEMPORARY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC,
+                          0o600, dir_fd=place)
+        try:
+            try:
+                steps = 0
+                while chunk := read():
+                    if self.stop.is_set():
+                        raise Stopped
+                    room = os.fstatvfs(writing)
+                    if self.at_home and room.f_bavail * room.f_frsize < KEEP_FREE:
+                        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+                    view = memoryview(chunk)
+                    while view:
+                        view = view[os.write(writing, view):]
+                    self.state["bytes"] += len(chunk)
+                    steps += 1
+                    if steps % FLUSH_EVERY == 0:
+                        # Keeps the memory free and the progress honest.
+                        os.fdatasync(writing)
+                        owner_activity.mark_copy()
+                os.fsync(writing)
+            finally:
+                os.close(writing)
+            _renameat2_noreplace(place, TEMPORARY, new_name)
+        except BaseException:
+            os.unlink(TEMPORARY, dir_fd=place)
+            raise

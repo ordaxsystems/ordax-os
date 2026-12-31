@@ -5,12 +5,15 @@ import gzip
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 import urllib.error
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -197,6 +200,7 @@ class ForgeTests(unittest.TestCase):
         self.forge = owner_forge.OwnerForge(
             self.panels, tell=lambda ready: self.facts.append(("ready", ready)),
             on_key=lambda key: self.facts.append(("key", key)), on_use=lambda: self.facts.append(("use",)),
+            on_call=lambda call: self.facts.append(("call", call)),
             later=self.later, parts=parts, spawn=self.spawn, environ={"ORDAX_AREA_FILE": str(self.area)})
 
     def spawn(self, command, **_options):
@@ -252,6 +256,34 @@ class ForgeTests(unittest.TestCase):
         self.turn()
         self.assertFalse(self.forge.playing)
 
+    def test_a_waiting_ai_calls_the_owner_in_a_bounded_line(self):
+        self.forge.open()
+        call = {"chama": {"titulo": "Muse está\nesperando você", "texto": "x" * 500, "abrir": "https://a/"}}
+        for line in (json.dumps(call), '{"chama":false}'):
+            self.process.say(line.encode() + b"\n")
+            self.turn()
+        self.assertEqual(self.facts[1:], [("call", {"title": "Muse está esperando você", "message": "x" * 360}), ("call", None)])
+        for line in ('{"chama":true}', '{"chama":{"titulo":"a"}}', '{"chama":{"titulo":1,"texto":"b"}}', '{"chama":{"titulo":"\\n","texto":"b"}}'):
+            self.assertEqual(owner_forge.read_message(line), {}, line)
+        self.process.say(b"")
+
+    def test_it_starts_with_the_desktop_behind_it_unless_the_owner_said_no(self):
+        self.assertTrue(self.forge.start_with_desktop())
+        self.assertFalse(self.area.exists())
+        self.assertNotIn(("front", "forge"), self.facts)
+        self.assertFalse(self.forge.start_with_desktop())
+        self.forge.open()
+        self.assertTrue(self.area.exists())
+        self.process.say(b'{"iniciar":false}\n')
+        self.turn()
+        self.process.say(b"")
+        self.turn()
+        self.process = Pipe()
+        self.assertFalse(self.forge.start_with_desktop())
+        self.forge.handle({"iniciar": True})
+        self.assertTrue(self.forge.start_with_desktop())
+        self.process.say(b"")
+
     def test_when_it_ends_the_desktop_is_back_and_it_can_open_again(self):
         self.forge.open()
         self.process.say(b"")
@@ -295,9 +327,28 @@ class LaunchTests(unittest.TestCase):
         self.assertFalse([name for name in environment if name.startswith("ORDAX_") and name != "ORDAX_FORGE"])
         self.assertEqual(environment["HOME"], "/home/ordax")
 
+    def test_only_what_pages_fetch_again_leaves_the_stick(self):
+        with tempfile.TemporaryDirectory() as folder:
+            partition = Path(folder, "home/.config/Forge/Partitions/ai-x")
+            for name in ("Cache/data", "Code Cache/js", "IndexedDB/db", "Cookies"):
+                path = partition / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("x")
+            bound = []
+            with mock.patch.multiple(forge_launch, CACHE=f"{folder}/run", USER_ID=os.getuid(),
+                                     bind=lambda source, target: bound.append(target)), \
+                    mock.patch.object(forge_launch.os, "chown"), \
+                    mock.patch.object(forge_launch, "memory_available", side_effect=[4 << 30, 9 << 30]):
+                forge_launch.caches_in_memory(f"{folder}/home")
+                self.assertTrue((partition / "Cache/data").exists(), "a small computer keeps them")
+                forge_launch.caches_in_memory(f"{folder}/home")
+            self.assertEqual(sorted(Path(p).name for p in bound), ["Cache", "Code Cache"])
+            self.assertFalse((partition / "Cache/data").exists())
+            self.assertTrue((partition / "IndexedDB/db").exists() and (partition / "Cookies").exists())
+
     def test_the_launcher_starts_the_patched_compositor_only_with_its_checksum(self):
         script = (ROOT / "system/surface/bin/ordax-surface").read_text(encoding="utf-8")
-        body = script[script.index("select_area_compositor() {"):script.index("\nselect_area_compositor\n")]
+        body = script[script.index("prove_compositor() {"):script.index("\nselect_area_compositor\n")]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "state").mkdir()
@@ -307,11 +358,12 @@ class LaunchTests(unittest.TestCase):
             pinned = hashlib.sha256(CAGE).hexdigest()
             (root / "system/surface/runtime/forge-engine.json").write_text(json.dumps({"cageSha256": pinned}))
 
-            def choose(profile: str = "owner-development") -> str:
-                run = body.replace("/bin/busybox chroot", "true").replace("/bin/busybox ", "") + "\nselect_area_compositor\necho $CAGE"
+            def choose(profile: str = "owner-development", broken: str = "") -> str:
+                run = re.sub(r"prove_compositor\(\) \{.*?\n\}", 'prove_compositor() { [ "${1##*/}" != "$BROKEN" ]; }', body, flags=re.S)
+                run = run.replace("/bin/busybox ", "") + "\nselect_area_compositor\necho $CAGE"
                 return subprocess.run(["sh", "-c", run], capture_output=True, text=True, check=True, env={
                     "PATH": "/usr/bin:/bin", "CAGE": "usual", "DISTRIBUTION_PROFILE": profile, "HOST_LOG": f"{folder}/log",
-                    "AREA_CAGE_STATE": f"{folder}/state", "SYSTEM_ROOT": f"{folder}/system", "RUNTIME_ROOT": "/"}).stdout.strip()
+                    "AREA_CAGE_STATE": f"{folder}/state", "SYSTEM_ROOT": f"{folder}/system", "RUNTIME_ROOT": "/", "BROKEN": broken}).stdout.strip()
             patched = "/ordax/state/ordax/forge-app/cage"
             self.assertEqual(choose("stable-mvp"), "usual")
             self.assertEqual([choose(), choose(), choose()], [patched, patched, "usual"])
@@ -319,6 +371,17 @@ class LaunchTests(unittest.TestCase):
             self.assertEqual(choose(), patched)
             cage.write_bytes(b"other")
             self.assertEqual(choose(), "usual")
+            # The one that takes turns comes first and falls back to the engine's own.
+            cage.write_bytes(CAGE)
+            (root / "state/cage.trying").unlink()
+            (root / "state/compositor").write_bytes(b"turns")
+            (root / "system/surface/runtime/compositor.json").write_text(json.dumps({"sha256": hashlib.sha256(b"turns").hexdigest()}))
+            turns = "/ordax/state/ordax/forge-app/compositor"
+            self.assertEqual([choose() for _ in range(5)], [turns, turns, patched, patched, "usual"])
+            # One that cannot run is never given the screen, and nothing is counted against it.
+            (root / "state/cage.trying").unlink()
+            self.assertEqual(choose(broken="compositor"), patched)
+            self.assertNotIn(hashlib.sha256(b"turns").hexdigest(), (root / "state/cage.trying").read_text())
 
 
 if __name__ == "__main__":

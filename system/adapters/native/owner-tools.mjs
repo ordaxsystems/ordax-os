@@ -15,23 +15,85 @@ const TOOLS = Object.freeze([
   },
 ]);
 
+const CHROME_ICON = '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 8h8.5M8.5 14 4.3 6.8M15.5 14l-4.3 7"/>';
+
+const WINDOWS_ICON = '<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 9h18M12 9v10"/>';
+
+const FORGE_TARGET = "forge";
+
+/** Opening the notice of a waiting AI brings Forge, not the Internet app. */
+export function withForge(activation, root) {
+  return Object.freeze({
+    ...activation,
+    publish(value) {
+      const button = value?.appId === "internet" && value.target === FORGE_TARGET ? root.querySelector('[data-owner-tool="browser"]') : null;
+      if (!button) return activation.publish(value);
+      button.click();
+      return value;
+    },
+  });
+}
+
+export function needsChrome(url) {
+  try {
+    return /(^|\.)(youtube\.com|youtu\.be|google\.com|gmail\.com)$/.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Tells the host which part of the desktop is free: a program's window goes there. */
+export function placeOwnerPanels(windowRef, root) {
+  const bar = root.querySelector(".ordax-statusbar")?.getBoundingClientRect?.();
+  if (!bar || bar.width < 200 || bar.top < 150) return;
+  const [x, right, bottom] = [bar.left, bar.right, bar.top].map(Math.round);
+  postNativeHostMessage(windowRef, { type: "owner-panel.place", x, y: 0, width: right - x, height: bottom });
+}
+
+/** Windows programs, for Files: one question, one agreement, and the answers. */
+export function createWindowsPrograms(windowRef) {
+  if (!hasNativeHostBridge(windowRef)) return null;
+  return Object.freeze({
+    ask: (path) => postNativeHostMessage(windowRef, { type: "owner-windows.ask", path }),
+    open(path) {
+      placeOwnerPanels(windowRef, windowRef.document);
+      postNativeHostMessage(windowRef, { type: "owner-windows.open", path });
+    },
+    subscribe(listener) {
+      const onHostEvent = ({ detail }) => {
+        if (detail?.type === "owner-windows.state" && detail.path) listener(detail);
+      };
+      windowRef.addEventListener("ordax-browser-host", onHostEvent);
+      return () => windowRef.removeEventListener("ordax-browser-host", onHostEvent);
+    },
+  });
+}
+
 // Dock buttons for the host's Owner Development windows. The host announces
 // them, so profiles without those windows never show a dead button.
-export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "UTC", openApp = () => false } = {}) {
+export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "UTC", openApp = () => false, notify = () => {} } = {}) {
   if (!hasNativeHostBridge(windowRef)) return () => {};
   const send = (message) => postNativeHostMessage(windowRef, message);
   let visible = null;
   // Forge is the browser as soon as it is on this machine; until then the
   // Internet app stays exactly as it was.
   let forgeReady = false;
+  // Google's login only works in Chrome, so its pages open there when it is here.
+  let chrome = { available: false, ready: false, percent: null, failed: false };
 
   // The tools open over the area between the sidebar and the taskbar, so the
   // clock, the volume and the other apps stay within reach.
-  const place = () => {
-    const bar = root.querySelector(".ordax-statusbar")?.getBoundingClientRect?.();
-    if (!bar || bar.width < 200 || bar.top < 150) return;
-    const [x, right, bottom] = [bar.left, bar.right, bar.top].map(Math.round);
-    send({ type: "owner-panel.place", x, y: 0, width: right - x, height: bottom });
+  const place = () => placeOwnerPanels(windowRef, root);
+  const createButton = (tool, onClick) => {
+    const button = windowRef.document.createElement("button");
+    button.type = "button";
+    button.className = "ordax-dock-shortcut";
+    button.dataset.ownerTool = tool.id;
+    button.title = tool.label;
+    button.setAttribute("aria-label", tool.label);
+    button.innerHTML = `<span class="ordax-rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${tool.icon}</svg></span><span>${tool.label}</span>`;
+    button.addEventListener("click", onClick);
+    return button;
   };
   const openTool = (message) => {
     place();
@@ -40,10 +102,80 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
 
   const openForge = (url = null) => openTool(url === null ? { type: "owner-forge.open" } : { type: "owner-forge.open", url });
 
+  const openChrome = (url = null) => openTool(url === null ? { type: "owner-chrome.open" } : { type: "owner-chrome.open", url });
+  const drawChrome = () => {
+    const dock = root.querySelector(".ordax-dock-shortcuts");
+    let button = dock?.querySelector('[data-owner-tool="chrome"]');
+    if (!dock || (!chrome.available && !button)) return;
+    if (!button) {
+      button = createButton({ id: "chrome", label: "Chrome", icon: CHROME_ICON }, () => openChrome());
+      dock.append(button);
+    }
+    button.hidden = !chrome.available;
+    const text = chrome.percent !== null ? `Chrome ${chrome.percent}%` : chrome.failed ? "Chrome: tentar de novo" : "Chrome";
+    button.lastElementChild.textContent = text;
+    button.title = chrome.ready ? "Chrome" : chrome.percent !== null ? "Baixando o Chrome do Google"
+      : chrome.failed ? "O Chrome não pôde ser baixado. Confira a internet e o espaço, e clique de novo"
+        : "Baixar o Chrome do Google (150 MB) para entrar no YouTube e no Google";
+    button.setAttribute("aria-label", button.title);
+  };
+
+  // A Windows program has a button only while it is open.
+  const drawWindows = (title) => {
+    const dock = root.querySelector(".ordax-dock-shortcuts");
+    let button = dock?.querySelector('[data-owner-tool="windows"]');
+    if (!dock || (!title && !button)) return;
+    if (!button) {
+      button = createButton({ id: "windows", label: title, icon: WINDOWS_ICON }, () => openTool({ type: "owner-windows.show" }));
+      dock.append(button);
+    }
+    button.hidden = !title;
+    if (!title) return;
+    button.lastElementChild.textContent = title;
+    button.title = title;
+    button.setAttribute("aria-label", title);
+  };
+
+  // An AI in Forge stopped and waits for the owner: its button blinks until Forge comes to the front.
+  let calling = false;
+  const drawCall = () => {
+    for (const button of root.querySelectorAll?.('[data-shelf="internet"], [data-owner-tool="browser"]') ?? []) button.dataset.calling = String(calling);
+  };
+  const onCall = (call) => {
+    calling = Boolean(call) && visible !== "forge"; // in front, Forge itself shows who is waiting
+    drawCall();
+    if (calling) notify({ sourceId: "owner-forge", level: "warning", title: call.title, message: call.message, destination: { appId: "internet", target: FORGE_TARGET } });
+  };
+
   const onHostEvent = (event) => {
+    if (event?.detail?.type === "owner-screen.watched") {
+      if (event.detail.watched === true) {
+        notify({ sourceId: "owner-screen", level: "info", title: "Esta tela está aberta no seu celular", message: "Você pode ver e mexer daqui pelo Forge do celular. Para impedir, abra Acesso remoto." });
+      }
+      return;
+    }
+    if (event?.detail?.type === "owner-forge.call") {
+      onCall(event.detail.call);
+      return;
+    }
+    if (event?.detail?.type === "owner-windows.state") {
+      drawWindows(event.detail.open);
+      return;
+    }
+    if (event?.detail?.type === "owner-chrome.state") {
+      const { available, ready, percent, failed } = event.detail;
+      chrome = { available: available === true, ready: ready === true, percent: Number.isInteger(percent) ? percent : null, failed: failed === true };
+      drawChrome();
+      return;
+    }
     if (event?.detail?.type === "owner-forge.state") {
       forgeReady = event.detail.ready === true;
       if (root.dataset) root.dataset.forgeBrowser = String(forgeReady);
+      return;
+    }
+    if (event?.detail?.type === "owner-key") {
+      if (event.detail.key === "menu") root.querySelector("[data-launcher-toggle]")?.click();
+      if (event.detail.key === "files") root.querySelector('[data-owner-tool="files"]')?.click();
       return;
     }
     if (event?.detail?.type === "owner-forge.key") {
@@ -54,6 +186,10 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     }
     if (event?.detail?.type === "owner-panel.state") {
       visible = event.detail.visible ?? null;
+      if (visible === "forge" && calling) {
+        calling = false;
+        drawCall();
+      }
       const shell = root.querySelector?.("[data-ordax-shell]");
       if (shell?.dataset) shell.dataset.ownerFront = visible ?? "";
       for (const button of root.querySelectorAll?.('[data-shelf="internet"]') ?? []) button.dataset.front = String(visible === "forge");
@@ -67,14 +203,7 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     if (!dock) return;
     for (const tool of TOOLS) {
       if (dock.querySelector(`[data-owner-tool="${tool.id}"]`)) continue;
-      const button = windowRef.document.createElement("button");
-      button.type = "button";
-      button.className = "ordax-dock-shortcut";
-      button.dataset.ownerTool = tool.id;
-      button.title = tool.label;
-      button.setAttribute("aria-label", tool.label);
-      button.innerHTML = `<span class="ordax-rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${tool.icon}</svg></span><span>${tool.label}</span>`;
-      button.addEventListener("click", () => {
+      dock.append(createButton(tool, () => {
         if (tool.id === "browser" && forgeReady) return openForge();
         // The full app replaces the emergency window as soon as it is here.
         if (openApp(tool.id === "browser" ? "internet" : tool.id)) {
@@ -82,9 +211,9 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
           return;
         }
         openTool(tool.id === "files" ? { type: tool.command, target: "", timeZone: getTimeZone() } : { type: tool.command });
-      });
-      dock.append(button);
+      }));
     }
+    drawChrome();
   };
   // Documentos, Imagens and Downloads belong to the Files app. While it is not
   // installed (absent from the launcher) they opened nothing at all.
@@ -103,9 +232,10 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
   };
   // The assistant opens sites; whoever takes this event is the browser.
   const onOpenSite = (event) => {
-    if (!forgeReady) return;
+    const inChrome = chrome.ready && needsChrome(event.detail.url);
+    if (!inChrome && !forgeReady) return;
     event.preventDefault();
-    openForge(event.detail.url);
+    (inChrome ? openChrome : openForge)(event.detail.url);
   };
   // Anything else the owner opens belongs in front; a popover from the tray
   // only borrows the place and gives it back when it closes.

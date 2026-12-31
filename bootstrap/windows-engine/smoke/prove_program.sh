@@ -26,5 +26,12 @@ for bits in 64 32; do
     grep -qx "bits=$bits windows=x86_64 own-file-writable=0" <(tr -d '\r' <"$shared/prova.txt")
     python3 "$HERE/green.py" "$PICTURES/prova$bits.png"
 done
+# Asked to stop, it takes everything of Wine with it.
+python3 -I "$LAUNCH" "$IMAGE" "$W/state/home" "$shared" "$W/run" /usr/share/fonts "$W/files/Downloads/prova64.exe" \
+    >"$W/stopped.log" 2>&1 & APP=$!
+sleep 6; pgrep -f wineserver >/dev/null || { echo "Wine did not start" >&2; cat "$W/stopped.log" >&2; exit 1; }
+start=$(date +%s%N); kill $APP; code=0; wait $APP || code=$?
+echo "stopped with $code after $((($(date +%s%N) - start) / 1000000)) ms"
+if pgrep -af 'wineserver|prova64|winedevice|explorer.exe'; then echo "something of Wine is still running" >&2; exit 1; fi
 grep -v fixme "$W/wine32.log" | cut -c1-200 | head -20 || true
 du -sh "$W/state/home"

@@ -35,7 +35,7 @@ AREA_VARIABLE = "ORDAX_AREA_FILE"
 SCHEMA = "ordax.forge-engine/1"
 URL_START = "https://github.com/ordaxsystems/ordax-os/releases/download/"
 RETRY_SECONDS = (60, 300, 1800)
-CHECK_SECONDS = 6 * 3600
+CHECK_SECONDS = 3600  # a small question when nothing changed (If-None-Match)
 DEVICE_FILE = Path("/ordax/state/ordax/forge/device.json")
 MAX_APP_BYTES = 8 << 20
 MAX_APP_OPEN_BYTES = 64 << 20
@@ -219,26 +219,31 @@ class Parts:
         os.replace(part, self.state / "cage")
 
 
-def write_area(path: str, area: dict | None) -> None:
+def write_area(path: str, area: dict | None, app_id: str | None = None) -> None:
+    """Without a name the compositor means Forge. Whoever leaves takes away only its own turn."""
     if area is None:
         try:
-            os.unlink(path)
+            with open(path, encoding="ascii") as handle:
+                turn = handle.read().split()[4:]
+            if turn == ([app_id] if app_id else []):
+                os.unlink(path)
         except FileNotFoundError:
             pass
         return
     with open(f"{path}.new", "w", encoding="ascii") as handle:
-        handle.write("{x} {y} {width} {height}\n".format(**area))
+        handle.write(" ".join([*(str(area[key]) for key in ("x", "y", "width", "height")), *([app_id] if app_id else [])]) + "\n")
     os.replace(f"{path}.new", path)
 
 
 class ForgePanel:
     """An owner panel whose window belongs to another process."""
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, app_id: str | None = None) -> None:
         self.path = path
+        self.app_id = app_id
         self.area: dict | None = None
         self.visible = False
-        write_area(path, None)
+        write_area(path, None, app_id)
 
     def put(self, area: dict) -> None:
         self.area = dict(area)
@@ -249,10 +254,17 @@ class ForgePanel:
         self.sync()
 
     def sync(self) -> None:
-        write_area(self.path, self.area if self.visible else None)
+        write_area(self.path, self.area if self.visible else None, self.app_id)
 
     def get_child(self) -> None:
         return None  # the compositor hands the keyboard over
+
+
+def _one_line(value: object, limit: int) -> str:
+    """Words for a notice, within the bounds of the notification center."""
+    if not isinstance(value, str):
+        return ""
+    return " ".join("".join(char if char.isprintable() else " " for char in value).split())[:limit].strip()
 
 
 def read_message(line: str) -> dict:
@@ -266,20 +278,32 @@ def read_message(line: str) -> dict:
     read = {key: True for key in ("mostrar", "esconder", "uso") if message.get(key) is True}
     if type(message.get("tocando")) is bool:
         read["tocando"] = message["tocando"]
+    if type(message.get("iniciar")) is bool:
+        read["iniciar"] = message["iniciar"]
     if message.get("tecla") in SYSTEM_KEYS:
         read["tecla"] = message["tecla"]
+    if type(message.get("chrome")) is str:
+        read["chrome"] = message["chrome"]  # a page Google only lets in there; the desktop checks the address
+    if message.get("chama") is False:
+        read["chama"] = None  # nobody is waiting for the owner any more
+    elif isinstance(message.get("chama"), dict):
+        title, text = (_one_line(message["chama"].get(key), limit) for key, limit in (("titulo", 96), ("texto", 360)))
+        if title and text:
+            read["chama"] = {"title": title, "message": text}
     return read
 
 
 class OwnerForge:
     NAME = "forge"
 
-    def __init__(self, panels: object, *, tell, on_key, on_use, later, parts: Parts | None = None,
+    def __init__(self, panels: object, *, tell, on_key, on_use, later, on_chrome=lambda _url: None, on_call=lambda _call: None, parts: Parts | None = None,
                  spawn=subprocess.Popen, environ=os.environ) -> None:
         self.panels = panels
         self.tell = tell
         self.on_key = on_key
         self.on_use = on_use
+        self.on_chrome = on_chrome
+        self.on_call = on_call  # an AI stopped and waits for the owner; None when it is over
         self.later = later  # runs a function on the desktop's own thread
         self.parts = parts or Parts(read_pin())
         self.spawn = spawn
@@ -328,6 +352,17 @@ class OwnerForge:
             return RETRY_SECONDS[min(failures, len(RETRY_SECONDS) - 1)]
         return CHECK_SECONDS if self.parts.has_app() else RETRY_SECONDS[0]
 
+    @property
+    def stay_closed(self) -> Path:
+        return self.parts.state / "no-start"
+
+    def start_with_desktop(self) -> bool:
+        """Behind the desktop: the AIs work and the first click finds it open."""
+        if not self.is_ready() or self.stay_closed.exists() or (self.process is not None and self.process.poll() is None):
+            return False
+        self._launch()
+        return True
+
     def open(self, url: str | None = None) -> None:
         if not self.is_ready():
             raise RuntimeError("Forge is not ready on this computer")
@@ -371,8 +406,17 @@ class OwnerForge:
             self.playing = message["tocando"]
         if "uso" in message:
             self.on_use()
+        if "iniciar" in message:
+            try:
+                self.stay_closed.unlink(missing_ok=True) if message["iniciar"] else self.stay_closed.touch(mode=0o600)
+            except OSError as error:
+                print(f"ordax-forge: start choice not kept ({error})", file=sys.stderr, flush=True)
         if "tecla" in message:
             self.on_key(message["tecla"])
+        if "chrome" in message:
+            self.on_chrome(message["chrome"])
+        if "chama" in message:
+            self.on_call(message["chama"])
         if "mostrar" in message:
             self.panels.show(self.NAME)
         elif "esconder" in message and self.panels.current == self.NAME:
@@ -383,8 +427,12 @@ class OwnerForge:
             return
         self.process = None
         self.playing = False
+        self.on_call(None)
         write_area(self.area_file, None)
         self.panels.forget(self.NAME)
+
+    def leave(self) -> None:
+        self._send({"sair": True})
 
     def stop(self) -> None:
         """Its tabs are saved before the desktop goes."""

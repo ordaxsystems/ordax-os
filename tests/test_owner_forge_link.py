@@ -89,7 +89,7 @@ class ForgeLinkTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.state = self.root / "state/ordax/forge"
         for name, value in (("STATE", self.state), ("DEVICE_FILE", self.state / "device.json"),
-                            ("FROZEN_FILE", self.state / "frozen"), ("HOST_ROOT", self.root),
+                            ("FROZEN_FILE", self.state / "frozen"), ("SCREEN_FILE", self.state / "screen"), ("HOST_ROOT", self.root),
                             ("STATUS_FILE", self.root / "status.json")):
             patch = mock.patch.object(link, name, value)
             patch.start()
@@ -133,6 +133,21 @@ class ForgeLinkTests(unittest.TestCase):
         self.assertEqual(relay.result()["error"]["code"], "path_sensitive")
         relay.call(type="call", id="4", tool="fs.delete", args={"path": "/x"})
         self.assertFalse(relay.result()["ok"])
+
+    def test_the_screen_is_the_owners_and_only_after_a_yes_here(self):
+        relay = self.connect()
+        self.assertEqual(json.loads(relay.receive()[1])["state"]["tela"], 0)
+        for caller in ({}, {"role": "client"}, {"role": "manager"}):
+            for tool in ("tela.ver", "tela.mexer"):
+                relay.call(type="call", id="1", tool=tool, args={}, caller=caller)
+                self.assertEqual(relay.result()["error"]["code"], "forbidden")
+        relay.call(type="call", id="2", tool="tela.ver", args={}, caller={"role": "owner"})
+        self.assertIn("Libere primeiro", relay.result()["error"]["message"])
+        pairing.allow_screen(True, self.state)
+        relay.call(type="call", id="3", tool="tela.mexer", args={"acao": "tecla", "tecla": "f4"}, caller={"role": "owner"})
+        self.assertIn("Tecla inválida", relay.result()["error"]["message"])
+        pairing.forget(self.state)
+        self.assertFalse((self.state / "screen").exists())
 
     def test_remote_stop_kills_work_and_only_the_owner_releases(self):
         relay = self.connect()

@@ -120,8 +120,17 @@ def store(device: dict, state: Path = STATE) -> None:
     temporary.replace(state / "device.json")
 
 
+def allow_screen(yes: bool, state: Path = STATE) -> None:
+    """Seeing and moving this screen from the owner's phone: only allowed here."""
+    if yes:
+        (state / "screen").touch(mode=0o600)
+    else:
+        (state / "screen").unlink(missing_ok=True)
+
+
 def forget(state: Path = STATE) -> None:
     (state / "device.json").unlink(missing_ok=True)
+    (state / "screen").unlink(missing_ok=True)
 
 
 def describe(state: Path = STATE, status_file: Path = STATUS_FILE) -> tuple[bool, bool, str]:
@@ -195,13 +204,18 @@ class OwnerRemoteAccessWindow:
         change = Gtk.Button(label="Usar outro código")
         disconnect = Gtk.Button(label="Desligar o acesso")
         close = Gtk.Button(label="Fechar")
+        screen = Gtk.CheckButton(label="Ver e mexer nesta tela pelo celular")
+        screen.set_halign(Gtk.Align.CENTER)
+        screen.set_active((STATE / "screen").exists())
+        screen.set_tooltip_text("Só você, pelo Forge do seu celular. As IAs não veem nem mexem.")
+        screen.connect("toggled", lambda button: allow_screen(button.get_active()))
         actions = Gtk.Box(spacing=10)
         actions.set_halign(Gtk.Align.CENTER)
         for widget in (close, disconnect, change, release, connect):
             actions.pack_start(widget, False, False, 0)
         note = line("Suas IAs podem abrir arquivos e rodar comandos neste computador, pela sua conta. "
                     "Você desliga quando quiser.", "ordax-muted")
-        for widget in (ring, title, status, help_text, entry, called, actions, note):
+        for widget in (ring, title, status, help_text, entry, called, screen, actions, note):
             box.pack_start(widget, False, False, 0)
 
         self.window = styled(self.host.owner_panels.create("remote-access"), "ordax-page")
@@ -226,6 +240,7 @@ class OwnerRemoteAccessWindow:
                 change.set_visible(paired and not asking)
                 release.set_visible(frozen)
                 disconnect.set_visible(paired)
+                screen.set_visible(paired and not asking)
             return True
 
         message = {"value": ""}

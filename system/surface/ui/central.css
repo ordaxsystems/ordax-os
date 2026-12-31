@@ -360,6 +360,36 @@
 .ordax-external-disks strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ordax-external-disks p { margin:.25rem 0; }
 .ordax-external-disks p:empty { display:none; }
+/* A document opens over the files, and gives the place back when it closes. */
+.ordax-app-extension:has(> .ordax-document) > .ordax-owner-app { display:none; }
+.ordax-document { display:flex; flex:1; flex-direction:column; min-height:0; outline:none; color:var(--ordax-text); }
+.ordax-document > header { display:flex; flex:none; align-items:center; gap:.75rem; min-height:3.5rem; padding:0 1.25rem; }
+.ordax-document > header strong { flex:1; overflow:hidden; font-size:1.125rem; text-overflow:ellipsis; white-space:nowrap; }
+.ordax-document > header button { flex:none; padding:.5rem .875rem; border:1px solid var(--ct-glass-line); }
+.ordax-document > nav { display:flex; flex:none; gap:.25rem; padding:.375rem 1rem; overflow-x:auto; border-top:1px solid var(--ct-glass-line); }
+.ordax-document > nav button { flex:none; }
+.ordax-document > nav button[aria-pressed="true"] { font-weight:700; background:var(--ordax-selected-bg); }
+.ordax-document > main { flex:1; min-height:0; overflow:auto; -webkit-user-select:text; user-select:text; }
+.ordax-document [data-note] { margin:0; padding:.75rem 1.5rem; color:var(--ordax-muted); }
+.ordax-document [data-agree] { margin:.25rem 1.5rem; padding:.625rem 1.25rem; border:1px solid var(--ordax-accent); }
+.ordax-document img { max-width:100%; height:auto; }
+.ordax-document table { border-collapse:collapse; }
+.ordax-document [data-page] { box-sizing:border-box; width:min(52rem, calc(100% - 2rem)); margin:.5rem auto 2rem; padding:3rem 3.5rem; background:#fff; color:#1b1b1f; font:400 1rem/1.55 system-ui, sans-serif; overflow-wrap:anywhere; }
+.ordax-document [data-page] :is(p, li) { margin:0 0 .5rem; white-space:pre-wrap; }
+.ordax-document [data-page] :is(h2, h3, h4, h5) { margin:1.25rem 0 .5rem; line-height:1.25; color:inherit; }
+.ordax-document [data-page] table { width:100%; margin:.75rem 0; }
+.ordax-document [data-page] td { padding:.375rem .5rem; border:1px solid #b9bac2; vertical-align:top; }
+.ordax-document [data-page] td > :last-child { margin-bottom:0; }
+.ordax-document [data-page][data-slide] { min-height:24rem; }
+.ordax-document [data-grid] { width:max-content; min-width:100%; background:#fff; color:#1b1b1f; font:400 .875rem/1.4 system-ui, sans-serif; }
+.ordax-document [data-grid] :is(td, th) { max-width:24rem; padding:.25rem .5rem; overflow:hidden; border:1px solid #dcdde3; text-overflow:ellipsis; white-space:nowrap; }
+.ordax-document [data-grid] th { position:sticky; background:#eeeff3; color:#5b5d68; font-weight:500; }
+.ordax-document [data-grid] thead th { top:0; z-index:1; }
+.ordax-document [data-grid] tbody th { left:0; text-align:right; }
+.ordax-document [data-grid] td[data-number] { text-align:right; font-variant-numeric:tabular-nums; }
+.ordax-document [data-entries] { width:calc(100% - 3rem); margin:0 1.5rem 1.5rem; }
+.ordax-document [data-entries] td { padding:.5rem 0; border-bottom:1px solid var(--ct-glass-line); overflow-wrap:anywhere; }
+.ordax-document [data-entries] td + td { padding-left:1rem; text-align:right; white-space:nowrap; color:var(--ordax-muted); }
 .ordax-owner-app :is(.ordax-files-component-frame, .ordax-files-component-frame > div, .ordax-files-view) { height:100%; min-height:0; }
 .ordax-owner-app :is([data-window-id="notes"], [data-window-id="notes"] > .ordax-app-extension, .ordax-notes-view) { height:100%; min-height:0; }
 /* On this device both lead nowhere: one browses the system's own folders, the other downloads to itself. */

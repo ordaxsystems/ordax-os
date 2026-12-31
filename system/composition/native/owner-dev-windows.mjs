@@ -2,6 +2,7 @@ import { APP_ACTIVATION_SCHEMA } from "../../contracts/app-activation.mjs";
 import { FILE_SPACE_SCHEMA } from "../../contracts/file-space.mjs";
 import { createNativeBoundAppDataPort } from "../../adapters/native/bound-app-data.mjs";
 import { createFileOpenRegistry } from "../../services/files/file-open-registry.mjs";
+import { mountDocumentView } from "./owner-document-view.mjs";
 import { mountExternalDisks } from "./owner-external-disks.mjs";
 
 const DATA_URL = "/__ordax/native/dev-app-data/";
@@ -15,7 +16,7 @@ const MIB = 1024 * 1024;
 const HELD_WHOLE = [[/^image\//, 48 * MIB], [/^application\/pdf$/, 64 * MIB]];
 
 /** Knows which app opens a file, and opens it there. */
-export function createFileOpener({ appActivation, recentFiles, isAppAvailable, onError = () => {} }) {
+export function createFileOpener({ appActivation, recentFiles, isAppAvailable, documents = null, onError = () => {} }) {
   const manifests = new Map();
   let registry = createFileOpenRegistry();
   let used = false;
@@ -29,9 +30,12 @@ export function createFileOpener({ appActivation, recentFiles, isAppAvailable, o
     wasUsed: () => used,
     open(path) {
       const { state, appId } = registry.resolve(path);
-      if (state !== "ready") return false;
-      used = true;
-      appActivation.publish({ appId, target: path });
+      if (state === "ready") {
+        used = true;
+        appActivation.publish({ appId, target: path });
+      } else if (documents?.accepts(path)) {
+        documents.open(path);
+      } else return false;
       Promise.resolve().then(() => recentFiles?.recordOpened(path)).catch(onError);
       return true;
     },
@@ -193,7 +197,7 @@ function createWindowActivation(appId, appActivation, surface) {
  * Apps that live in one element of their own. Their code is read when the
  * window opens, and everything they hold is released when it closes.
  */
-export function createOwnerDevWindows({ windowRef, root, surface, appActivation, opener, textsFor, onError }) {
+export function createOwnerDevWindows({ windowRef, root, surface, appActivation, opener, documents = null, textsFor, onError }) {
   const known = new Map();
   const open = new Map();
 
@@ -214,6 +218,10 @@ export function createOwnerDevWindows({ windowRef, root, surface, appActivation,
       const choices = new windowRef.MutationObserver(disks.look);
       choices.observe(holder, { childList: true, subtree: true, attributeFilter: ["data-selected"] });
       cleanups.push(disks.destroy, () => choices.disconnect());
+      if (documents) {
+        const view = mountDocumentView(windowRef, current.panel, { unpack: disks.unpack, programs: documents.programs });
+        cleanups.push(view.destroy, documents.attach(view));
+      }
       ports.fileSpace = createTidyFileSpace(ports.fileSpace, disks.folders);
       cleanups.push(mountFileOpening(windowRef, holder, opener.open), mountDownloadRefresh(windowRef, holder));
     } else if (ports.fileSpace && id !== "notes") { // a note holds many small pictures, not one big file

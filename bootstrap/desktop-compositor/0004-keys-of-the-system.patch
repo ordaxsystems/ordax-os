@@ -1,0 +1,370 @@
+From: OrdaX <ordax@local>
+Subject: [PATCH] keys: the system's keys, and a way out of the whole screen
+
+Super, Alt+Tab, Alt+F4 and F11 reach the desktop whatever program has the
+keyboard, and so do volume, brightness and PrintScreen. A program over the
+whole screen shows an X when the pointer touches the top.
+
+--- b/area.c
++++ d/area.c
+@@ -104,6 +104,13 @@
+ 	view->impl->maximize(view, box.width, box.height);
+ }
+ 
++bool
++area_covers(const struct wlr_box *screen)
++{
++	return area.shown && area.box.x <= screen->x && area.box.y <= screen->y && area.box.width >= screen->width &&
++	       area.box.height >= screen->height;
++}
++
+ static void
+ area_update(struct cg_server *server)
+ {
+--- b/area.h
++++ d/area.h
+@@ -21,5 +21,6 @@
+ bool area_owns(struct cg_view *view);
+ bool area_shown(struct cg_view *view); /* only for a view it owns */
+ void area_position(struct cg_view *view);
++bool area_covers(const struct wlr_box *screen);
+ 
+ #endif
+--- b/keys.c
++++ d/keys.c
+@@ -0,0 +1,246 @@
++#define _POSIX_C_SOURCE 200809L
++
++#include <ctype.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#include <wlr/types/wlr_output_layout.h>
++#include <wlr/types/wlr_scene.h>
++#include <wlr/types/wlr_xdg_shell.h>
++#include <xkbcommon/xkbcommon.h>
++
++#include "area.h"
++#include "keys.h"
++#include "seat.h"
++#include "view.h"
++#include "xdg_shell.h"
++
++#define KEYCODES 768
++#define EXIT_SIZE 48
++#define EXIT_TOP 14
++#define EXIT_AWAY 130
++
++static struct {
++	bool taken[KEYCODES]; /* pressed and kept: the release is kept too */
++	bool super, alone, switching;
++	struct wlr_scene_tree *exit;
++	int exit_x, exit_y;
++	bool exit_shown, exit_pressed;
++} keys;
++
++static const struct {
++	xkb_keysym_t sym;
++	const char *name;
++} machine[] = {
++	{XKB_KEY_XF86AudioRaiseVolume, "AudioVolumeUp"},
++	{XKB_KEY_XF86AudioLowerVolume, "AudioVolumeDown"},
++	{XKB_KEY_XF86AudioMute, "AudioVolumeMute"},
++	{XKB_KEY_XF86MonBrightnessUp, "MonBrightnessUp"},
++	{XKB_KEY_XF86MonBrightnessDown, "MonBrightnessDown"},
++	{XKB_KEY_Print, "PrintScreen"},
++};
++
++static bool
++tell(const char *prefix, const char *name)
++{
++	const char *path = getenv("ORDAX_AREA_KEYS");
++	char line[64];
++	int size = snprintf(line, sizeof(line), "%s%s\n", prefix, name);
++	int fd = path && *path ? open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC) : -1;
++	if (fd < 0) {
++		return false;
++	}
++	bool told = size < (int) sizeof(line) && write(fd, line, size) == size;
++	close(fd);
++	return told;
++}
++
++/* The program in front, if it is one of those inside the desktop. */
++static struct cg_view *
++guest(struct cg_server *server)
++{
++	struct cg_view *view = seat_get_focus(server->seat);
++	return view && area_owns(view) && area_shown(view) ? view : NULL;
++}
++
++/* A page or a program that asked for the whole screen by itself. */
++static bool
++leave_fullscreen(struct cg_view *view)
++{
++	if (!view || !view->fullscreen) {
++		return false;
++	}
++	struct cg_xdg_shell_view *xdg = wl_container_of(view, xdg, view);
++	view->fullscreen = false;
++	wlr_xdg_toplevel_set_fullscreen(xdg->xdg_toplevel, false);
++	area_position(view);
++	return true;
++}
++
++static bool
++is_super(xkb_keysym_t sym)
++{
++	return sym == XKB_KEY_Super_L || sym == XKB_KEY_Super_R;
++}
++
++static bool
++take_press(struct cg_server *server, uint32_t modifiers, xkb_keysym_t sym)
++{
++	struct cg_view *front = guest(server);
++	bool alt = (modifiers & WLR_MODIFIER_ALT) && !(modifiers & WLR_MODIFIER_CTRL);
++	if (is_super(sym)) {
++		/* It acts when it is released, so Super+something is not Super. */
++		keys.super = keys.alone = true;
++		return true;
++	}
++	if (keys.super) {
++		char name[32];
++		keys.alone = false;
++		if (xkb_keysym_get_name(xkb_keysym_to_lower(sym), name, sizeof(name)) <= 0) {
++			return false;
++		}
++		for (char *at = name; *at; at++) {
++			*at = tolower((unsigned char) *at);
++		}
++		return tell("super-", name);
++	}
++	if (alt && (sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab)) {
++		keys.switching = tell("alt-tab", sym == XKB_KEY_ISO_Left_Tab ? "-back" : "");
++		return keys.switching;
++	}
++	if (alt && sym == XKB_KEY_F4) {
++		return tell("alt-f4", "");
++	}
++	if (sym == XKB_KEY_F11 && !(modifiers & (WLR_MODIFIER_ALT | WLR_MODIFIER_CTRL | WLR_MODIFIER_SHIFT))) {
++		return leave_fullscreen(front) || tell("f11", "");
++	}
++	/* The desktop hears these by itself when it has the keyboard. */
++	for (size_t i = 0; front && i < sizeof(machine) / sizeof(*machine); i++) {
++		if (machine[i].sym == sym) {
++			return tell(machine[i].name, "");
++		}
++	}
++	return false;
++}
++
++bool
++keys_take(struct cg_server *server, struct wlr_keyboard *keyboard, uint32_t keycode, const xkb_keysym_t *syms,
++	  int nsyms, bool pressed)
++{
++	if (!getenv("ORDAX_AREA_KEYS") || keycode >= KEYCODES) {
++		return false;
++	}
++	if (pressed) {
++		bool taken = false;
++		for (int i = 0; i < nsyms && !taken; i++) {
++			taken = take_press(server, wlr_keyboard_get_modifiers(keyboard), syms[i]);
++		}
++		keys.taken[keycode] = taken;
++		return taken;
++	}
++	for (int i = 0; i < nsyms; i++) {
++		if (is_super(syms[i]) && keys.super) {
++			if (keys.alone) {
++				tell("super", "");
++			}
++			keys.super = keys.alone = false;
++		}
++	}
++	bool taken = keys.taken[keycode];
++	keys.taken[keycode] = false;
++	return taken;
++}
++
++void
++keys_modifiers(struct wlr_keyboard *keyboard)
++{
++	if (keys.switching && !(wlr_keyboard_get_modifiers(keyboard) & WLR_MODIFIER_ALT)) {
++		keys.switching = false;
++		tell("alt-up", "");
++	}
++}
++
++static void
++draw(int x, int y, int width, int height, const float color[4])
++{
++	struct wlr_scene_rect *rect = wlr_scene_rect_create(keys.exit, width, height, color);
++	if (rect) {
++		wlr_scene_node_set_position(&rect->node, x, y);
++	}
++}
++
++static void
++show_exit(struct cg_server *server, bool shown, int x, int y)
++{
++	if (shown && !keys.exit) {
++		static const float ground[4] = {0.015f, 0.07f, 0.09f, 0.82f}, ink[4] = {0.957f, 0.698f, 0.416f, 1.0f};
++		const int radius = EXIT_SIZE / 2;
++		keys.exit = wlr_scene_tree_create(&server->scene->tree);
++		if (!keys.exit) {
++			return;
++		}
++		for (int row = 0; row < EXIT_SIZE; row += 2) {
++			int half = 0, above = row + 1 - radius;
++			while ((half + 1) * (half + 1) + above * above <= radius * radius) {
++				half++;
++			}
++			draw(radius - half, row, 2 * half, 2, ground);
++		}
++		for (int step = -8; step <= 8; step++) {
++			draw(radius + step - 1, radius + step - 1, 3, 3, ink);
++			if (step != 0) {
++				draw(radius + step - 1, radius - step - 1, 3, 3, ink);
++			}
++		}
++	}
++	keys.exit_shown = shown;
++	if (!keys.exit) {
++		return;
++	}
++	keys.exit_x = x;
++	keys.exit_y = y;
++	wlr_scene_node_set_position(&keys.exit->node, x, y);
++	wlr_scene_node_set_enabled(&keys.exit->node, shown);
++	wlr_scene_node_raise_to_top(&keys.exit->node);
++}
++
++void
++keys_pointer_moved(struct cg_server *server, double x, double y)
++{
++	struct cg_view *front = getenv("ORDAX_AREA_KEYS") ? guest(server) : NULL;
++	struct wlr_box screen = {0}, box = {0};
++	wlr_output_layout_get_box(server->output_layout, NULL, &screen);
++	bool whole = front && (front->fullscreen || area_covers(&screen));
++	if (whole) {
++		struct wlr_output *output = wlr_output_layout_output_at(server->output_layout, x, y);
++		wlr_output_layout_get_box(server->output_layout, output, &box);
++	}
++	bool shown = whole && y - box.y < (keys.exit_shown ? EXIT_AWAY : 2);
++	if (shown != keys.exit_shown) {
++		show_exit(server, shown, box.x + (box.width - EXIT_SIZE) / 2, box.y + EXIT_TOP);
++	}
++}
++
++bool
++keys_pointer_button(struct cg_server *server, double x, double y, bool pressed)
++{
++	bool over = keys.exit_shown && x >= keys.exit_x && x < keys.exit_x + EXIT_SIZE && y >= keys.exit_y &&
++		    y < keys.exit_y + EXIT_SIZE;
++	if (pressed) {
++		keys.exit_pressed = over;
++		return over;
++	}
++	if (!keys.exit_pressed) {
++		return false;
++	}
++	keys.exit_pressed = false;
++	if (over) {
++		show_exit(server, false, keys.exit_x, keys.exit_y);
++		if (!leave_fullscreen(guest(server))) {
++			tell("f11", "");
++		}
++	}
++	return true;
++}
+--- b/keys.h
++++ d/keys.h
+@@ -0,0 +1,24 @@
++#ifndef CG_KEYS_H
++#define CG_KEYS_H
++
++#include <stdbool.h>
++#include <stdint.h>
++#include <wlr/types/wlr_keyboard.h>
++
++#include "server.h"
++
++/* OrdaX: the keys and the corner of the screen that belong to the system.
++ *
++ * A program with the keyboard used to keep Super, Alt+Tab, Alt+F4 and F11 for
++ * itself, so nobody could leave it. With ORDAX_AREA_KEYS, a pipe the desktop
++ * reads, they are written there, one name per line, and no program sees them.
++ * Nobody reading: every key goes where it always went. */
++bool keys_take(struct cg_server *server, struct wlr_keyboard *keyboard, uint32_t keycode, const xkb_keysym_t *syms,
++	       int nsyms, bool pressed);
++void keys_modifiers(struct wlr_keyboard *keyboard);
++
++/* A program over the whole screen shows an X when the pointer touches the top. */
++void keys_pointer_moved(struct cg_server *server, double x, double y);
++bool keys_pointer_button(struct cg_server *server, double x, double y, bool pressed);
++
++#endif
+--- b/meson.build
++++ d/meson.build
+@@ -91,6 +91,7 @@
+   'area.c',
+   'cage.c',
+   'idle_inhibit_v1.c',
++  'keys.c',
+   'output.c',
+   'seat.c',
+   'view.c',
+--- b/seat.c
++++ d/seat.c
+@@ -37,6 +37,7 @@
+ #include <wlr/xwayland.h>
+ #endif
+ 
++#include "keys.h"
+ #include "output.h"
+ #include "seat.h"
+ #include "server.h"
+@@ -294,6 +295,7 @@
+ {
+ 	wlr_seat_set_keyboard(seat->seat, keyboard);
+ 	wlr_seat_keyboard_notify_modifiers(seat->seat, &keyboard->modifiers);
++	keys_modifiers(keyboard);
+ 
+ 	wlr_idle_notifier_v1_notify_activity(seat->server->idle, seat->seat);
+ }
+@@ -332,9 +334,10 @@
+ 	const xkb_keysym_t *syms;
+ 	int nsyms = xkb_state_key_get_syms(keyboard->xkb_state, keycode, &syms);
+ 
+-	bool handled = false;
++	bool pressed = event->state == WL_KEYBOARD_KEY_STATE_PRESSED;
++	bool handled = keys_take(seat->server, keyboard, event->keycode, syms, nsyms, pressed);
+ 	uint32_t modifiers = wlr_keyboard_get_modifiers(keyboard);
+-	if ((modifiers & WLR_MODIFIER_ALT) && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
++	if (!handled && (modifiers & WLR_MODIFIER_ALT) && pressed) {
+ 		/* If Alt is held down and this button was pressed, we
+ 		 * attempt to process it as a compositor
+ 		 * keybinding. */
+@@ -656,6 +659,12 @@
+ 	struct cg_seat *seat = wl_container_of(listener, seat, cursor_button);
+ 	struct wlr_pointer_button_event *event = data;
+ 
++	if (keys_pointer_button(seat->server, seat->cursor->x, seat->cursor->y,
++				event->state == WL_POINTER_BUTTON_STATE_PRESSED)) {
++		wlr_idle_notifier_v1_notify_activity(seat->server->idle, seat->seat);
++		return;
++	}
++
+ 	wlr_seat_pointer_notify_button(seat->seat, event->time_msec, event->button, event->state);
+ 	press_cursor_button(seat, &event->pointer->base, event->time_msec, event->button, event->state, seat->cursor->x,
+ 			    seat->cursor->y);
+@@ -670,6 +679,7 @@
+ 	struct wlr_seat *wlr_seat = seat->seat;
+ 	struct wlr_surface *surface = NULL;
+ 
++	keys_pointer_moved(seat->server, seat->cursor->x, seat->cursor->y);
+ 	struct cg_view *view = desktop_view_at(seat->server, seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
+ 	if (!view) {
+ 		wlr_seat_pointer_clear_focus(wlr_seat);

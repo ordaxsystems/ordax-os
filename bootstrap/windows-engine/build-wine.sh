@@ -8,6 +8,10 @@ ARCHIVE=$(realpath -m "$1"); OUT=$(realpath -m "$2"); W=$(mktemp -d); mkdir -p "
 export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0
 if [ -z "${WINE_BUILD:-}" ]; then
     tar xJf "$ARCHIVE" -C "$W"
+    # One name for every window, so the desktop gives them its free area (owner_windows.py).
+    DRIVER=$(ls "$W"/wine-*/dlls/winewayland.drv/wayland_surface.c)
+    [ "$(grep -c 'xdg_toplevel_set_app_id(surface->xdg_toplevel, process_name);' "$DRIVER")" = 1 ]
+    sed -i 's/xdg_toplevel_set_app_id(surface->xdg_toplevel, process_name);/xdg_toplevel_set_app_id(surface->xdg_toplevel, "ordax-windows");/' "$DRIVER"
     WINE_BUILD=$W/build; mkdir "$WINE_BUILD"; cd "$WINE_BUILD"
     FLAGS="-O2 -g0 -ffile-prefix-map=$W=/build"
     "$(ls -d "$W"/wine-*/)configure" --prefix=/opt/wine --enable-archs=i386,x86_64 --disable-tests --with-wayland --without-x \
@@ -20,4 +24,5 @@ cd "$WINE_BUILD"
 make install-lib DESTDIR="$OUT" >"$W/install.log" 2>&1 || { tail -40 "$W/install.log"; exit 1; }
 cd "$OUT/opt/wine"
 find . -type f -name '*.so' -exec strip --strip-unneeded {} +
+grep -q ordax-windows lib/wine/x86_64-unix/winewayland.so
 du -sh "$OUT/opt/wine"

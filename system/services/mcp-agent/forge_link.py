@@ -37,10 +37,15 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "surface/runtime"))
 import owner_ask_remote  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import forge_files  # noqa: E402
+import forge_screen  # noqa: E402
 
 STATE = Path(os.environ.get("ORDAX_FORGE_DIR", "/ordax/state/ordax/forge"))
 DEVICE_FILE = STATE / "device.json"
 FROZEN_FILE = STATE / "frozen"
+SCREEN_FILE = STATE / "screen"  # the owner allowed it on this computer
+OWNER_TOOLS = (owner_ask_remote.TOOL, "tela.ver", "tela.mexer")
 STATUS_FILE = Path(os.environ.get("ORDAX_FORGE_STATUS", "/run/ordax-forge-status.json"))
 HOST_ROOT = Path(os.environ.get("ORDAX_FORGE_HOST_ROOT", "/proc/1/root"))
 VERSION = "1.0.0-ordax"
@@ -89,8 +94,10 @@ def write_status(status: str, detail: str = "") -> None:
 class Machine:
     """The Forge machine tools this computer offers, on the host's own root."""
 
-    def __init__(self, secret: str = "") -> None:
+    def __init__(self, secret: str = "", relay: str = "") -> None:
         self.secret = secret
+        self.relay = relay
+        self.screen = forge_screen.Screen(lambda: SCREEN_FILE.exists(), stopped=lambda: FROZEN_FILE.exists())
         self.mark = importlib.import_module("owner_remote_access").machine_mark()
         self.lock = threading.Lock()
         self.inflight: set[subprocess.Popen] = set()
@@ -103,7 +110,10 @@ class Machine:
             "process.list": self.process_list, "process.logs": self.process_logs,
             "process.list_all": self.process_list_all,
             "git.status": self.git_status, "git.log": self.git_log, "git.diff": self.git_diff,
+            "artifact.push": self.artifact_push, "artifact.fetch": self.artifact_fetch,
             owner_ask_remote.TOOL: self.order_from_afar,
+            "tela.ver": lambda args: self.on_screen(self.screen.look, args.get("tenho"), args.get("qualidade")),
+            "tela.mexer": lambda args: self.on_screen(self.screen.touch, args),
         }
 
     def run(self, tool: str, args: dict, timeout_ms: int | None = None) -> object:
@@ -114,9 +124,16 @@ class Machine:
         if FROZEN_FILE.exists():
             raise ToolError("agent_frozen", "O PARAR está ligado neste computador. "
                             "Só a pessoa libera, em Acesso remoto, no próprio OrdaX.")
-        if tool == "shell.run":
+        if tool in ("shell.run", "artifact.push", "artifact.fetch"):
             return handler(args, timeout_ms)
         return handler(args)
+
+    @staticmethod
+    def on_screen(action, *arguments: object) -> dict:
+        try:
+            return action(*arguments)
+        except forge_screen.ScreenRefused as exc:
+            raise ToolError("access_off", str(exc)) from None
 
     @staticmethod
     def order_from_afar(args: dict) -> dict:
@@ -219,6 +236,29 @@ class Machine:
             finally:
                 temporary.unlink(missing_ok=True)
         return {"path": path, "size": target.stat().st_size}
+
+    def artifact_push(self, args: dict, timeout_ms: int | None = None) -> dict:
+        path, source = self.host_path(args.get("path"))
+        try:
+            sent = forge_files.push(args.get("url"), self.relay, source, (timeout_ms or 300_000) / 1000, stopped=FROZEN_FILE.exists)
+        except forge_files.FileRefused as exc:
+            raise ToolError(exc.code, str(exc)) from None
+        return {"path": path, **sent}
+
+    def artifact_fetch(self, args: dict, timeout_ms: int | None = None) -> dict:
+        asked = args.get("path")
+        path, target = self.host_path(asked)
+
+        def place(final: Path) -> str:
+            return self.host_path("/" + os.path.relpath(final, HOST_ROOT))[0]
+
+        try:
+            got = forge_files.pull(args.get("url"), self.relay, target, (timeout_ms or 300_000) / 1000, name=args.get("name"),
+                                   overwrite=args.get("overwrite") is True, into_folder=asked.endswith("/"), allowed=place,
+                                   stopped=FROZEN_FILE.exists)
+        except forge_files.FileRefused as exc:
+            raise ToolError(exc.code, str(exc)) from None
+        return {"path": place(got["target"]), "bytes": got["bytes"], "sha256": got["sha256"]}
 
     def fs_list(self, args: dict) -> dict:
         path, root = self.host_path(args.get("path"))
@@ -358,6 +398,7 @@ class Machine:
                            "approvalWaitMs": 120_000, "approvalsPending": 0},
                 "permissions": {"general": True, "destructive": False, "git": True, "publish": False},
                 "pedido": 1,  # takes the owner's orders from other devices (owner_ask_remote.py)
+                "tela": 1 if SCREEN_FILE.exists() else 0,  # 0: it can, but the owner has not allowed it here
                 "info": {"hostname": socket.gethostname(), "platform": "linux", "marca": self.mark}}
 
 
@@ -479,7 +520,7 @@ def serve(device: dict, machine: Machine, context: ssl.SSLContext | None = None)
         reply = {"type": "result", "id": call.get("id")}
         try:
             arguments = call.get("args") or {}
-            if call.get("tool") == owner_ask_remote.TOOL and (call.get("caller") or {}).get("role") != "owner":
+            if call.get("tool") in OWNER_TOOLS and (call.get("caller") or {}).get("role") != "owner":
                 raise ToolError("forbidden", "Só a pessoa dona da conta pede isto, nunca uma IA.")
             result = machine.run(call.get("tool"), arguments, call.get("timeoutMs"))
             reply.update(ok=True, result=result)
@@ -565,7 +606,7 @@ def main() -> int:
             write_status("not-paired")
             return 0
         started = time.monotonic()
-        machine = Machine(device["key"])
+        machine = Machine(device["key"], device["relayUrl"])
         wait = None
         try:
             code = serve(device, machine)

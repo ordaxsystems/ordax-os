@@ -171,7 +171,7 @@ class AreaTestsMatrixTests(unittest.TestCase):
         # compile attempt is one reusable job, called by the two workflows
         # that produce the Surface.
         workflows = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
-        self.assertEqual(len(workflows), 41)
+        self.assertEqual(len(workflows), 42)
         for kept in (
             "dev-base-channel.yml", "foundation.yml", "area-tests.yml",
             "branch-hygiene.yml", "kernel-lts-update-proposal.yml",

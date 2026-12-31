@@ -73,12 +73,12 @@ This choice is still a **candidate**, not a permanent Foundation dependency. Win
 `bootstrap/windows-engine/` builds the same pinned Wine 11.0 source and proves that a real `.exe` runs. It follows the Forge engine (`bootstrap/browser-engine/`): glibc libraries of a dated Debian snapshot in one read-only EROFS image, because the Surface runtime is musl and that image never mixes with it. Wine is built without X11 (Wayland only) and with `i386,x86_64` (new WoW64), so it needs neither XWayland nor 32-bit Linux libraries.
 
 - `system/surface/runtime/windows_launch.py` opens one program in a private mount namespace as an ordinary user. The program sees itself (read-only), its Windows disk `C:` and one shared folder, `Documentos/Programas do Windows`. It does see the network, the screen and the sound.
-- `system/surface/runtime/owner_windows.py` answers a double click on a `.exe` in the Owner/Development Files window: checks the content, the space on the disk and the engine, and says in Portuguese what is missing.
-- `.github/workflows/windows-engine.yml` builds the image and runs a small program, 64 and 32 bits, through that launcher without a screen. It publishes nothing.
+- `system/surface/runtime/owner_windows.py` answers a double click on a `.exe` in Files (`system/composition/native/owner-document-view.mjs` asks the owner): checks the content, the space on the disk and the engine, and says in Portuguese what is missing.
+- `.github/workflows/windows-engine.yml` builds the image and runs a small program, 64 and 32 bits, through that launcher without a screen. Dispatched from `main`, it publishes the image, and only the one already pinned.
 
 **Nothing is active.** `system/surface/runtime/windows-engine.json` has no address and no checksum, so every device answers that the support is not published. Pinning an engine needs these decisions first, because they change the gate below: a glibc image instead of a musl build (item 1), a download on request by the owner (item 13), and a checksum pinned in this repository, as the Forge engine has, or a signed component (item 11). The profile is one per computer, not one per program (item 12).
 
-Known limits: one program at a time; its window covers the whole desktop until it closes, because the compositor knows only the Forge area; no Vulkan (no DXVK), no video codecs, no printing, no `.msi`, no .NET or embedded web pages.
+Known limits: one program at a time; every window of it, dialogs too, fills the free area it shares by turns with Forge and Chrome (Wine has no virtual desktop on Wayland, so the build gives all its windows one name); no Vulkan (no DXVK), no video codecs, no printing, no `.msi`, no .NET or embedded web pages.
 
 ## Build gate still required
 

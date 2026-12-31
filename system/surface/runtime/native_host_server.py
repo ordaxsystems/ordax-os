@@ -60,6 +60,7 @@ import owner_ask_forge
 import owner_ask_voice
 import owner_brain
 import owner_dev_apps
+import owner_documents
 import owner_external_disks
 import native_resources
 import owner_health
@@ -263,7 +264,7 @@ FILE_IMPORT_PATH = "/__ordax/native/file-import"
 USER_FILE_PATHS = frozenset({
     FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH,
     IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH,
-    FILE_IMPORT_PATH, owner_external_disks.PATH, owner_dev_apps.FILE_PATH, *(owner_dev_apps.DATA_PATH + app for app in owner_dev_apps.DATA_APPS),
+    FILE_IMPORT_PATH, owner_external_disks.PATH, owner_dev_apps.FILE_PATH, owner_documents.PATH, *(owner_dev_apps.DATA_PATH + app for app in owner_dev_apps.DATA_APPS),
 })
 METRICS_PATH = "/__ordax/native/metrics"
 RECOVERY_STATUS_PATH = "/__ordax/native/recovery-status"
@@ -5765,6 +5766,7 @@ class NativeHostServer(ThreadingHTTPServer):
         self.owner_dev_apps = None
         self.external_disks = None
         self.disk_copy = None
+        self.documents = owner_documents.Reader()
         self.component_channel_bin = component_channel_bin
         self.component_trust_path = component_trust_path
         self.component_slot_root = component_slot_root
@@ -6181,10 +6183,12 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         return True
 
     def _write_json(self, status: int, payload: dict) -> None:
+        self._write_json_bytes(status, json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+
+    def _write_json_bytes(self, status: int, body: bytes) -> None:
         if not self._session_stream_admitted():
             self._empty(423)
             return
-        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -6794,6 +6798,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path == owner_external_disks.PATH:
             self._serve_external_disks()
+            return
+        if parsed_path == owner_documents.PATH:
+            self._serve_document()
             return
         if parsed_path == native_resources.PATH:
             self._serve_resources()
@@ -7451,6 +7458,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             elif set(payload) == {"action", "path", "to", "move"} and payload["action"] == "paste":
                 self.server.disk_copy.paste(payload["path"], payload["to"], payload["move"])
                 self._write_json(202, {})
+            elif set(payload) == {"action", "path"} and payload["action"] == "unpack":
+                self.server.disk_copy.unpack(payload["path"])
+                self._write_json(202, {})
             elif set(payload) == {"action", "id"} and payload["action"] == "save-mine":
                 self.server.disk_copy.save_mine(disks.opened(payload["id"]))
                 self._write_json(202, {})
@@ -7470,6 +7480,40 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         except OSError as exc:
             print(f"ordax-native-host: external disks unavailable: {exc}", file=sys.stderr, flush=True)
             self._empty(503)
+
+    def _serve_document(self) -> None:
+        if self.server.owner_dev_apps is None:
+            self._empty(404)
+            return
+        descriptor = None
+        try:
+            logical_path, part = owner_documents.requested(self.path)
+            name, _mime, descriptor, _size, _etag = open_user_media_preview(
+                self.server.user_root, logical_path, dict.fromkeys((*owner_documents.KINDS, *owner_documents.OLD), ""))
+            answer = self.server.documents.read(descriptor, os.path.splitext(name)[1].lower(), part)
+        except owner_documents.Unreadable as exc:
+            self._write_json(422, {"reason": str(exc)})
+            return
+        except FileSpaceMediaPreviewTypeError:
+            self._empty(415)
+            return
+        except ValueError:
+            self._empty(400)
+            return
+        except (FileNotFoundError, NotADirectoryError):
+            self._empty(404)
+            return
+        except PermissionError:
+            self._empty(403)
+            return
+        except OSError as exc:
+            print(f"ordax-native-host: could not read a document: {exc}", file=sys.stderr, flush=True)
+            self._empty(500)
+            return
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+        self._write_json_bytes(200, answer)
 
     def _serve_resources(self, payload: dict | None = None) -> None:
         if self.client_address[0] != "127.0.0.1" or self.path != native_resources.PATH:

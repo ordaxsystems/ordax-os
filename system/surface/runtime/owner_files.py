@@ -230,11 +230,6 @@ class OwnerFilesWindow:
 
     def preview(self, item: dict) -> None:
         path = self.shelf.path(self.child(item))
-        if path.suffix.lower() == ".exe":
-            self.open_windows_program(path, item["name"], self.child(item))
-            return
-        if path.suffix.lower() == ".msi":
-            raise ValueError("instaladores .msi do Windows ainda não abrem no OrdaX. Procure a versão .exe.")
         if path.suffix.lower() in IMAGE_TYPES:
             try:
                 picture = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), 900, 420, True)
@@ -258,26 +253,6 @@ class OwnerFilesWindow:
         dialog.show_all()
         dialog.run()
         dialog.destroy()
-
-    def open_windows_program(self, path: Path, name: str, relative: str) -> None:
-        windows = self.host.owner_windows
-        if windows is None:
-            raise ValueError("programas do Windows não abrem nesta edição do OrdaX.")
-        question = windows.question(path)
-        dialog = self.dialog(f"Abrir “{name}”?",
-                             (("Cancelar", Gtk.ResponseType.CANCEL), ("Continuar", Gtk.ResponseType.OK)))
-        text = Gtk.Label(label=question, xalign=0, wrap=True, max_width_chars=60)
-        dialog.get_content_area().pack_start(text, False, False, 0)
-        dialog.show_all()
-        answer = dialog.run()
-        dialog.destroy()
-        if answer == Gtk.ResponseType.OK:
-            self.message.set_text(windows.accept(relative, self.tell))
-
-    def tell(self, text: str) -> None:
-        """An answer that arrives later, when the window may be gone."""
-        if self.window is not None:
-            self.message.set_text(text)
 
     def dialog(self, title: str, buttons: tuple):
         dialog = Gtk.Dialog(title=title, transient_for=self.host.window, modal=True, decorated=False)

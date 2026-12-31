@@ -10,23 +10,31 @@ a sandbox, so the room is what keeps the owner's files away from the program.
 Paths are the ones PID 1 sees. Inside: /app the program, read-only (its folder,
 or only the file when it lies loose among the owner's files), /home/ordax the
 Windows disk C:, /home/ordax/Downloads the one folder shared with the owner.
+
+Wine starts processes that outlive the program. They all live in a process
+namespace of their own, so when this process ends nothing of them is left.
 """
 from __future__ import annotations
 
 import os
 from pathlib import Path
+import signal
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves it out
 import forge_launch as room  # noqa: E402
 
 LOOSE = "/run/ordax-windows"
-MAIN_FOLDERS = ("Documentos", "Imagens", "Downloads")
+CLONE_NEWPID = 0x20000000
+MAIN_FOLDERS = ("Documentos", "Imagens", "Downloads", "Projetos", "home")
+WINE = "/opt/wine/bin/wine"
+WINESERVER = "/opt/wine/bin/wineserver"
+LAST_WORDS = 10  # seconds for Wine to write its registry
 USER_FOLDERS = ("DESKTOP", "DOCUMENTS", "DOWNLOAD", "PICTURES", "MUSIC", "VIDEOS")
 
 
 def is_loose(program: str) -> bool:
-    """Directly in Documentos, Imagens or Downloads: its neighbours are not its own."""
+    """Directly in one of the owner's own folders: its neighbours are not its own."""
     return os.path.basename(os.path.dirname(program)) in MAIN_FOLDERS
 
 
@@ -64,12 +72,59 @@ def environment() -> dict[str, str]:
             "WINEDLLOVERRIDES": "winemenubuilder.exe=d;mscoree=d;mshtml=d", "WINEDEBUG": "-all,err+all"}
 
 
+def run(command: list[str], values: dict[str, str]) -> int:
+    child = os.fork()
+    if child == 0:
+        try:
+            signal.pthread_sigmask(signal.SIG_SETMASK, ())
+            os.execve(command[0], command, values)
+        finally:
+            os._exit(127)
+    return child
+
+
+def wait_for(child: int) -> int:
+    """This is the first process of the room: it also collects the orphans."""
+    while True:
+        ended, status = os.wait()
+        if ended == child:
+            return os.waitstatus_to_exitcode(status)
+
+
+def live(name: str) -> int:
+    """The program from start to end; asked to stop, Wine closes everything first."""
+    values = environment()
+
+    def stop(*_arguments: object) -> None:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGALRM, lambda *_ignored: os._exit(143))
+        signal.alarm(LAST_WORDS)
+        wait_for(run([WINESERVER, "-k"], values))
+        wait_for(run([WINESERVER, "-w"], values))
+        os._exit(143)
+
+    signal.signal(signal.SIGTERM, stop)
+    code = wait_for(run([WINE, f"Z:\\app\\{name}"], values))
+    # An installer starts the real program and leaves: the room stays for it.
+    wait_for(run([WINESERVER, "-w"], values))
+    return min(abs(code), 125)
+
+
+def outside(child: int) -> int:
+    """Waits for the room and hands over the order to stop."""
+    signal.signal(signal.SIGTERM, lambda *_arguments: os.kill(child, signal.SIGTERM))
+    return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+
+
 def main(arguments: list[str]) -> None:
     engine, home, shared, runtime, fonts, program = arguments
     os.umask(0o027)
     os.chdir(room.HOST_ROOT)
     os.chroot(".")
-    os.unshare(room.CLONE_NEWNS)
+    os.unshare(room.CLONE_NEWNS | CLONE_NEWPID)
+    child = os.fork()
+    if child:
+        sys.exit(outside(child))
     room.mount("none", "/", None, room.MS_REC | room.MS_PRIVATE)
     os.makedirs(room.ROOM, 0o755, exist_ok=True)
     os.makedirs(home, 0o700, exist_ok=True)
@@ -90,8 +145,7 @@ def main(arguments: list[str]) -> None:
         room.bind(program, f"{room.ROOM}/app/{name}", room.MS_RDONLY | room.MS_NOSUID | room.MS_NODEV)
     room.enter("/app")
     room.leave_root()
-    wine = "/opt/wine/bin/wine"
-    os.execve(wine, [wine, f"Z:\\app\\{name}"], environment())
+    os._exit(live(name))
 
 
 if __name__ == "__main__":

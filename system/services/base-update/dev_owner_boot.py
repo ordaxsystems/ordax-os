@@ -141,6 +141,7 @@ def main() -> int:
     parser.add_argument("--requested-source-commit", required=True)
     parser.add_argument("--mount-root", type=Path, required=True)
     parser.add_argument("--efivars", type=Path, default=Path("/sys/firmware/efi/efivars"))
+    parser.add_argument("--mounts", type=Path, default=Path("/proc/self/mounts"))
     args = parser.parse_args()
     sha = args.source_commit
     readonly = _load("esp_readonly")
@@ -155,16 +156,25 @@ def main() -> int:
         args.mount_root.mkdir(parents=True, exist_ok=True)
         if os.path.ismount(args.mount_root):
             raise OwnerBootError("mountpoint is already in use")
-        readonly._run_mount_command(["/bin/mount", "-t", "vfat", "-o", "rw,nosuid,nodev,noexec",
-                                     str(device), str(args.mount_root)], "ESP mount")
+        # A read-only check cut short can leave the partition mounted under a
+        # /run that a later desktop covered. The kernel refuses a second mount
+        # with another mode, but not the same mode turned writable.
+        shared = str(device) in {line.split(" ", 1)[0] for line in args.mounts.read_text(encoding="utf-8").splitlines()}
+        run = readonly._run_mount_command
+        run(["/bin/mount", "-t", "vfat", "-o", f"{'ro' if shared else 'rw'},nosuid,nodev,noexec",
+             str(device), str(args.mount_root)], "ESP mount")
         try:
+            if shared:
+                run(["/bin/mount", "-o", "remount,rw,nosuid,nodev,noexec", str(args.mount_root)], "ESP remount")
             if args.action == "stage":
                 slot = stage(args.mount_root, candidate, manifest, sha)
             else:
                 slot = promote(args.mount_root, Path("/proc/cmdline").read_text(encoding="utf-8"), sha)
         finally:
             os.sync()
-            readonly._run_mount_command(["/bin/umount", str(args.mount_root)], "ESP unmount")
+            if shared:
+                run(["/bin/mount", "-o", "remount,ro,nosuid,nodev,noexec", str(args.mount_root)], "ESP release")
+            run(["/bin/umount", str(args.mount_root)], "ESP unmount")
         if args.action == "stage":
             ask_once(args.efivars)
     except (OSError, ValueError, RuntimeError) as exc:
