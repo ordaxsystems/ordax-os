@@ -1,6 +1,6 @@
 {
   "$schema": "ordax.windows-engine/1",
-  "url": "https://github.com/ordaxsystems/ordax-os/releases/download/windows-engine-3/windows-engine.erofs",
+  "url": "https://github.com/ordaxsystems/ordax-os/releases/download/windows-engine-4/windows-engine.erofs",
   "sha256": "623391e6beade33c0e6c93a347f33b9bef291d95dadf02d7d891cc3cadec0599",
   "bytes": 339152896
 }
