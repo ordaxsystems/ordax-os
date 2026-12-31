@@ -1,0 +1,60 @@
+name: Windows engine
+
+# Builds Wine from the pinned source, puts it in the image the system can mount
+# and opens a small .exe (64 and 32 bits) with it.
+on:
+  pull_request:
+    paths: ['bootstrap/windows-engine/**', 'bootstrap/windows-compat-runtime/source.json', 'system/surface/runtime/windows_launch.py', 'system/surface/runtime/windows-engine.json', 'system/surface/runtime/forge_launch.py', '.github/workflows/windows-engine.yml']
+  workflow_dispatch: # from main: builds again and publishes what the system pins
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      image: debian:trixie
+      options: --privileged # the launcher mounts the image
+    steps:
+      - run: |
+          apt-get update -q
+          apt-get install -yq --no-install-recommends git ca-certificates python3 python3-pil xz-utils gcc g++ make flex bison gettext pkg-config \
+            gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 libwayland-dev wayland-protocols libxkbcommon-dev libxkbregistry-dev libegl-dev libgles-dev \
+            libgl-dev libvulkan-dev libfreetype-dev libfontconfig-dev libgnutls28-dev libpulse-dev libdbus-1-dev libudev-dev libunwind-dev \
+            mmdebstrap erofs-utils locales busybox cage foot grim fonts-dejavu-core procps >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: python3 bootstrap/windows-compat-runtime/build.py fetch-source --cache-dir out/source --proof-out out/source-proof.json
+      - run: bash bootstrap/windows-engine/build-wine.sh out/source/wine-11.0.tar.xz out/wine
+      - run: bash bootstrap/windows-engine/build-image.sh out/wine out/windows-engine.erofs
+      - run: sha256sum out/windows-engine.erofs; stat -c %s out/windows-engine.erofs
+      - name: The build and the pin, once there is one, are the same file
+        run: |
+          grep -q '"sha256": null' system/surface/runtime/windows-engine.json || grep -q "$(sha256sum out/windows-engine.erofs | cut -c1-64)" system/surface/runtime/windows-engine.json
+      - run: bash bootstrap/windows-engine/smoke/prove_program.sh out/windows-engine.erofs out/pictures
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: {name: windows-pictures, path: out/pictures, retention-days: 7}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: {name: windows-engine, path: out/windows-engine.erofs, retention-days: 14, compression-level: 0}
+  # The pin is written before anything is published: only the exact file the
+  # system already expects leaves here.
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: {name: windows-engine, path: out}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash bootstrap/windows-engine/publish.sh out/windows-engine.erofs

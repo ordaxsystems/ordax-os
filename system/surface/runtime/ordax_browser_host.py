@@ -62,6 +62,7 @@ from overlay_placement import ExactPlacement  # type: ignore  # noqa: E402
 from owner_chrome import OwnerChrome  # type: ignore  # noqa: E402
 from owner_forge import OwnerForge  # type: ignore  # noqa: E402
 from owner_keys import VARIABLE as KEYS_VARIABLE, OwnerKeys  # type: ignore  # noqa: E402
+from owner_windows import OwnerWindows  # type: ignore  # noqa: E402
 from owner_panel import OwnerPanels, checked_area
 from owner_remote_access import OwnerRemoteAccessWindow
 from owner_screenshot import OwnerScreenshot
@@ -456,6 +457,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.forge_start_asked = False
         self.watched = False
         self.owner_chrome: OwnerChrome | None = None
+        self.owner_windows: OwnerWindows | None = None
         self.account_portal_window = None
         self.find_active_tab_id: str | None = None
         self.find_query = ""
@@ -582,6 +584,10 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.owner_chrome.start()
             self.owner_keys.listen(os.environ.get(KEYS_VARIABLE, ""), lambda descriptor, run: GLib.io_add_watch(
                 descriptor, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN, lambda *_event: run() or True))
+            self.owner_windows = OwnerWindows(
+                self.owner_panels, self.download_user_root,
+                tell=lambda state: self.emit_host_event({"type": "owner-windows.state", **state}),
+                later=lambda run: GLib.idle_add(lambda: run() and False))
             self.ai_courier = AiCourier("/ordax/state", CourierPage(
                 lambda: self.external_context, lambda: self.placement, self.external_content.guard))
             self.ai_courier.start()
@@ -603,6 +609,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.owner_forge.leave()
         elif name == OwnerChrome.NAME:
             self.owner_chrome.leave()
+        elif name == OwnerWindows.NAME:
+            self.owner_windows.leave()
 
     def on_forge_key(self, key: str) -> None:
         """Volume, brightness and PrintScreen pressed while Forge has the keyboard."""
@@ -1155,6 +1163,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.emit_host_event({"type": "owner-tools.available"})
             self.emit_host_event({"type": "owner-forge.state", "ready": self.owner_forge.is_ready()})
             self.owner_chrome.announce()
+            self.owner_windows.announce()
             self.owner_forge.desktop_works()
             if not self.forge_start_asked:  # once per desktop, after it is usable
                 self.forge_start_asked = True
@@ -1431,6 +1440,15 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 if set(payload) not in ({"type"}, {"type", "url"}):
                     raise ValueError("Chrome command fields are invalid")
                 self.open_chrome(payload.get("url"))
+            elif command in ("owner-windows.ask", "owner-windows.open", "owner-windows.show"):
+                if set(payload) != ({"type"} if command == "owner-windows.show" else {"type", "path"}):
+                    raise ValueError("Windows program command fields are invalid")
+                if self.owner_windows is None:
+                    raise PermissionError("Windows programs are an Owner Development tool")
+                if command == "owner-windows.show":
+                    self.owner_windows.show()
+                else:
+                    self.owner_windows.request(payload["path"], agreed=command == "owner-windows.open")
             elif command == "owner-panel.place":
                 self.owner_panels.place(checked_area(payload))
             elif command == "owner-panel.hide":
@@ -1822,6 +1840,8 @@ def main() -> int:
     if host.owner_forge is not None:
         host.owner_forge.stop()
         host.owner_chrome.stop()
+    if host.owner_windows is not None:
+        host.owner_windows.stop()
     if host.surface_web_process_failed:
         return 4
     return 0

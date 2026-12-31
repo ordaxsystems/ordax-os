@@ -219,7 +219,7 @@ export function createOwnerDevWindows({ windowRef, root, surface, appActivation,
       choices.observe(holder, { childList: true, subtree: true, attributeFilter: ["data-selected"] });
       cleanups.push(disks.destroy, () => choices.disconnect());
       if (documents) {
-        const view = mountDocumentView(windowRef, current.panel, { unpack: disks.unpack });
+        const view = mountDocumentView(windowRef, current.panel, { unpack: disks.unpack, programs: documents.programs });
         cleanups.push(view.destroy, documents.attach(view));
       }
       ports.fileSpace = createTidyFileSpace(ports.fileSpace, disks.folders);

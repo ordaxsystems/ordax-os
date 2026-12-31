@@ -152,3 +152,17 @@ test("a waiting AI makes the browser's button blink and leaves a notice that ope
   activation.publish({ appId: "internet", target: null });
   assert.deepEqual([button.clicks, published], [1, [{ appId: "internet", target: null }]]);
 });
+
+test("a Windows program has a button while it is open, and it brings the program back", () => {
+  const { windowRef, children, posted, root } = fixture(true);
+  mountOwnerToolShortcuts(windowRef, root);
+  const state = (open) => windowRef.dispatchEvent(new CustomEvent("ordax-browser-host", { detail: { type: "owner-windows.state", open, path: null } }));
+  state(null);
+  assert.equal(children.length, 0);
+  state("jogo");
+  assert.deepEqual([children.length, children[0].title, children[0].hidden], [1, "jogo", false]);
+  children[0].dispatchEvent(new Event("click"));
+  assert.deepEqual(posted, [{ type: "owner-windows.show" }]);
+  state(null);
+  assert.equal(children[0].hidden, true);
+});

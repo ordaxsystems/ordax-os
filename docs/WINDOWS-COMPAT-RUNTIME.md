@@ -68,6 +68,18 @@ The source contract fixes `new_wow64_required: true` and `pure_win32_prefixes_su
 
 This choice is still a **candidate**, not a permanent Foundation dependency. Wine remains behind the OrdaX application-compatibility contract and may be replaced or complemented by another runtime class later.
 
+## Owner/Development trial: the engine image
+
+`bootstrap/windows-engine/` builds the same pinned Wine 11.0 source and proves that a real `.exe` runs. It follows the Forge engine (`bootstrap/browser-engine/`): glibc libraries of a dated Debian snapshot in one read-only EROFS image, because the Surface runtime is musl and that image never mixes with it. Wine is built without X11 (Wayland only) and with `i386,x86_64` (new WoW64), so it needs neither XWayland nor 32-bit Linux libraries.
+
+- `system/surface/runtime/windows_launch.py` opens one program in a private mount namespace as an ordinary user. The program sees itself (read-only), its Windows disk `C:` and one shared folder, `Documentos/Programas do Windows`. It does see the network, the screen and the sound.
+- `system/surface/runtime/owner_windows.py` answers a double click on a `.exe` in Files (`system/composition/native/owner-document-view.mjs` asks the owner): checks the content, the space on the disk and the engine, and says in Portuguese what is missing.
+- `.github/workflows/windows-engine.yml` builds the image and runs a small program, 64 and 32 bits, through that launcher without a screen. Dispatched from `main`, it publishes the image, and only the one already pinned.
+
+**Owner/Development only.** `system/surface/runtime/windows-engine.json` pins the image by its checksum, as the Forge engine is. It is fetched only after the owner agrees in Files. For this trial, and nowhere else, that stands in for items 1 (a glibc image instead of a musl build), 11 (a pinned checksum instead of a signed component) and 13 (a download on request) of the gate below; the profile is one per computer, not one per program (item 12). The Stable channel keeps the whole gate and never reaches this code.
+
+Known limits: one program at a time; every window of it, dialogs too, fills the free area it shares by turns with Forge and Chrome (Wine has no virtual desktop on Wayland, so the build gives all its windows one name); no Vulkan (no DXVK), no video codecs, no printing, no `.msi`, no .NET or embedded web pages.
+
 ## Build gate still required
 
 The next stage must prove all of the following before this source candidate can become a runtime artifact:

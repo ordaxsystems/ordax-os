@@ -1,5 +1,6 @@
 const DOCUMENT_URL = "/__ordax/native/document";
 const OPENS = /\.(docx|docm|xlsx|xlsm|pptx|pptm|doc|xls|ppt|odt|ods|odp|zip)$/i;
+const PROGRAM = /\.(exe|msi)$/i;
 const REASONS = Object.freeze({
   old: "Esta é uma apresentação no formato antigo do PowerPoint (.ppt), que a OrdaX ainda não abre. Peça uma cópia em .pptx, ou abra no Google Drive pela internet.",
   other: "O nome deste arquivo diz uma coisa, mas por dentro ele é de outro tipo (uma página da internet, um texto ou um Office anterior a 1997), que a OrdaX não abre aqui. Peça uma cópia em .docx, .xlsx ou .pptx.",
@@ -19,7 +20,7 @@ const sizeOf = (bytes) => {
 export const columnName = (index) => (index < 26 ? "" : columnName(Math.floor(index / 26) - 1)) + String.fromCharCode(65 + (index % 26));
 
 /** Takes a document to the Files window, opening it first when it is closed. */
-export function createDocumentDesk({ appActivation, surface }) {
+export function createDocumentDesk({ appActivation, surface, programs = null }) {
   let view = null;
   let waiting = null;
   appActivation.subscribe(({ appId }) => {
@@ -27,7 +28,8 @@ export function createDocumentDesk({ appActivation, surface }) {
     if (appId === "files") view?.close();
   });
   return Object.freeze({
-    accepts: (path) => OPENS.test(path),
+    programs,
+    accepts: (path) => OPENS.test(path) || (programs !== null && PROGRAM.test(path)),
     open(path) {
       if (!view || surface.getActiveAppId() !== "files") {
         appActivation.publish({ appId: "files", target: path.slice(0, path.lastIndexOf("/")) || "/" });
@@ -44,8 +46,8 @@ export function createDocumentDesk({ appActivation, surface }) {
   });
 }
 
-/** Word, Excel, PowerPoint, LibreOffice and .zip, to read. What they say only ever becomes text. */
-export function mountDocumentView(windowRef, panel, { unpack }) {
+/** Word, Excel, PowerPoint, LibreOffice and .zip, to read, and the question before a Windows program. What they say only ever becomes text. */
+export function mountDocumentView(windowRef, panel, { unpack, programs = null }) {
   const documentObject = panel.ownerDocument;
   const make = (tag, text = "", ...inside) => {
     const element = Object.assign(documentObject.createElement(tag), { textContent: text });
@@ -175,6 +177,22 @@ export function mountDocumentView(windowRef, panel, { unpack }) {
     stage.scrollTop = 0;
     stage.scrollLeft = 0;
   };
+  // The host says what may be done with the program; nothing starts without the button.
+  const program = ({ text, action }) => {
+    const answer = [note(text)];
+    if (action) {
+      const agree = button(action, () => {
+        agree.disabled = true;
+        programs.open(path);
+      });
+      agree.dataset.agree = "";
+      answer.push(agree);
+    }
+    stage.replaceChildren(...answer);
+  };
+  const release = programs?.subscribe((answer) => {
+    if (section.isConnected && answer.path === path) program(answer);
+  });
   const onKeyDown = (event) => {
     if (event.key !== "Escape") return;
     event.preventDefault();
@@ -191,9 +209,16 @@ export function mountDocumentView(windowRef, panel, { unpack }) {
       tabs.replaceChildren();
       panel.append(section);
       section.focus?.();
-      return load(0);
+      if (!PROGRAM.test(next)) return load(0);
+      turn += 1;
+      extract.hidden = true;
+      stage.replaceChildren(note("Conferindo o programa…"));
+      return programs.ask(next);
     },
     close,
-    destroy: close,
+    destroy() {
+      release?.();
+      close();
+    },
   });
 }

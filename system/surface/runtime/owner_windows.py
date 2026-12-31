@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""Windows programs (.exe) on the Owner Development USB, opened from Files.
+
+The engine (Wine and the libraries it needs) is optional: a public image that
+is fetched only when the owner asks, kept on the owner's disk and never part of
+the base. windows-engine.json pins it by its checksum. Without a pin nothing is
+downloaded or started: publishing the engine is a decision of its own
+(docs/WINDOWS-COMPAT-RUNTIME.md).
+
+The program's windows take turns with Forge's and Chrome's in the free area of
+the desktop (bootstrap/desktop-compositor).
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import threading
+
+from owner_forge import RUNTIME_ROOT, URL_START, ForgePanel, Parts, engine_name
+
+PIN = Path(__file__).with_name("windows-engine.json")
+LAUNCHER = Path(__file__).with_name("windows_launch.py")
+STATE = Path("/ordax/state/ordax/windows-apps")
+# The same places as PID 1 sees them, for the launcher.
+HOST_STATE = "/state/ordax/windows-apps"
+HOST_FILES = "/state/ordax/home"
+SHARED = "Documentos/Programas do Windows"
+SCHEMA = "ordax.windows-engine/1"
+# Every window of every program: the engine is built to say this name.
+APP_ID = "ordax-windows"
+# Beyond the download: the Windows disk C: of a first start, and room to work.
+ROOM_BYTES = 2 << 30
+_SHA = re.compile(r"[0-9a-f]{64}")
+_MACHINES = {0x014C: "32", 0x8664: "64"}
+
+
+def read_pin(path: Path = PIN) -> dict | None:
+    """None while no engine is published."""
+    pin = json.loads(path.read_text(encoding="utf-8"))
+    if set(pin) != {"$schema", "url", "sha256", "bytes"} or pin["$schema"] != SCHEMA:
+        raise ValueError("the Windows engine pin is invalid")
+    if pin["url"] is pin["sha256"] is pin["bytes"] is None:
+        return None
+    if not str(pin["url"]).startswith(URL_START) or not _SHA.fullmatch(str(pin["sha256"])) \
+            or type(pin["bytes"]) is not int or pin["bytes"] <= 0:
+        raise ValueError("the Windows engine pin is invalid")
+    return pin
+
+
+def gigabytes(size: int) -> str:
+    return f"{size / 1024 ** 3:.1f} GB".replace(".", ",")
+
+
+class Refused(Exception):
+    """The reason, in words for the owner."""
+
+
+def check_program(path: Path) -> str:
+    """ "32" or "64"; the content decides, never the name."""
+    with open(path, "rb") as handle:
+        start = handle.read(64)
+        if len(start) < 64 or start[:2] != b"MZ":
+            raise Refused("Este arquivo não é um programa do Windows, apesar do nome.")
+        handle.seek(struct.unpack_from("<I", start, 60)[0])
+        header = handle.read(24)
+    if len(header) < 24 or header[:4] != b"PE\0\0":
+        raise Refused("Este programa é antigo demais (MS-DOS ou Windows 3) ou está incompleto.")
+    machine, flags = struct.unpack_from("<H", header, 4)[0], struct.unpack_from("<H", header, 22)[0]
+    if machine not in _MACHINES:
+        raise Refused("Este programa foi feito para outro tipo de processador.")
+    if flags & 0x2000 or not flags & 0x0002:
+        raise Refused("Este arquivo é uma parte de um programa, não o programa.")
+    return _MACHINES[machine]
+
+
+class Engine(Parts):
+    """Fetched and checked like the Forge engine; there is no compositor in it."""
+
+    def take_cage(self, _image: Path) -> None:
+        return None
+
+    def missing_room(self) -> int:
+        """Bytes to free before the download; 0 when it fits."""
+        folder = self.state if self.state.exists() else next(p for p in self.state.parents if p.exists())
+        return max(0, self.pin["bytes"] + ROOM_BYTES - shutil.disk_usage(folder).free)
+
+
+class OwnerWindows:
+    NAME = "windows"
+
+    def __init__(self, panels: object, files: str, *, tell, later, engine: Engine | None = None,
+                 spawn=subprocess.Popen, environ=os.environ) -> None:
+        pin = read_pin() if engine is None else None
+        self.panels = panels
+        self.files = Path(files).resolve()
+        self.tell = tell
+        self.later = later  # runs a function on the desktop's own thread
+        self.engine = engine or (Engine(pin, STATE) if pin else None)
+        self.spawn = spawn
+        self.environ = environ
+        self.area_file = environ.get("ORDAX_AREA_FILE", "")
+        self.takes_turns = APP_ID in environ.get("ORDAX_AREA_APP_ID", "").split(",")
+        self.process = None
+        self.title = ""
+        self.fetching = False
+
+    def announce(self, path: str | None = None, text: str = "", action: str | None = None) -> None:
+        """What is open, for the taskbar, and the answer about one file, for Files."""
+        self.tell({"open": self.title if self.is_open() else None, "path": path, "text": text, "action": action})
+
+    def is_open(self) -> bool:
+        return self.process is not None and self.process.poll() is None
+
+    def find(self, path: object) -> Path:
+        """A real file among the owner's; never through a link."""
+        if not isinstance(path, str) or not path.startswith("/") or "\0" in path or not path.lower().endswith((".exe", ".msi")):
+            raise ValueError("the path of the Windows program is invalid")
+        place = self.files / path[1:]
+        if place.resolve() != place or not place.is_relative_to(self.files) or not place.is_file():
+            raise Refused("O OrdaX só abre programas que estão nas suas pastas. Copie este para Downloads e abra de lá.")
+        return place
+
+    def request(self, path: object, agreed: bool) -> None:
+        try:
+            place = self.find(path)
+            text, action = self.question(place)
+            if agreed:
+                text, action = self.accept(place, path), None
+        except Refused as reason:
+            text, action = str(reason), None
+        except OSError as error:
+            print(f"ordax-windows: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+            text, action = "Não consegui abrir este programa.", None
+        self.announce(path, text, action)
+
+    def question(self, place: Path) -> tuple[str, str]:
+        """What the owner agrees to; refuses with the reason when it cannot open."""
+        if place.suffix.lower() == ".msi":
+            raise Refused("Instaladores .msi do Windows ainda não abrem no OrdaX. Procure a versão .exe.")
+        check_program(place)
+        if self.engine is None:
+            raise Refused("O suporte a programas do Windows ainda não foi publicado para o OrdaX.")
+        if not self.area_file or not self.takes_turns:
+            raise Refused("Os programas do Windows ficam disponíveis depois que o OrdaX reiniciar.")
+        if self.fetching:
+            raise Refused("O suporte a programas do Windows ainda está baixando. Tente de novo em alguns minutos.")
+        if self.is_open():
+            raise Refused(f"“{self.title}” está aberto. Feche-o antes de abrir outro programa do Windows.")
+        if self.engine.has_engine():
+            return ("O OrdaX não verifica programas do Windows. Abra só se você confia em quem fez este. "
+                    f"Ele pode usar a internet e só grava em “{SHARED}”.", "Abrir")
+        missing = self.engine.missing_room()
+        if missing:
+            raise Refused("Não há espaço neste disco para o suporte a programas do Windows. "
+                          f"Libere mais {gigabytes(missing)} ou use o OrdaX instalado em um disco maior.")
+        return ("Para abrir programas do Windows, o OrdaX precisa baixar o suporte uma única vez "
+                f"({self.engine.pin['bytes'] / 1024 ** 2:.0f} MB). Nem todo programa funciona.", "Baixar")
+
+    def accept(self, place: Path, path: str) -> str:
+        """After the owner agreed: fetches what is missing or starts the program."""
+        if not self.engine.has_engine():
+            self.fetching = True
+            threading.Thread(target=self._fetch, args=(path,), name="ordax-windows-engine", daemon=True).start()
+            return "Baixando o suporte a programas do Windows. Você pode continuar usando o OrdaX."
+        self._launch(place, path)
+        return "Abrindo… a primeira vez pode levar alguns minutos."
+
+    def _fetch(self, path: str) -> None:
+        try:
+            self.engine.state.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self.engine.fetch_engine()
+            text, action = "O suporte a programas do Windows está pronto.", "Abrir"
+        except (OSError, ValueError) as error:
+            print(f"ordax-windows: not ready ({type(error).__name__}: {error})", file=sys.stderr, flush=True)
+            text, action = "O suporte a programas do Windows não pôde ser baixado. Confira a internet.", "Tentar de novo"
+
+        def finish() -> None:
+            self.fetching = False
+            self.announce(path, text, action)
+        self.later(finish)
+
+    def _launch(self, place: Path, path: str) -> None:
+        runtime = self.environ.get("XDG_RUNTIME_DIR", "/run/ordax-surface")
+        command = [sys.executable, "-I", str(LAUNCHER), f"{HOST_STATE}/{engine_name(self.engine.pin)}",
+                   f"{HOST_STATE}/home", f"{HOST_FILES}/{SHARED}", runtime, f"{RUNTIME_ROOT}/usr/share/fonts",
+                   f"{HOST_FILES}/{place.relative_to(self.files)}"]
+        with open(self.engine.state / "windows.log", "wb") as log:
+            process = self.spawn(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        self.process, self.title = process, place.stem
+        self.panels.add(self.NAME, ForgePanel(self.area_file, APP_ID))
+        self.panels.show(self.NAME)
+        threading.Thread(target=self._watch, args=(process, path), name="ordax-windows", daemon=True).start()
+
+    def _watch(self, process: object, path: str) -> None:
+        code = process.wait()
+        self.later(lambda: self.closed(process, path, code))
+
+    def closed(self, process: object, path: str, code: int) -> None:
+        if self.process is not process:
+            return
+        self.process = None
+        panel = self.panels.panels.get(self.NAME)
+        if panel is not None:
+            panel.set_visible(False)
+        self.panels.forget(self.NAME)
+        self.announce(path, "O programa do Windows foi fechado." if code == 0
+                      else "O programa do Windows fechou com um erro. Nem todo programa funciona no OrdaX.")
+
+    def show(self) -> None:
+        if self.is_open():
+            self.panels.show(self.NAME)
+
+    def leave(self) -> None:
+        if self.is_open():
+            self.process.terminate()  # the launcher ends every Windows program with it
+
+    def stop(self) -> None:
+        self.leave()
