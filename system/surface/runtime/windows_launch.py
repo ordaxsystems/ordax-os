@@ -169,10 +169,11 @@ def prepare(values: dict[str, str]) -> int:
     code = wait_for(run([WINE, "wineboot", "-u" if updated else "--init"], unseen))
     wait_for(run([WINESERVER, "-w"], unseen))
     if code == 0:
-        with contextlib.suppress(FileNotFoundError):
+        with contextlib.suppress(OSError):
             os.unlink(f"{PREFIX}/.ordax-ready")
-        with open(f"{PREFIX}/.ordax-ready", "x", encoding="ascii") as file:
-            file.write(release)
+        # Without the note, the next start only does it once more.
+        with contextlib.suppress(OSError), open(f"{PREFIX}/.ordax-ready", "xb") as file:
+            file.write(release.encode())  # no alphabet can be imported here
     return code
 
 
