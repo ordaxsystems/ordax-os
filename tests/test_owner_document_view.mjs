@@ -65,13 +65,16 @@ test("a text is drawn as elements, and only a picture becomes one", async () => 
 test("a zip lists what it holds and can be unpacked; a refused file says why", async () => {
   const { view, panel, unpacked, press } = open([
     { kind: "archive", count: 1, size: 2100, locked: false, more: false, entries: [{ name: "a.txt", size: 2100 }] },
-    { status: 422, reason: "old" }]);
+    { status: 422, reason: "old" }, { status: 422, reason: "other" }]);
   await view.show("/a.zip");
   assert.match(panel.textContent, /1 arquivo, 2,1 KB depois de extrair/);
   press("Extrair tudo");
   assert.deepEqual([unpacked, panel.children.length], [["/a.zip"], 0]);
-  await view.show("/a.doc");
-  assert.match(panel.textContent, /formato antigo/);
+  await view.show("/a.ppt");
+  assert.match(panel.textContent, /formato antigo do PowerPoint \(\.ppt\)/);
+  assert.doesNotMatch(panel.textContent, /\.doc,|\.xls,/);
+  await view.show("/a.xls");
+  assert.match(panel.textContent, /por dentro ele é de outro tipo/);
   assert.equal(panel.all("button").find((item) => item.textContent === "Extrair tudo").hidden, true);
 });
 
@@ -83,6 +86,7 @@ test("opening goes through the Files window, and a folder takes the place back",
   const documents = createDocumentDesk({ appActivation, surface: { getActiveAppId: () => active } });
   const opener = createFileOpener({ appActivation, isAppAvailable: () => true, documents });
   assert.equal(opener.open("/Downloads/programa.exe"), false);
+  for (const ending of ["doc", "xls", "ods", "odt", "ODP"]) assert.equal(documents.accepts(`/a.${ending}`), true);
   assert.equal(opener.open("/Downloads/conta.XLSX"), true);
   assert.deepEqual(seen, [["files", "/Downloads"]]);
   const shown = [];

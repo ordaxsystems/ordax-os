@@ -1,7 +1,8 @@
 const DOCUMENT_URL = "/__ordax/native/document";
-const OPENS = /\.(docx|docm|xlsx|xlsm|pptx|pptm|doc|xls|ppt|zip)$/i;
+const OPENS = /\.(docx|docm|xlsx|xlsm|pptx|pptm|doc|xls|ppt|odt|ods|odp|zip)$/i;
 const REASONS = Object.freeze({
-  old: "Este arquivo está no formato antigo do Office (.doc, .xls ou .ppt), que a OrdaX ainda não abre. Peça uma cópia em .docx, .xlsx ou .pptx, ou abra no Google Drive pela internet.",
+  old: "Esta é uma apresentação no formato antigo do PowerPoint (.ppt), que a OrdaX ainda não abre. Peça uma cópia em .pptx, ou abra no Google Drive pela internet.",
+  other: "O nome deste arquivo diz uma coisa, mas por dentro ele é de outro tipo (uma página da internet, um texto ou um Office anterior a 1997), que a OrdaX não abre aqui. Peça uma cópia em .docx, .xlsx ou .pptx.",
   locked: "Este arquivo tem senha ou está em um formato protegido, e a OrdaX ainda não o abre.",
   broken: "Este arquivo está com defeito ou incompleto. Baixe de novo, se puder.",
   big: "Este arquivo é grande demais para mostrar aqui.",
@@ -43,7 +44,7 @@ export function createDocumentDesk({ appActivation, surface }) {
   });
 }
 
-/** Word, Excel, PowerPoint and .zip, to read. What they say only ever becomes text. */
+/** Word, Excel, PowerPoint, LibreOffice and .zip, to read. What they say only ever becomes text. */
 export function mountDocumentView(windowRef, panel, { unpack }) {
   const documentObject = panel.ownerDocument;
   const make = (tag, text = "", ...inside) => {

@@ -7489,7 +7489,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         try:
             logical_path, part = owner_documents.requested(self.path)
             name, _mime, descriptor, _size, _etag = open_user_media_preview(
-                self.server.user_root, logical_path, dict.fromkeys((*owner_documents.KINDS, *owner_documents.OLD), ""))
+                self.server.user_root, logical_path, dict.fromkeys(owner_documents.KINDS, ""))
             answer = self.server.documents.read(descriptor, os.path.splitext(name)[1].lower(), part)
         except owner_documents.Unreadable as exc:
             self._write_json(422, {"reason": str(exc)})
