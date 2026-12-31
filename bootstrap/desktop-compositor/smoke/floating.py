@@ -34,6 +34,8 @@ assert at("hidden", 300, 200) == "blue"
 assert at("dialog", 640, 400) == "cyan" and at("dialog", 200, 300) == "green"
 assert at("first-in-front", 640, 400) == "green" and at("first-in-front", 760, 430) == "cyan", at("first-in-front", 760, 430)
 window("dialog-closed", 130, 40)
+assert [at("early", *point) for point in ((5, 5), (1270, 5), (640, 340), (1270, 710))] == ["cyan"] * 4
+window("early-closed", 130, 40)
 window("wider", 130, 40, 700)
 window("narrower", 230, 40)
 window("smaller", 230, 40, 500, 200)

@@ -556,7 +556,7 @@ index e2d6560..20b5a5d 100644
  	void (*destroy)(struct cg_view *view);
  };
 diff --git a/xdg_shell.c b/xdg_shell.c
-index 7c44480..7fbcd04 100644
+index 7c44480..ae3c732 100644
 --- a/xdg_shell.c
 +++ b/xdg_shell.c
 @@ -16,6 +16,8 @@
@@ -583,20 +583,21 @@ index 7c44480..7fbcd04 100644
  static void
  destroy(struct cg_view *view)
  {
-@@ -209,6 +219,12 @@ handle_xdg_toplevel_request_fullscreen(struct wl_listener *listener, void *data)
- 		return;
- 	}
+@@ -205,6 +215,13 @@ handle_xdg_toplevel_request_fullscreen(struct wl_listener *listener, void *data)
+ 	struct cg_xdg_shell_view *xdg_shell_view = wl_container_of(listener, xdg_shell_view, request_fullscreen);
+ 	bool fullscreen = xdg_shell_view->xdg_toplevel->requested.fullscreen;
  
-+	if (area_floats(&xdg_shell_view->view)) {
++	/* Also before its first picture: a program may draw nothing until it is answered. */
++	if (area_floats(&xdg_shell_view->view) && xdg_shell_view->xdg_toplevel->base->initialized) {
 +		wlr_xdg_toplevel_set_fullscreen(xdg_shell_view->xdg_toplevel, fullscreen);
 +		floating_state(&xdg_shell_view->view, xdg_shell_view->view.maximized, fullscreen);
 +		return;
 +	}
 +
- 	/**
- 	 * Certain clients do not like figuring out their own window geometry if they
- 	 * display in fullscreen mode, so we set it here.
-@@ -225,6 +241,46 @@ handle_xdg_toplevel_request_fullscreen(struct wl_listener *listener, void *data)
+ 	if (!xdg_shell_view->xdg_toplevel->base->surface->mapped) {
+ 		return;
+ 	}
+@@ -225,6 +242,46 @@ handle_xdg_toplevel_request_fullscreen(struct wl_listener *listener, void *data)
  	}
  }
  
@@ -643,7 +644,7 @@ index 7c44480..7fbcd04 100644
  static void
  handle_xdg_toplevel_unmap(struct wl_listener *listener, void *data)
  {
-@@ -257,10 +313,20 @@ handle_xdg_toplevel_commit(struct wl_listener *listener, void *data)
+@@ -257,10 +314,20 @@ handle_xdg_toplevel_commit(struct wl_listener *listener, void *data)
  	struct cg_xdg_shell_view *xdg_shell_view = wl_container_of(listener, xdg_shell_view, commit);
  
  	if (!xdg_shell_view->xdg_toplevel->base->initial_commit) {
@@ -665,7 +666,7 @@ index 7c44480..7fbcd04 100644
  
  	/* When an xdg_surface performs an initial commit, the compositor must
  	 * reply with a configure so the client can map the surface. */
-@@ -278,6 +344,10 @@ handle_xdg_toplevel_destroy(struct wl_listener *listener, void *data)
+@@ -278,6 +345,10 @@ handle_xdg_toplevel_destroy(struct wl_listener *listener, void *data)
  	wl_list_remove(&xdg_shell_view->unmap.link);
  	wl_list_remove(&xdg_shell_view->destroy.link);
  	wl_list_remove(&xdg_shell_view->request_fullscreen.link);
@@ -676,7 +677,7 @@ index 7c44480..7fbcd04 100644
  	xdg_shell_view->xdg_toplevel = NULL;
  
  	view_destroy(view);
-@@ -291,6 +361,7 @@ static const struct cg_view_impl xdg_shell_view_impl = {
+@@ -291,6 +362,7 @@ static const struct cg_view_impl xdg_shell_view_impl = {
  	.is_transient_for = is_transient_for,
  	.activate = activate,
  	.maximize = maximize,
@@ -684,7 +685,7 @@ index 7c44480..7fbcd04 100644
  	.destroy = destroy,
  	.close = close,
  };
-@@ -321,6 +392,15 @@ handle_new_xdg_toplevel(struct wl_listener *listener, void *data)
+@@ -321,6 +393,15 @@ handle_new_xdg_toplevel(struct wl_listener *listener, void *data)
  	xdg_shell_view->request_fullscreen.notify = handle_xdg_toplevel_request_fullscreen;
  	wl_signal_add(&toplevel->events.request_fullscreen, &xdg_shell_view->request_fullscreen);
  
