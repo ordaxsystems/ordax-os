@@ -1,3 +1,4 @@
+import pathlib
 import sys
 from PIL import Image
 
@@ -14,6 +15,14 @@ def window(name, x, y, width=600, height=400):
     outside = [at(name, *point) for point in ((x - 20, y + 60), (x + width + 20, y + 60), (x + 60, y + height + 20), (x + 60, y - 20))
                if 0 <= point[0] < 1280 and 0 <= point[1] < 720]
     assert outside == ["blue"] * len(outside), (name, outside)
+
+if sys.argv[2:] == ["map"]:
+    # For a log: each letter is 20 by 40 points.
+    for picture in sorted(pathlib.Path(sys.argv[1]).glob("*.png"), key=lambda path: path.stat().st_mtime):
+        print(picture.stem)
+        for y in range(20, 720, 40):
+            print("".join(colour[0] if isinstance(colour := at(picture.stem, x, y), str) else "?" for x in range(10, 1280, 20)))
+    sys.exit()
 
 window("opened", 340, 140)
 for name in ("moved", "back", "restored", "minimize-asked", "shown"):
