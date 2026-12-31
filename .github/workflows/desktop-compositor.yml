@@ -35,7 +35,8 @@ jobs:
         run: python3 bootstrap/desktop-compositor/smoke/floating.py out/floating map
       - run: sha256sum out/cage; stat -c %s out/cage
       - name: The build and the pin are the same file
-        run: grep -q "$(sha256sum out/cage | cut -c1-64)" system/surface/runtime/compositor.json
+        run: |
+          grep -qF "\"sha256\": \"$(sha256sum out/cage | cut -c1-64)\"" system/surface/runtime/compositor.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with: {name: compositor, path: out/cage, retention-days: 7}
   # The pin is written before anything is published: only the exact file the

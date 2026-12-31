@@ -456,6 +456,16 @@ class LaunchTests(unittest.TestCase):
             (root / "system/surface/runtime/compositor.json").write_text(json.dumps({"sha256": hashlib.sha256(b"turns").hexdigest()}))
             turns = "/ordax/state/ordax/forge-app/compositor"
             self.assertEqual([choose() for _ in range(5)], [turns, turns, patched, patched, "usual"])
+            # The one before serves until the desktop fetched the new one; no other does.
+            (root / "state/cage.trying").unlink()
+            waiting = {"sha256": "0" * 64, "older": ["1" * 64, hashlib.sha256(b"turns").hexdigest()]}
+            pin = root / "system/surface/runtime/compositor.json"
+            pin.write_text(json.dumps(waiting, indent=2).replace("[\n    ", "[").replace(",\n    ", ", ").replace("\n  ]", "]"))
+            self.assertEqual(choose(), turns)
+            waiting["older"].pop()
+            pin.write_text(json.dumps(waiting))
+            self.assertEqual(choose(), patched)
+            pin.write_text(json.dumps({"sha256": hashlib.sha256(b"turns").hexdigest()}))
             # One that cannot run is never given the screen, and nothing is counted against it.
             (root / "state/cage.trying").unlink()
             self.assertEqual(choose(broken="compositor"), patched)
