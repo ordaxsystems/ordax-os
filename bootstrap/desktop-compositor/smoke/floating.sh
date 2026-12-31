@@ -12,7 +12,7 @@ cat >"$W/clients" <<'C'
 #!/bin/sh
 # foot draws its own title, 26 high, with minimize, maximize and close in the last 78 pixels.
 window() { # app-id colour size
-    foot -a "$1" -W "$3" -o colors-dark.background="$2" -o csd.preferred="$4" -o csd.size=26 -o csd.button-width=26 \
+    WAYLAND_DEBUG=client foot -a "$1" -W "$3" -o colors-dark.background="$2" -o csd.preferred="$4" -o csd.size=26 -o csd.button-width=26 \
         -o csd.color=ffffffff -o csd.border-width=0 -o pad=0x0 -o resize-by-cells=no sleep 600
 }
 window desktop 0000ff 700x500 none &
@@ -21,7 +21,7 @@ wait
 C
 chmod +x "$W/clients"
 "$D/cage" -- "$W/clients" 2>"$W/log" & PID=$!
-trap 'kill $PID $READER 2>/dev/null || true; tail -40 "$W/log"; cat "$W/told"' EXIT
+trap 'kill $PID $READER 2>/dev/null || true; grep -E "xdg_|decoration" "$W/log" | head -80; cat "$W/told"' EXIT
 export WAYLAND_DISPLAY=wayland-0
 hand() { "$W/hand" "$@"; }
 see() { sleep 1; grim "$PICTURES/$1.png"; }
