@@ -1,6 +1,7 @@
 /* A program that asks for the whole screen before its first picture, and draws
  * only after the answer and after something inside the window was shown, as Wine
- * does for the window of a program with its own 3D view. */
+ * does for the window of a program with its own 3D view. As "early large" it is
+ * larger than the area and stays so until it is told that it is maximized. */
 #define _GNU_SOURCE
 #include <stdint.h>
 #include <string.h>
@@ -16,7 +17,7 @@ static struct wl_shm *shm;
 static struct xdg_wm_base *base;
 static struct wl_surface *surface;
 static struct xdg_toplevel *window;
-static int width, height, whole, asked, shown;
+static int width, height, whole, filling, large, asked, shown;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name, const char *kind, uint32_t version)
 {
@@ -51,6 +52,7 @@ static void sized(void *data, struct xdg_toplevel *any, int32_t w, int32_t h, st
 		maximized |= *state == XDG_TOPLEVEL_STATE_MAXIMIZED;
 	}
 	whole = full && !maximized;
+	filling = maximized && !full;
 }
 
 static void closed(void *data, struct xdg_toplevel *any)
@@ -100,6 +102,10 @@ static void draw_inside(void)
 static void configured(void *data, struct xdg_surface *any, uint32_t serial)
 {
 	xdg_surface_ack_configure(any, serial);
+	if (large) {
+		draw(surface, filling ? width : 1500, filling ? height : 800);
+		return;
+	}
 	if (!asked++) {
 		xdg_toplevel_set_fullscreen(window, NULL);
 		draw_inside();
@@ -108,11 +114,12 @@ static void configured(void *data, struct xdg_surface *any, uint32_t serial)
 }
 static const struct xdg_surface_listener surface_listener = {configured};
 
-int main(void)
+int main(int count, char **words)
 {
 	struct wl_display *display = wl_display_connect(NULL);
 	struct xdg_surface *role;
 
+	large = count > 1 && !strcmp(words[1], "large");
 	wl_registry_add_listener(wl_display_get_registry(display), &registry_listener, NULL);
 	wl_display_roundtrip(display);
 	xdg_wm_base_add_listener(base, &base_listener, NULL);
