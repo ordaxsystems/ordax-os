@@ -6,6 +6,7 @@ import { createNativeBrowserPageSelection } from "../../adapters/native/browser-
 import { createNativeBrowserSearchPreferencesStore } from "../../adapters/native/browser-search-preferences.mjs";
 import { defineExternalFirstPartyApp } from "../../apps/external-app-definition.mjs";
 import { createAppRuntimeCatalog } from "../../apps/runtime-catalog.mjs";
+import { createDocumentDesk } from "./owner-document-view.mjs";
 import { createFileOpener, createOwnerDevWindows } from "./owner-dev-windows.mjs";
 
 const INDEX_URL = "/__ordax/native/dev-apps";
@@ -127,11 +128,12 @@ export function mountOwnerDevApps({
       english: { ...pack("_ENGLISH_MESSAGES"), ...OPENING_TEXTS.english },
     });
   };
+  const documents = createDocumentDesk({ appActivation, surface });
   const opener = createFileOpener({
-    appActivation, recentFiles, isAppAvailable: has, onError: (error) => onError("recent-files", error),
+    appActivation, recentFiles, isAppAvailable: has, documents, onError: (error) => onError("recent-files", error),
   });
   const windows = createOwnerDevWindows({
-    windowRef, root, surface, appActivation, opener, textsFor,
+    windowRef, root, surface, appActivation, opener, documents, textsFor,
     onError(appId, error, { failed = false } = {}) {
       onError(appId, error);
       if (!failed || destroyed) return;
