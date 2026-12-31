@@ -371,7 +371,7 @@ class LaunchTests(unittest.TestCase):
                 path.write_text("x")
             bound = []
             with mock.patch.multiple(forge_launch, CACHE=f"{folder}/run", USER_ID=os.getuid(),
-                                     bind=lambda source, target: bound.append(target)), \
+                                     bind_onto=lambda _source, target: bound.append(os.readlink(f"/proc/self/fd/{target}"))), \
                     mock.patch.object(forge_launch.os, "chown"), \
                     mock.patch.object(forge_launch, "memory_available", side_effect=[4 << 30, 9 << 30]):
                 forge_launch.caches_in_memory(f"{folder}/home")
@@ -380,6 +380,49 @@ class LaunchTests(unittest.TestCase):
             self.assertEqual(sorted(Path(p).name for p in bound), ["Cache", "Code Cache"])
             self.assertFalse((partition / "Cache/data").exists())
             self.assertTrue((partition / "IndexedDB/db").exists() and (partition / "Cookies").exists())
+
+    def test_a_cache_that_leads_elsewhere_is_left_alone(self):
+        for link in (".config", ".config/Forge", ".config/Forge/Partitions", ".config/Forge/Partitions/ai-x",
+                     ".config/Forge/Partitions/ai-x/Cache"):
+            with self.subTest(link), tempfile.TemporaryDirectory() as folder:
+                kept, outside = Path(folder, "home/.config/Forge/Partitions/ai-x/Cache"), Path(folder, "outside")
+                kept.mkdir(parents=True)
+                (kept / "data").write_text("x")
+                planted = Path(folder, "home", link)
+                planted.rename(outside)
+                planted.symlink_to(outside)
+                with mock.patch.multiple(forge_launch, CACHE=f"{folder}/run", bind_onto=mock.DEFAULT,
+                                         memory_available=lambda: 9 << 30) as calls:
+                    forge_launch.caches_in_memory(f"{folder}/home")
+                calls["bind_onto"].assert_not_called()
+                self.assertEqual([path.read_text() for path in outside.rglob("data")], ["x"])
+
+    def test_what_is_opened_keeps_its_place_when_the_name_changes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / "a/b").mkdir(parents=True)
+            (root / "outside").mkdir()
+            with forge_launch.reach(str(root), "a", "b") as place:
+                (root / "a/b").rename(root / "a/c")
+                (root / "a/b").symlink_to(root / "outside")
+                self.assertEqual(os.readlink(forge_launch.opened(place)), str(root / "a/c"))
+                self.assertFalse(os.get_inheritable(place))
+            with self.assertRaises(OSError), forge_launch.reach(str(root), "a", "b"):
+                pass
+
+    def test_a_planted_name_gives_way_to_the_folder_and_a_folder_stays(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "outside").write_text("x")
+            (root / "link").symlink_to(root / "outside")
+            (root / "file").write_text("x")
+            (root / "kept").mkdir()
+            (root / "kept/own").write_text("x")
+            with forge_launch.reach(folder) as place:
+                for name in ("link", "file", "kept", "new"):
+                    forge_launch.make_folder(place, name)
+                    self.assertTrue((root / name).is_dir() and not (root / name).is_symlink(), name)
+            self.assertEqual(((root / "outside").read_text(), (root / "kept/own").read_text()), ("x", "x"))
 
     def test_the_launcher_starts_the_patched_compositor_only_with_its_checksum(self):
         script = (ROOT / "system/surface/bin/ordax-surface").read_text(encoding="utf-8")

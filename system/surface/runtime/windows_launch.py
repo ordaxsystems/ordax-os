@@ -19,9 +19,11 @@ namespace of their own, so when this process ends nothing of them is left.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 import signal
+import stat
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves it out
@@ -30,14 +32,15 @@ import forge_launch as room  # noqa: E402
 LOOSE = "/run/ordax-windows"
 CLONE_NEWPID = 0x20000000
 MAIN_FOLDERS = ("Documentos", "Imagens", "Downloads", "Projetos", "home")
-DISK = "/home/ordax/windows/drive_c"
+DISK = f"{room.HOME}/windows/drive_c"
 WINE = "/opt/wine/bin/wine"
 WINESERVER = "/opt/wine/bin/wineserver"
 LAST_WORDS = 10  # seconds for Wine to write its registry
 # msiexec's codes for given up by the owner and for done, restart Windows; a
 # process keeps only their last byte.
 MSI_FINE = {code & 0xFF for code in (1602, 1641, 3010)}
-USER_FOLDERS = ("DESKTOP", "DOCUMENTS", "DOWNLOAD", "PICTURES", "MUSIC", "VIDEOS")
+USER_DIRS = b"".join(b'XDG_%s_DIR="$HOME/Downloads"\n' % name for name in
+                     (b"DESKTOP", b"DOCUMENTS", b"DOWNLOAD", b"PICTURES", b"MUSIC", b"VIDEOS"))
 
 
 def is_loose(program: str) -> bool:
@@ -65,29 +68,37 @@ def wine_command(program: str, arguments: list[str]) -> list[str]:
     return [WINE, "msiexec", "/i", place] if is_msi(program) else [WINE, place]
 
 
-def let_read(path: str) -> None:
-    """Files saved by the desktop belong to root alone; links are never followed."""
-    if os.path.islink(path):
+def let_read(place: int) -> None:
+    """Files saved by the desktop belong to root alone. What is not root's needs
+    nothing, and a file with a second name may be one the owner keeps elsewhere:
+    both stay as they are."""
+    about = os.fstat(place)
+    folder = stat.S_ISDIR(about.st_mode)
+    if about.st_uid != os.geteuid() or not folder and (about.st_nlink != 1 or not stat.S_ISREG(about.st_mode)):
         return
-    os.chown(path, -1, room.USER_ID)
-    os.chmod(path, os.stat(path).st_mode & 0o777 | (0o050 if os.path.isdir(path) else 0o040))
+    os.fchown(place, -1, room.USER_ID)
+    os.fchmod(place, about.st_mode & 0o777 | (0o050 if folder else 0o040))
 
 
-def let_read_all(folder: str) -> None:
+def let_read_all(folder: int) -> None:
     let_read(folder)
-    for parent, folders, files in os.walk(folder):
+    for _parent, folders, files, at in os.fwalk(".", dir_fd=folder):
         for name in (*folders, *files):
-            let_read(os.path.join(parent, name))
+            with contextlib.suppress(OSError):  # a link, or gone meanwhile
+                with room.reach(at, name, kind=os.O_RDONLY) as place:
+                    let_read(place)
 
 
-def prepare_home(home: str) -> None:
-    """Meus Documentos and the like are the shared folder, not a place to lose files."""
-    config = f"{home}/.config"
-    os.makedirs(config, 0o700, exist_ok=True)
-    with open(f"{config}/user-dirs.dirs", "w", encoding="ascii") as handle:
-        handle.writelines(f'XDG_{name}_DIR="$HOME/Downloads"\n' for name in USER_FOLDERS)
-    for path in (home, config, f"{config}/user-dirs.dirs"):
-        os.chown(path, room.USER_ID, room.USER_ID)
+def share_user_folders() -> None:
+    """Meus Documentos and the like are the shared folder, not a place to lose files.
+
+    Done by the room's own user: a program that spoiled its folder spoils only that."""
+    with contextlib.suppress(OSError):
+        os.makedirs(f"{room.HOME}/.config", 0o700, exist_ok=True)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(f"{room.HOME}/.config/user-dirs.dirs")  # never opened: a pipe there would wait forever
+        with open(f"{room.HOME}/.config/user-dirs.dirs", "xb") as handle:
+            handle.write(USER_DIRS)
 
 
 def environment() -> dict[str, str]:
@@ -95,7 +106,7 @@ def environment() -> dict[str, str]:
     for name in ("ORDAX_FORGE", "FORGE_HOME", "GDK_BACKEND"):
         kept.pop(name, None)
     # No menus or file types written, and none of the questions about Mono and Gecko.
-    return {**kept, "LANG": "pt_BR.UTF-8", "PATH": "/opt/wine/bin:/usr/bin:/bin", "WINEPREFIX": "/home/ordax/windows",
+    return {**kept, "LANG": "pt_BR.UTF-8", "PATH": "/opt/wine/bin:/usr/bin:/bin", "WINEPREFIX": f"{room.HOME}/windows",
             "WINEDLLOVERRIDES": "winemenubuilder.exe=d;mscoree=d;mshtml=d", "WINEDEBUG": "-all,err+all"}
 
 
@@ -143,6 +154,35 @@ def outside(child: int) -> int:
     return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
 
 
+def alone() -> str:
+    """An /app with nothing of the owner's in it."""
+    os.makedirs(LOOSE, 0o755, exist_ok=True)
+    room.mount("app", LOOSE, "tmpfs", room.MS_NOSUID | room.MS_NODEV, "mode=755,size=64k")
+    return LOOSE
+
+
+def furnish(program: str, *places: str) -> None:
+    """The room with the program in it: the very file and folder that were checked,
+    whatever another room puts under their names meanwhile."""
+    if is_installed(program):
+        room.furnish(alone(), *places)
+        return
+    # No room can replace the shared folder or what is above it; the rest of the way it might.
+    _home, shared, *_others = places
+    top = os.path.commonpath([shared, program])
+    *steps, name = os.path.relpath(program, top).split("/")
+    with room.reach(top, *steps) as folder, room.reach(folder, name, kind=os.O_RDONLY) as file:
+        if not is_loose(program):
+            let_read_all(folder)
+            room.furnish(room.opened(folder), *places)
+            return
+        let_read(file)
+        app = alone()
+        open(f"{app}/{name}", "w").close()
+        room.furnish(app, *places)
+        room.bind(room.opened(file), f"{room.ROOM}/app/{name}", room.MS_RDONLY | room.MS_NOSUID | room.MS_NODEV)
+
+
 def main(arguments: list[str]) -> None:
     engine, home, shared, runtime, fonts, program, *extra = arguments
     os.umask(0o027)
@@ -154,26 +194,11 @@ def main(arguments: list[str]) -> None:
         sys.exit(outside(child))
     room.mount("none", "/", None, room.MS_REC | room.MS_PRIVATE)
     os.makedirs(room.ROOM, 0o755, exist_ok=True)
-    os.makedirs(home, 0o700, exist_ok=True)
-    prepare_home(home)
-    name = os.path.basename(program)
-    loose = is_loose(program) and not is_installed(program)
-    if loose or is_installed(program):
-        os.makedirs(LOOSE, 0o755, exist_ok=True)
-        room.mount("app", LOOSE, "tmpfs", room.MS_NOSUID | room.MS_NODEV, "mode=755,size=64k")
-        app = LOOSE
-    else:
-        app = os.path.dirname(program)
-        let_read_all(app)
-    if loose:
-        let_read(program)
-        open(f"{LOOSE}/{name}", "w").close()
     room.attach_engine(engine)
-    room.furnish(app, home, shared, runtime, fonts)
-    if loose:
-        room.bind(program, f"{room.ROOM}/app/{name}", room.MS_RDONLY | room.MS_NOSUID | room.MS_NODEV)
+    furnish(program, home, shared, runtime, fonts)
     room.enter("/app")
     room.leave_root()
+    share_user_folders()
     os.chdir(folder_of(program))
     os._exit(live(wine_command(program, extra), MSI_FINE if is_msi(program) else set()))
 
