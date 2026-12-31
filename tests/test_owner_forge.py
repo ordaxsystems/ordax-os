@@ -284,6 +284,41 @@ class ForgeTests(unittest.TestCase):
         self.assertTrue(self.forge.start_with_desktop())
         self.process.say(b"")
 
+    def test_a_new_version_enters_by_itself_only_while_nobody_uses_the_computer(self):
+        parts, idle = self.forge.parts, [0.0]
+        self.forge.idle = lambda: idle[0]
+        version = ["app-old"]
+        parts.version = lambda: version[0]
+        self.forge.start_with_desktop()
+        first = self.process
+        idle[0] = 9999
+        self.assertTrue(self.forge.renew())
+        self.assertEqual(first.sent, [], "the same version stays")
+        version[0] = "app-new"
+        idle[0] = 100
+        self.forge.renew()
+        self.forge.playing, idle[0] = True, 400
+        self.forge.renew()
+        self.assertEqual(first.sent, [], "in use")
+        self.forge.playing = False
+        self.forge.renew()
+        self.assertEqual(first.sent, [{"renovar": True}])
+        self.forge.panels.show("forge")
+        self.forge.renew()
+        self.assertEqual(len(first.sent), 1, "in front it waits longer")
+        first.say(b'{"renovou":true}\n')
+        self.turn()
+        self.process = Pipe()
+        first.say(b"")
+        self.turn()
+        self.assertIs(self.forge.process, self.process)
+        self.assertEqual(self.forge.running_version, "app-new")
+        self.assertTrue(self.area.exists(), "it comes back where it was")
+        second = self.process
+        second.say(b"")
+        self.turn()
+        self.assertIsNone(self.forge.process, "closed by the owner stays closed")
+
     def test_when_it_ends_the_desktop_is_back_and_it_can_open_again(self):
         self.forge.open()
         self.process.say(b"")

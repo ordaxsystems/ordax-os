@@ -37,6 +37,9 @@ URL_START = "https://github.com/ordaxsystems/ordax-os/releases/download/"
 RETRY_SECONDS = (60, 300, 1800)
 CHECK_SECONDS = 3600  # a small question when nothing changed (If-None-Match)
 DEVICE_FILE = Path("/ordax/state/ordax/forge/device.json")
+# A new version enters by itself while nobody is using the computer.
+RENEW_BEHIND_SECONDS = 300
+RENEW_FRONT_SECONDS = 1800
 MAX_APP_BYTES = 8 << 20
 MAX_APP_OPEN_BYTES = 64 << 20
 MAX_LINE = 4096
@@ -102,6 +105,9 @@ class Parts:
     @property
     def app(self) -> Path:
         return self.state / "app"
+
+    def version(self) -> str:
+        return os.readlink(self.app) if self.app.is_symlink() else ""
 
     def has_app(self) -> bool:
         return (self.app / "apps/desktop/package.json").is_file()
@@ -275,7 +281,7 @@ def read_message(line: str) -> dict:
         message = None
     if not isinstance(message, dict):
         return {}
-    read = {key: True for key in ("mostrar", "esconder", "uso") if message.get(key) is True}
+    read = {key: True for key in ("mostrar", "esconder", "uso", "renovou") if message.get(key) is True}
     if type(message.get("tocando")) is bool:
         read["tocando"] = message["tocando"]
     if type(message.get("iniciar")) is bool:
@@ -296,7 +302,7 @@ def read_message(line: str) -> dict:
 class OwnerForge:
     NAME = "forge"
 
-    def __init__(self, panels: object, *, tell, on_key, on_use, later, on_chrome=lambda _url: None, on_call=lambda _call: None, parts: Parts | None = None,
+    def __init__(self, panels: object, *, tell, on_key, on_use, later, on_chrome=lambda _url: None, on_call=lambda _call: None, idle=lambda: 0.0, parts: Parts | None = None,
                  spawn=subprocess.Popen, environ=os.environ) -> None:
         self.panels = panels
         self.tell = tell
@@ -304,6 +310,7 @@ class OwnerForge:
         self.on_use = on_use
         self.on_chrome = on_chrome
         self.on_call = on_call  # an AI stopped and waits for the owner; None when it is over
+        self.idle = idle  # seconds since the owner last touched the computer
         self.later = later  # runs a function on the desktop's own thread
         self.parts = parts or Parts(read_pin())
         self.spawn = spawn
@@ -311,6 +318,8 @@ class OwnerForge:
         self.area_file = environ.get(AREA_VARIABLE, "")
         self.process = None
         self.playing = False
+        self.running_version = ""
+        self.renewing = False
         self.failures = 0
         self.wait = threading.Event().wait
 
@@ -372,7 +381,18 @@ class OwnerForge:
             self._send({"abrir": url})
         self.panels.show(self.NAME)
 
+    def renew(self) -> bool:
+        """Asks an open Forge to come back in the version that arrived. It says no
+        by silence (an AI is being answered) and is asked again a minute later."""
+        if self.process is None or self.process.poll() is not None or self.running_version == self.parts.version():
+            return True
+        wait = RENEW_FRONT_SECONDS if self.panels.current == self.NAME else RENEW_BEHIND_SECONDS
+        if not self.playing and self.idle() >= wait:
+            self._send({"renovar": True})
+        return True
+
     def _launch(self) -> None:
+        self.running_version = self.parts.version()
         self.panels.add(self.NAME, ForgePanel(self.area_file))
         runtime = self.environ.get("XDG_RUNTIME_DIR", "/run/ordax-surface")
         command = [sys.executable, "-I", str(LAUNCHER), f"{HOST_STATE}/{engine_name(self.parts.pin)}", f"{HOST_STATE}/app",
@@ -404,6 +424,8 @@ class OwnerForge:
     def handle(self, message: dict) -> None:
         if "tocando" in message:
             self.playing = message["tocando"]
+        if "renovou" in message:
+            self.renewing = True
         if "uso" in message:
             self.on_use()
         if "iniciar" in message:
@@ -428,8 +450,12 @@ class OwnerForge:
         self.process = None
         self.playing = False
         self.on_call(None)
+        again, front = self.renewing, self.panels.current == self.NAME
+        self.renewing = False
         write_area(self.area_file, None)
         self.panels.forget(self.NAME)
+        if again:
+            self.open() if front else self.start_with_desktop()
 
     def leave(self) -> None:
         self._send({"sair": True})
