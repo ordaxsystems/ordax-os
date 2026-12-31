@@ -168,6 +168,24 @@ def environment() -> dict[str, str]:
             "XDG_SESSION_TYPE": "wayland", "GDK_BACKEND": "wayland", "ORDAX_FORGE": "1", "FORGE_HOME": "/home/ordax/forge"}
 
 
+def enter(folder: str) -> None:
+    """The room becomes the root; the desktop is no longer reachable from it."""
+    os.chdir(ROOM)
+    check(libc.syscall(PIVOT_ROOT, b".", b"run/old"), "pivot_root")
+    os.chroot(".")
+    os.chdir(folder)
+    check(libc.umount2(b"/run/old", MNT_DETACH), "umount the desktop")
+    os.rmdir("/run/old")
+    try:
+        # Short of memory, a page goes before the desktop. No text file here:
+        # Python's codecs stayed in the root that is gone.
+        score = os.open("/proc/self/oom_score_adj", os.O_WRONLY)
+        os.write(score, b"200")
+        os.close(score)
+    except OSError:
+        pass
+
+
 def leave_root() -> None:
     os.setgroups([])
     os.setresgid(USER_ID, USER_ID, USER_ID)
@@ -188,20 +206,7 @@ def main(arguments: list[str]) -> None:
     os.makedirs(ROOM, 0o755, exist_ok=True)
     attach_engine(engine)
     furnish(app, home, downloads, runtime, fonts)
-    os.chdir(ROOM)
-    check(libc.syscall(PIVOT_ROOT, b".", b"run/old"), "pivot_root")
-    os.chroot(".")
-    os.chdir("/app")
-    check(libc.umount2(b"/run/old", MNT_DETACH), "umount the desktop")
-    os.rmdir("/run/old")
-    try:
-        # Short of memory, a page goes before the desktop. No text file here:
-        # Python's codecs stayed in the root that is gone.
-        score = os.open("/proc/self/oom_score_adj", os.O_WRONLY)
-        os.write(score, b"200")
-        os.close(score)
-    except OSError:
-        pass
+    enter("/app")
     leave_root()
     program = "/app/chrome" if is_chrome("/app") else "/opt/electron/electron"
     os.execve(program, [program, "--ozone-platform=wayland", *arguments[6:]], environment())

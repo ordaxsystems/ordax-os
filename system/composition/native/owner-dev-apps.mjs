@@ -6,6 +6,7 @@ import { createNativeBrowserPageSelection } from "../../adapters/native/browser-
 import { createNativeBrowserSearchPreferencesStore } from "../../adapters/native/browser-search-preferences.mjs";
 import { defineExternalFirstPartyApp } from "../../apps/external-app-definition.mjs";
 import { createAppRuntimeCatalog } from "../../apps/runtime-catalog.mjs";
+import { createWindowsPrograms } from "../../adapters/native/owner-tools.mjs";
 import { createDocumentDesk } from "./owner-document-view.mjs";
 import { createFileOpener, createOwnerDevWindows } from "./owner-dev-windows.mjs";
 
@@ -128,7 +129,7 @@ export function mountOwnerDevApps({
       english: { ...pack("_ENGLISH_MESSAGES"), ...OPENING_TEXTS.english },
     });
   };
-  const documents = createDocumentDesk({ appActivation, surface });
+  const documents = createDocumentDesk({ appActivation, surface, programs: createWindowsPrograms(windowRef) });
   const opener = createFileOpener({
     appActivation, recentFiles, isAppAvailable: has, documents, onError: (error) => onError("recent-files", error),
   });

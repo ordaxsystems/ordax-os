@@ -17,6 +17,8 @@ const TOOLS = Object.freeze([
 
 const CHROME_ICON = '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 8h8.5M8.5 14 4.3 6.8M15.5 14l-4.3 7"/>';
 
+const WINDOWS_ICON = '<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 9h18M12 9v10"/>';
+
 const FORGE_TARGET = "forge";
 
 /** Opening the notice of a waiting AI brings Forge, not the Internet app. */
@@ -40,6 +42,33 @@ export function needsChrome(url) {
   }
 }
 
+/** Tells the host which part of the desktop is free: a program's window goes there. */
+export function placeOwnerPanels(windowRef, root) {
+  const bar = root.querySelector(".ordax-statusbar")?.getBoundingClientRect?.();
+  if (!bar || bar.width < 200 || bar.top < 150) return;
+  const [x, right, bottom] = [bar.left, bar.right, bar.top].map(Math.round);
+  postNativeHostMessage(windowRef, { type: "owner-panel.place", x, y: 0, width: right - x, height: bottom });
+}
+
+/** Windows programs, for Files: one question, one agreement, and the answers. */
+export function createWindowsPrograms(windowRef) {
+  if (!hasNativeHostBridge(windowRef)) return null;
+  return Object.freeze({
+    ask: (path) => postNativeHostMessage(windowRef, { type: "owner-windows.ask", path }),
+    open(path) {
+      placeOwnerPanels(windowRef, windowRef.document);
+      postNativeHostMessage(windowRef, { type: "owner-windows.open", path });
+    },
+    subscribe(listener) {
+      const onHostEvent = ({ detail }) => {
+        if (detail?.type === "owner-windows.state" && detail.path) listener(detail);
+      };
+      windowRef.addEventListener("ordax-browser-host", onHostEvent);
+      return () => windowRef.removeEventListener("ordax-browser-host", onHostEvent);
+    },
+  });
+}
+
 // Dock buttons for the host's Owner Development windows. The host announces
 // them, so profiles without those windows never show a dead button.
 export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "UTC", openApp = () => false, notify = () => {} } = {}) {
@@ -54,12 +83,7 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
 
   // The tools open over the area between the sidebar and the taskbar, so the
   // clock, the volume and the other apps stay within reach.
-  const place = () => {
-    const bar = root.querySelector(".ordax-statusbar")?.getBoundingClientRect?.();
-    if (!bar || bar.width < 200 || bar.top < 150) return;
-    const [x, right, bottom] = [bar.left, bar.right, bar.top].map(Math.round);
-    send({ type: "owner-panel.place", x, y: 0, width: right - x, height: bottom });
-  };
+  const place = () => placeOwnerPanels(windowRef, root);
   const createButton = (tool, onClick) => {
     const button = windowRef.document.createElement("button");
     button.type = "button";
@@ -96,6 +120,22 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     button.setAttribute("aria-label", button.title);
   };
 
+  // A Windows program has a button only while it is open.
+  const drawWindows = (title) => {
+    const dock = root.querySelector(".ordax-dock-shortcuts");
+    let button = dock?.querySelector('[data-owner-tool="windows"]');
+    if (!dock || (!title && !button)) return;
+    if (!button) {
+      button = createButton({ id: "windows", label: title, icon: WINDOWS_ICON }, () => openTool({ type: "owner-windows.show" }));
+      dock.append(button);
+    }
+    button.hidden = !title;
+    if (!title) return;
+    button.lastElementChild.textContent = title;
+    button.title = title;
+    button.setAttribute("aria-label", title);
+  };
+
   // An AI in Forge stopped and waits for the owner: its button blinks until Forge comes to the front.
   let calling = false;
   const drawCall = () => {
@@ -116,6 +156,10 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     }
     if (event?.detail?.type === "owner-forge.call") {
       onCall(event.detail.call);
+      return;
+    }
+    if (event?.detail?.type === "owner-windows.state") {
+      drawWindows(event.detail.open);
       return;
     }
     if (event?.detail?.type === "owner-chrome.state") {

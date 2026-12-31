@@ -101,3 +101,28 @@ test("opening goes through the Files window, and a folder takes the place back",
 test("columns are named like in any sheet", () => {
   assert.deepEqual([0, 25, 26, 99].map(columnName), ["A", "Z", "AA", "CV"]);
 });
+
+test("a Windows program asks first, and only the button opens it", async () => {
+  const { panel } = open([]);
+  panel.ownerDocument.createElement("x");
+  const sent = [];
+  let answer;
+  const programs = { ask: (path) => sent.push(["ask", path]), open: (path) => sent.push(["open", path]),
+    subscribe: (listener) => { answer = listener; return () => { answer = null; }; } };
+  const view = mountDocumentView({}, panel, { unpack() {}, programs });
+  await view.show("/Downloads/jogo.exe");
+  assert.deepEqual(sent, [["ask", "/Downloads/jogo.exe"]]);
+  panel.children[0].isConnected = true;
+  answer({ path: "/outro.exe", text: "Outro", action: "Abrir" });
+  assert.match(panel.textContent, /Conferindo/);
+  answer({ path: "/Downloads/jogo.exe", text: "Confia?", action: "Abrir" });
+  assert.match(panel.textContent, /Confia\?/);
+  panel.all("button").find((item) => item.textContent === "Abrir").onclick();
+  assert.deepEqual(sent.at(-1), ["open", "/Downloads/jogo.exe"]);
+  answer({ path: "/Downloads/jogo.exe", text: "Fechado.", action: null });
+  assert.equal(panel.all("button").some((item) => item.textContent === "Abrir"), false);
+  view.destroy();
+  assert.equal(answer, null);
+  const desk = createDocumentDesk({ appActivation: createAppActivationChannel(), surface: {}, programs });
+  assert.deepEqual(["/a.exe", "/a.MSI", "/a.dll"].map(desk.accepts), [true, true, false]);
+});

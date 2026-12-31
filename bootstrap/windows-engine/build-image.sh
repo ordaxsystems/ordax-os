@@ -1,0 +1,45 @@
+#!/bin/bash
+# Debian: the read-only image. build-image.sh WINE_DIR OUT.erofs (WINE_DIR from build-wine.sh)
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); WINE=$(realpath "$1"); OUT=$(realpath -m "$2"); W=$(mktemp -d); R=$W/root
+export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0
+pin() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["debian"][sys.argv[2]]
+print(",".join(v) if isinstance(v, list) else v)' "$HERE/source.json" "$1"; }
+
+# A dated snapshot: the same packages every time. ENGINE_SOURCE is for a local trial.
+SOURCE=${ENGINE_SOURCE:-deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/$(pin snapshot) $(pin suite) main}
+mmdebstrap --variant=extract --include="$(pin packages)" "${ENGINE_SUITE:-$(pin suite)}" "$R" "$SOURCE"
+for name in bin sbin lib lib64; do # one place for programs and libraries, whatever each package chose
+    if [ -d "$R/$name" ] && [ ! -L "$R/$name" ]; then mkdir -p "$R/usr/$name"; cp -a "$R/$name/." "$R/usr/$name/"; rm -rf "${R:?}/$name"; fi
+    mkdir -p "$R/usr/$name"; ln -sfn "usr/$name" "$R/$name"
+done
+test -e "$R/lib64/ld-linux-x86-64.so.2"
+ldconfig -r "$R"
+mkdir -p "$W/certs"; find "$R/usr/share/ca-certificates" -name '*.crt' | sort | xargs cat >"$W/certs/ca.crt"
+mkdir -p "$R/etc/ssl/certs"; cp "$W/certs/ca.crt" "$R/etc/ssl/certs/ca-certificates.crt"
+mkdir -p "$R/usr/lib/locale"; localedef --prefix="$R" --no-archive -i pt_BR -f UTF-8 pt_BR.UTF-8 # Windows in Portuguese
+mkdir -p "$R/opt"; cp -a "$WINE/opt/wine" "$R/opt/wine"
+
+# Only what a program reads while running; the licences stay.
+find "$R/usr/share/doc" -type f ! -name copyright -delete 2>/dev/null || true
+for path in var/lib/dpkg var/lib/apt var/cache var/log etc/apt etc/hostname etc/resolv.conf run tmp dev \
+    usr/share/{man,info,lintian,bug,zoneinfo,gtk-doc,locale,fonts} usr/lib/{systemd,apt,dpkg} usr/sbin usr/include usr/games; do
+    rm -rf "${R:?}/$path"
+done
+find "$R/usr/share/doc" -type d -empty -delete
+find "$R/usr/bin" -type f ! -name bash ! -name dash -delete
+# Places windows_launch.py fills while a program runs.
+mkdir -p "$R"/{app,dev,proc,sys,tmp,run,home/ordax,usr/sbin,usr/share/fonts,var/log,var/cache}
+: >"$R/etc/resolv.conf"
+printf 'root:x:0:0::/root:/bin/sh\nordax:x:1200:1200::/home/ordax:/bin/sh\n' >"$R/etc/passwd"
+printf 'root:x:0:\nordax:x:1200:\n' >"$R/etc/group"
+# Every library Wine is linked to is inside.
+missing=$(cd "$R"; find opt/wine -type f \( -name '*.so' -o -path '*/bin/*' \) |
+    while read -r file; do # Wine loads its own ones by hand
+        [ "$(head -c4 "$file" | tail -c3)" = ELF ] || continue
+        found=$(chroot "$R" /lib64/ld-linux-x86-64.so.2 --library-path /opt/wine/lib/wine/x86_64-unix --list "/$file" 2>&1) || echo "$file: $found"
+    done)
+[ -z "$missing" ] || { echo "$missing"; echo "libraries are missing" >&2; exit 1; }
+find "$R" -exec touch -hd @0 {} +
+rm -f "$OUT"; mkfs.erofs -zlz4hc,12 -C65536 -T0 --all-root -U00000000-0000-0000-0000-000000000000 --quiet "$OUT" "$R"
+du -sh "$R" "$R/opt/wine" "$OUT"; sha256sum "$OUT"; stat -c %s "$OUT"
