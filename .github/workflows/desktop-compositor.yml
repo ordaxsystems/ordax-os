@@ -29,6 +29,10 @@ jobs:
       - run: python3 bootstrap/desktop-compositor/smoke/turns.py out/turns
       - run: bash bootstrap/desktop-compositor/smoke/keys.sh out/test out/keys
       - run: python3 bootstrap/desktop-compositor/smoke/keys.py out/keys
+      - run: bash bootstrap/desktop-compositor/smoke/floating.sh out/test out/floating
+      - run: python3 bootstrap/desktop-compositor/smoke/floating.py out/floating
+      - if: failure()
+        run: python3 bootstrap/desktop-compositor/smoke/floating.py out/floating map
       - run: sha256sum out/cage; stat -c %s out/cage
       - name: The build and the pin are the same file
         run: grep -q "$(sha256sum out/cage | cut -c1-64)" system/surface/runtime/compositor.json

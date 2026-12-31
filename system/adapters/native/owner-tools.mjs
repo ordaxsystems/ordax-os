@@ -126,7 +126,11 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     let button = dock?.querySelector('[data-owner-tool="windows"]');
     if (!dock || (!title && !button)) return;
     if (!button) {
-      button = createButton({ id: "windows", label: title, icon: WINDOWS_ICON }, () => openTool({ type: "owner-windows.show" }));
+      button = createButton({ id: "windows", label: title, icon: WINDOWS_ICON }, () => {
+        // As on any taskbar: the button of the program in front puts it away.
+        if (visible === "windows") send({ type: "owner-panel.hide" });
+        else openTool({ type: "owner-windows.show" });
+      });
       dock.append(button);
     }
     button.hidden = !title;
@@ -292,6 +296,8 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     const control = event.target?.closest?.("button, a[href]");
     if (!control || control.closest(
       "[data-owner-tool], [data-quick-panel], [data-quick-panel-toggle], [data-native-theme-toggle], [data-sidebar-toggle]")) return;
+    // Its windows do not cover the desktop: what is used beside them does not put them away.
+    if (visible === "windows" && !control.closest(".ordax-statusbar, [data-launcher]")) return;
     send({ type: "owner-panel.hide" });
   };
   const onPopover = (event) => {

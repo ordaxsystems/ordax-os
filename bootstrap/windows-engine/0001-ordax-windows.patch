@@ -1,0 +1,134 @@
+From: OrdaX <ordax@local>
+Subject: [PATCH] The windows of a Windows program, on the OrdaX desktop
+
+One app-id for every window, so the desktop gives them its area. Minimizing
+is the desktop's: it hides the program and brings it back. A light title with
+flat buttons, instead of the one of 1998. LoadedBefore makes a C: that already
+exists take the new colours when the engine changes.
+
+--- a/dlls/light.msstyles/light.rc
++++ b/dlls/light.msstyles/light.rc
+@@ -98,14 +98,14 @@
+ "\r\n; System colors\r\n"
+ "Scrollbar = 255 255 255\r\n"
+ "Background = 37 111 149\r\n"
+-"ActiveCaption = 50 150 250\r\n"
+-"InactiveCaption = 128 128 128\r\n"
++"ActiveCaption = 233 238 237\r\n"
++"InactiveCaption = 233 238 237\r\n"
+ "Menu = 255 255 255\r\n"
+ "Window = 255 255 255\r\n"
+ "WindowFrame = 158 158 158\r\n"
+ "MenuText = 0 0 0\r\n"
+ "WindowText = 0 0 0\r\n"
+-"CaptionText = 0 0 0\r\n"
++"CaptionText = 28 36 34\r\n"
+ "ActiveBorder = 255 255 255\r\n"
+ "InactiveBorder = 255 255 255\r\n"
+ "AppWorkSpace = 128 128 128\r\n"
+@@ -115,7 +115,7 @@
+ "BtnShadow = 166 166 166\r\n"
+ "GrayText = 106 106 106\r\n"
+ "BtnText = 0 0 0\r\n"
+-"InactiveCaptionText = 200 200 200\r\n"
++"InactiveCaptionText = 130 141 139\r\n"
+ "BtnHighlight = 255 255 255\r\n"
+ "DkShadow3d = 106 106 106\r\n"
+ "Light3d = 227 227 227\r\n"
+@@ -123,15 +123,16 @@
+ "InfoBk = 255 255 255\r\n"
+ "ButtonAlternateFace = 255 255 255\r\n"
+ "HotTracking = 48 150 250\r\n"
+-"GradientActiveCaption = 50 150 250\r\n"
+-"GradientInactiveCaption = 128 128 128\r\n"
++"GradientActiveCaption = 233 238 237\r\n"
++"GradientInactiveCaption = 233 238 237\r\n"
+ "MenuHilight = 48 150 250\r\n"
+ "MenuBar = 255 255 255\r\n"
+ 
+ "\r\n; Nonclient metrics\r\n"
+-"CaptionFont = Tahoma, 10, bold\r\n"
+-"CaptionBarHeight = 25\r\n"
+-"SmallCaptionFont = Tahoma, 8, bold\r\n"
++"CaptionFont = DejaVu Sans, 9\r\n"
++"CaptionBarHeight = 30\r\n"
++"CaptionBarWidth = 30\r\n"
++"SmallCaptionFont = DejaVu Sans, 8\r\n"
+ "SMCaptionBarHeight = 17\r\n"
+ "SMCaptionBarWidth = 17\r\n"
+ "MenuFont = Tahoma, 8\r\n"
+--- a/dlls/win32u/defwnd.c
++++ b/dlls/win32u/defwnd.c
+@@ -1332,7 +1332,8 @@
+ 
+     static const WCHAR marlettW[] = {'M','a','r','l','e','t','t',0};
+ 
+-    draw_push_button( dc, r, flags & 0xff00 );
++    /* Flat, over the caption: a button only shows its shape while it is pressed. */
++    fill_rect( dc, r, get_sys_color_brush( flags & DFCS_PUSHED ? COLOR_3DLIGHT : COLOR_ACTIVECAPTION ));
+ 
+     switch (flags & 0xf)
+     {
+@@ -1346,7 +1347,7 @@
+         return FALSE;
+     }
+ 
+-    lf.lfHeight = -small_diam;
++    lf.lfHeight = -small_diam * 2 / 3;
+     lf.lfWeight = FW_NORMAL;
+     lf.lfCharSet = SYMBOL_CHARSET;
+     lf.lfPitchAndFamily = FIXED_PITCH | FF_DONTCARE;
+@@ -1358,11 +1359,6 @@
+     prev_font = NtGdiSelectFont( dc, font );
+     NtGdiGetTextExtentExW( dc, str, 1, 0, NULL, NULL, &size, 0 );
+ 
+-    if (flags & DFCS_INACTIVE)
+-    {
+-        NtGdiGetAndSetDCDword( dc, NtGdiSetTextColor, get_sys_color(COLOR_BTNHIGHLIGHT), NULL );
+-        NtGdiExtTextOutW( dc, xc-size.cx/2+1, yc-size.cy/2+1, 0, NULL, str, 1, NULL, 0 );
+-    }
+     NtGdiGetAndSetDCDword( dc, NtGdiSetTextColor, get_sys_color( color_idx ), NULL );
+     NtGdiExtTextOutW( dc, xc-size.cx/2, yc-size.cy/2, 0, NULL, str, 1, NULL, 0 );
+ 
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -268,7 +268,7 @@
+     xdg_toplevel_add_listener(surface->xdg_toplevel, &xdg_toplevel_listener, surface->hwnd);
+ 
+     if (process_name)
+-        xdg_toplevel_set_app_id(surface->xdg_toplevel, process_name);
++        xdg_toplevel_set_app_id(surface->xdg_toplevel, "ordax-windows");
+ 
+     if (!NtUserInternalGetWindowText(surface->hwnd, text, ARRAY_SIZE(text)))
+         text[0] = 0;
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -773,6 +773,18 @@
+         }
+     }
+ 
++    /* The desktop hides the program and brings it back: to the program nothing
++     * happened, so it does not become an icon at the bottom of its own screen. */
++    if (command == SC_MINIMIZE && (data = wayland_win_data_get(hwnd)))
++    {
++        if ((surface = data->wayland_surface) && wayland_surface_is_toplevel(surface))
++        {
++            xdg_toplevel_set_minimized(surface->xdg_toplevel);
++            ret = 0;
++        }
++        wayland_win_data_release(data);
++    }
++
+     wl_display_flush(process_wayland.wl_display);
+     return ret;
+ }
+--- a/loader/wine.inf.in
++++ b/loader/wine.inf.in
+@@ -1005,6 +1005,7 @@
+ HKCU,"Software\Microsoft\Windows\CurrentVersion\ThemeManager","DllName",2,"%10%\resources\themes\light\light.msstyles"
+ HKCU,"Software\Microsoft\Windows\CurrentVersion\ThemeManager","ColorName",2,"Blue"
+ HKCU,"Software\Microsoft\Windows\CurrentVersion\ThemeManager","SizeName",2,"NormalSize"
++HKCU,"Software\Microsoft\Windows\CurrentVersion\ThemeManager","LoadedBefore",,"0"
+ 
+ [WinmgmtService]
+ Description="Provides access to Windows Management Instrumentation"

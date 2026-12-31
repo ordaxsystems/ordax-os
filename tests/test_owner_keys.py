@@ -76,6 +76,10 @@ class KeysTests(unittest.TestCase):
         self.press("f11")
         self.assertFalse(self.panels.full, "nothing in front, nothing to enlarge")
 
+    def test_minimize_puts_the_program_away_and_keeps_it(self):
+        self.press("minimize")
+        self.assertEqual((self.panels.current, self.done, "forge" in self.panels.panels), (None, [], True))
+
     def test_alt_f4_ends_only_what_is_in_front(self):
         self.press("alt-f4", "alt-f4")
         self.assertEqual(self.done, ["close files"])

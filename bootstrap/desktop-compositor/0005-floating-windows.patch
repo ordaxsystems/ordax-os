@@ -1,0 +1,717 @@
+From: OrdaX <ordax@local>
+Subject: [PATCH] floating: windows with a size of their own inside the area
+
+A browser fills the free area; a Windows program is made of windows. The
+applications in ORDAX_AREA_FLOATING open theirs in the middle, with the size
+they ask for, and the owner moves, resizes, maximizes and brings them back.
+A program that asks to be minimized is hidden by the desktop.
+
+diff --git a/area.c b/area.c
+index f630ece..6710a38 100644
+--- a/area.c
++++ b/area.c
+@@ -12,6 +12,7 @@
+ #include <wlr/util/log.h>
+ 
+ #include "area.h"
++#include "floating.h"
+ #include "seat.h"
+ 
+ #define AREA_MIN_WIDTH 200
+@@ -30,10 +31,10 @@ static struct {
+ } area = {.watch = -1};
+ 
+ static bool
+-area_lists(const char *app_id)
++area_lists(const char *app_ids, const char *app_id)
+ {
+ 	size_t size = strlen(app_id);
+-	for (const char *at = area.app_ids; size > 0 && at; at = strchr(at, ',')) {
++	for (const char *at = app_ids; size > 0 && at; at = strchr(at, ',')) {
+ 		at += *at == ',';
+ 		if (strncmp(at, app_id, size) == 0 && (at[size] == ',' || at[size] == '\0')) {
+ 			return true;
+@@ -59,7 +60,7 @@ area_read(struct wlr_box *box, char *front)
+ 	if (found == 4) {
+ 		snprintf(front, AREA_MAX_ID, "%.*s", (int) strcspn(area.app_ids, ","), area.app_ids);
+ 	}
+-	return (found == 4 || (found == 5 && area_lists(front))) &&
++	return (found == 4 || (found == 5 && area_lists(area.app_ids, front))) &&
+ 	       box->x >= 0 && box->y >= 0 && box->x <= SHRT_MAX && box->y <= SHRT_MAX &&
+ 	       box->width >= AREA_MIN_WIDTH && box->width <= SHRT_MAX && box->height >= AREA_MIN_HEIGHT &&
+ 	       box->height <= SHRT_MAX;
+@@ -72,7 +73,14 @@ area_owns(struct cg_view *view)
+ 		return false;
+ 	}
+ 	const char *app_id = view->impl->get_app_id(view);
+-	return app_id && !strchr(app_id, ',') && area_lists(app_id) && view_is_primary(view);
++	return app_id && !strchr(app_id, ',') && area_lists(area.app_ids, app_id) && view_is_primary(view);
++}
++
++bool
++area_floats(struct cg_view *view)
++{
++	const char *floating = getenv("ORDAX_AREA_FLOATING");
++	return floating && area_owns(view) && area_lists(floating, view->impl->get_app_id(view));
+ }
+ 
+ bool
+@@ -81,6 +89,16 @@ area_shown(struct cg_view *view)
+ 	return area.shown && strcmp(view->impl->get_app_id(view), area.front) == 0;
+ }
+ 
++void
++area_box(struct cg_view *view, struct wlr_box *box)
++{
++	/* Hidden windows are told a size too: a new one waits for it to start. */
++	*box = area.box;
++	if (view->fullscreen || box->width == 0) {
++		wlr_output_layout_get_box(view->server->output_layout, NULL, box);
++	}
++}
++
+ void
+ area_position(struct cg_view *view)
+ {
+@@ -88,20 +106,21 @@ area_position(struct cg_view *view)
+ 	if (view->scene_tree) {
+ 		wlr_scene_node_set_enabled(&view->scene_tree->node, shown);
+ 	}
+-	/* Hidden windows are told a size too: a new one waits for it to start. */
+-	struct wlr_box box = area.box;
+-	if (view->fullscreen || box.width == 0) {
+-		wlr_output_layout_get_box(view->server->output_layout, NULL, &box);
+-	}
+-	view->lx = box.x;
+-	view->ly = box.y;
+-	if (view->scene_tree) {
+-		wlr_scene_node_set_position(&view->scene_tree->node, view->lx, view->ly);
+-		if (shown) {
+-			wlr_scene_node_raise_to_top(&view->scene_tree->node);
++	if (area_floats(view)) {
++		floating_position(view);
++	} else {
++		struct wlr_box box;
++		area_box(view, &box);
++		view->lx = box.x;
++		view->ly = box.y;
++		if (view->scene_tree) {
++			wlr_scene_node_set_position(&view->scene_tree->node, view->lx, view->ly);
+ 		}
++		view->impl->maximize(view, box.width, box.height);
++	}
++	if (view->scene_tree && shown) {
++		wlr_scene_node_raise_to_top(&view->scene_tree->node);
+ 	}
+-	view->impl->maximize(view, box.width, box.height);
+ }
+ 
+ bool
+diff --git a/area.h b/area.h
+index 7be8df8..b63ca58 100644
+--- a/area.h
++++ b/area.h
+@@ -20,6 +20,8 @@ bool area_init(struct cg_server *server);
+ void area_finish(void);
+ bool area_owns(struct cg_view *view);
+ bool area_shown(struct cg_view *view); /* only for a view it owns */
++bool area_floats(struct cg_view *view); /* owned, and with a size of its own: floating.h */
++void area_box(struct cg_view *view, struct wlr_box *box);
+ void area_position(struct cg_view *view);
+ bool area_covers(const struct wlr_box *screen);
+ 
+diff --git a/floating.c b/floating.c
+new file mode 100644
+index 0000000..f801c90
+--- /dev/null
++++ b/floating.c
+@@ -0,0 +1,210 @@
++#define _POSIX_C_SOURCE 200809L
++
++#include <wlr/types/wlr_cursor.h>
++#include <wlr/types/wlr_scene.h>
++#include <wlr/types/wlr_seat.h>
++#include <wlr/util/edges.h>
++
++#include "area.h"
++#include "floating.h"
++#include "seat.h"
++#include "view.h"
++#include "xdg_shell.h"
++
++#define SHADOW 5 /* rings, each one wider than the last */
++#define MIN_WIDTH 120
++#define MIN_HEIGHT 40
++
++static struct {
++	struct cg_view *view;
++	uint32_t edges; /* none: the whole window moves */
++	double x, y;
++	struct wlr_box from;
++} grab;
++
++static int
++between(int value, int low, int high)
++{
++	return value > high ? (high > low ? high : low) : value < low ? low : value;
++}
++
++/* A program may draw outside its window, a shadow for one: that part does not count. */
++static struct wlr_box
++drawn(struct cg_view *view)
++{
++	struct cg_xdg_shell_view *xdg = wl_container_of(view, xdg, view);
++	return xdg->xdg_toplevel->base->geometry;
++}
++
++static void
++place(struct cg_view *view)
++{
++	struct wlr_box box = drawn(view);
++	wlr_scene_node_set_position(&view->scene_tree->node, view->lx - box.x, view->ly - box.y);
++}
++
++/* The line around a window and its shadow: programs draw neither. */
++static void
++draw_frame(struct cg_view *view)
++{
++	struct wlr_box box = drawn(view);
++	static const float line[4] = {0.216f, 0.286f, 0.306f, 1.0f}, shade[4] = {0.0f, 0.0f, 0.0f, 0.07f};
++	if (view->frame) {
++		wlr_scene_node_destroy(&view->frame->node);
++		view->frame = NULL;
++	}
++	if (view->maximized || view->fullscreen || !(view->frame = wlr_scene_tree_create(view->scene_tree))) {
++		return;
++	}
++	for (int ring = SHADOW; ring >= 0; ring--) {
++		int out = ring == 0 ? 1 : 2 * ring + 1, down = ring == 0 ? 0 : 3;
++		struct wlr_scene_rect *rect =
++			wlr_scene_rect_create(view->frame, box.width + 2 * out, box.height + 2 * out, ring == 0 ? line : shade);
++		if (rect) {
++			wlr_scene_node_set_position(&rect->node, box.x - out, box.y + down - out);
++		}
++	}
++	wlr_scene_node_lower_to_bottom(&view->frame->node);
++}
++
++/* Never out of the free area: its title is what brings a window back. */
++static void
++put(struct cg_view *view, int x, int y)
++{
++	struct wlr_box area;
++	area_box(view, &area);
++	view->lx = between(x, area.x, area.x + area.width - view->seen.width);
++	view->ly = between(y, area.y, area.y + area.height - view->seen.height);
++	place(view);
++}
++
++void
++floating_position(struct cg_view *view)
++{
++	struct wlr_box area;
++	area_box(view, &area);
++	if (view->maximized || view->fullscreen) {
++		view->lx = area.x;
++		view->ly = area.y;
++		if (view->scene_tree) {
++			place(view);
++		}
++		view->impl->maximize(view, area.width, area.height);
++	} else if (!view->scene_tree) {
++		view->impl->resize(view, 0, 0); /* the size is the program's choice */
++	} else if (view->seen.width > 0) {
++		put(view, view->lx, view->ly);
++	}
++}
++
++void
++floating_committed(struct cg_view *view)
++{
++	int width = drawn(view).width, height = drawn(view).height;
++	if (width <= 0 || height <= 0 || (width == view->seen.width && height == view->seen.height)) {
++		return;
++	}
++	struct wlr_box area, before = view->seen;
++	area_box(view, &area);
++	view->seen.width = width;
++	view->seen.height = height;
++	if (!view->maximized && !view->fullscreen) {
++		if (!view->placed) {
++			view->placed = true;
++			if (width > area.width || height > area.height) {
++				floating_state(view, true, false);
++			} else {
++				put(view, area.x + (area.width - width) / 2, area.y + (area.height - height) / 2);
++			}
++		} else if (grab.view == view && grab.edges) {
++			/* The side that is not being pulled stays where it is. */
++			view->lx += grab.edges & WLR_EDGE_LEFT ? before.width - width : 0;
++			view->ly += grab.edges & WLR_EDGE_TOP ? before.height - height : 0;
++		} else {
++			put(view, view->lx, view->ly);
++		}
++	}
++	draw_frame(view);
++	place(view);
++}
++
++void
++floating_state(struct cg_view *view, bool maximized, bool fullscreen)
++{
++	bool was_whole = view->maximized || view->fullscreen, whole = maximized || fullscreen;
++	if (whole && !was_whole) {
++		view->restored = (struct wlr_box){view->lx, view->ly, view->seen.width, view->seen.height};
++	}
++	view->maximized = maximized;
++	view->fullscreen = fullscreen;
++	if (whole) {
++		floating_position(view);
++	} else if (was_whole && view->scene_tree) {
++		struct wlr_box area, *back = &view->restored;
++		area_box(view, &area);
++		bool fits = back->width > 0 && back->width <= area.width && back->height <= area.height;
++		view->placed = fits; /* otherwise it opens in the middle, a little smaller than the area */
++		view->lx = fits ? back->x : area.x;
++		view->ly = fits ? back->y : area.y;
++		view->impl->resize(view, fits ? back->width : area.width * 4 / 5, fits ? back->height : area.height * 4 / 5);
++	} else {
++		/* Asking for what it already has deserves an answer too: the program waits for one. */
++		view->impl->resize(view, view->seen.width, view->seen.height);
++	}
++}
++
++void
++floating_grab(struct cg_view *view, uint32_t edges)
++{
++	struct cg_seat *seat = view->server->seat;
++	if (view->maximized || view->fullscreen || !view->scene_tree || seat->seat->pointer_state.button_count == 0) {
++		return;
++	}
++	grab.view = view;
++	grab.edges = edges;
++	grab.x = seat->cursor->x;
++	grab.y = seat->cursor->y;
++	grab.from = (struct wlr_box){view->lx, view->ly, view->seen.width, view->seen.height};
++	/* The pointer is the desktop's until the button is up; programs count on being told. */
++	wlr_seat_pointer_notify_clear_focus(seat->seat);
++}
++
++bool
++floating_moved(double x, double y)
++{
++	struct cg_view *view = grab.view;
++	if (!view) {
++		return false;
++	}
++	int dx = x - grab.x, dy = y - grab.y;
++	if (!grab.edges) {
++		put(view, grab.from.x + dx, grab.from.y + dy);
++		return true;
++	}
++	struct wlr_box area;
++	area_box(view, &area);
++	int width = grab.from.width, height = grab.from.height;
++	int right = grab.from.x + width - area.x, bottom = grab.from.y + height - area.y;
++	if (grab.edges & WLR_EDGE_LEFT) {
++		width = between(width - dx, MIN_WIDTH, right);
++	} else if (grab.edges & WLR_EDGE_RIGHT) {
++		width = between(width + dx, MIN_WIDTH, area.x + area.width - grab.from.x);
++	}
++	if (grab.edges & WLR_EDGE_TOP) {
++		height = between(height - dy, MIN_HEIGHT, bottom);
++	} else if (grab.edges & WLR_EDGE_BOTTOM) {
++		height = between(height + dy, MIN_HEIGHT, area.y + area.height - grab.from.y);
++	}
++	view->impl->resize(view, width, height);
++	return true;
++}
++
++bool
++floating_drop(struct cg_view *view)
++{
++	bool dropped = grab.view && (!view || grab.view == view);
++	if (dropped) {
++		grab.view = NULL;
++	}
++	return dropped;
++}
+diff --git a/floating.h b/floating.h
+new file mode 100644
+index 0000000..1ff1dd3
+--- /dev/null
++++ b/floating.h
+@@ -0,0 +1,21 @@
++#ifndef CG_FLOATING_H
++#define CG_FLOATING_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#include "view.h"
++
++/* OrdaX: windows with a size of their own, inside the area.
++ *
++ * The applications also named in ORDAX_AREA_FLOATING open their windows in the
++ * middle of the area, with the size they ask for. They move, change size,
++ * maximize to the whole area and come back. */
++void floating_position(struct cg_view *view);
++void floating_committed(struct cg_view *view);
++void floating_state(struct cg_view *view, bool maximized, bool fullscreen);
++void floating_grab(struct cg_view *view, uint32_t edges);
++bool floating_moved(double x, double y); /* true while a window follows the pointer */
++bool floating_drop(struct cg_view *view); /* NULL: whichever it is; false when there was none */
++
++#endif
+diff --git a/keys.c b/keys.c
+index b000f29..7552a3c 100644
+--- a/keys.c
++++ b/keys.c
+@@ -12,6 +12,7 @@
+ #include <xkbcommon/xkbcommon.h>
+ 
+ #include "area.h"
++#include "floating.h"
+ #include "keys.h"
+ #include "seat.h"
+ #include "view.h"
+@@ -57,6 +58,12 @@ tell(const char *prefix, const char *name)
+ 	return told;
+ }
+ 
++bool
++keys_tell(const char *name)
++{
++	return tell("", name);
++}
++
+ /* The program in front, if it is one of those inside the desktop. */
+ static struct cg_view *
+ guest(struct cg_server *server)
+@@ -73,8 +80,12 @@ leave_fullscreen(struct cg_view *view)
+ 		return false;
+ 	}
+ 	struct cg_xdg_shell_view *xdg = wl_container_of(view, xdg, view);
+-	view->fullscreen = false;
+ 	wlr_xdg_toplevel_set_fullscreen(xdg->xdg_toplevel, false);
++	if (area_floats(view)) {
++		floating_state(view, view->maximized, false);
++		return true;
++	}
++	view->fullscreen = false;
+ 	area_position(view);
+ 	return true;
+ }
+@@ -114,7 +125,14 @@ take_press(struct cg_server *server, uint32_t modifiers, xkb_keysym_t sym)
+ 		return tell("alt-f4", "");
+ 	}
+ 	if (sym == XKB_KEY_F11 && !(modifiers & (WLR_MODIFIER_ALT | WLR_MODIFIER_CTRL | WLR_MODIFIER_SHIFT))) {
+-		return leave_fullscreen(front) || tell("f11", "");
++		if (leave_fullscreen(front)) {
++			return true;
++		}
++		if (front && area_floats(front)) {
++			floating_state(front, !front->maximized, false);
++			return true;
++		}
++		return tell("f11", "");
+ 	}
+ 	/* The desktop hears these by itself when it has the keyboard. */
+ 	for (size_t i = 0; front && i < sizeof(machine) / sizeof(*machine); i++) {
+diff --git a/keys.h b/keys.h
+index 1e01245..aaabaac 100644
+--- a/keys.h
++++ b/keys.h
+@@ -15,6 +15,7 @@
+  * Nobody reading: every key goes where it always went. */
+ bool keys_take(struct cg_server *server, struct wlr_keyboard *keyboard, uint32_t keycode, const xkb_keysym_t *syms,
+ 	       int nsyms, bool pressed);
++bool keys_tell(const char *name);
+ void keys_modifiers(struct wlr_keyboard *keyboard);
+ 
+ /* A program over the whole screen shows an X when the pointer touches the top. */
+diff --git a/meson.build b/meson.build
+index a7cb4a3..f2cc44b 100644
+--- a/meson.build
++++ b/meson.build
+@@ -90,6 +90,7 @@ endif
+ cage_sources = [
+   'area.c',
+   'cage.c',
++  'floating.c',
+   'idle_inhibit_v1.c',
+   'keys.c',
+   'output.c',
+diff --git a/seat.c b/seat.c
+index 6fd4522..f248591 100644
+--- a/seat.c
++++ b/seat.c
+@@ -37,6 +37,8 @@
+ #include <wlr/xwayland.h>
+ #endif
+ 
++#include "area.h"
++#include "floating.h"
+ #include "keys.h"
+ #include "output.h"
+ #include "seat.h"
+@@ -90,6 +92,9 @@ desktop_view_at(struct cg_server *server, double lx, double ly, struct wlr_surfa
+ 	return node->data;
+ }
+ 
++static void process_cursor_motion(struct cg_seat *seat, uint32_t time_msec, double dx, double dy, double dx_unaccel,
++				  double dy_unaccel);
++
+ static void
+ press_cursor_button(struct cg_seat *seat, struct wlr_input_device *device, uint32_t time, uint32_t button,
+ 		    uint32_t state, double lx, double ly)
+@@ -666,6 +671,9 @@ handle_cursor_button(struct wl_listener *listener, void *data)
+ 	}
+ 
+ 	wlr_seat_pointer_notify_button(seat->seat, event->time_msec, event->button, event->state);
++	if (event->state == WL_POINTER_BUTTON_STATE_RELEASED && floating_drop(NULL)) {
++		process_cursor_motion(seat, event->time_msec, 0, 0, 0, 0);
++	}
+ 	press_cursor_button(seat, &event->pointer->base, event->time_msec, event->button, event->state, seat->cursor->x,
+ 			    seat->cursor->y);
+ 	wlr_idle_notifier_v1_notify_activity(seat->server->idle, seat->seat);
+@@ -679,6 +687,9 @@ process_cursor_motion(struct cg_seat *seat, uint32_t time_msec, double dx, doubl
+ 	struct wlr_seat *wlr_seat = seat->seat;
+ 	struct wlr_surface *surface = NULL;
+ 
++	if (floating_moved(seat->cursor->x, seat->cursor->y)) {
++		return;
++	}
+ 	keys_pointer_moved(seat->server, seat->cursor->x, seat->cursor->y);
+ 	struct cg_view *view = desktop_view_at(seat->server, seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
+ 	if (!view) {
+@@ -1004,11 +1015,14 @@ seat_set_focus(struct cg_seat *seat, struct cg_view *view)
+ 
+ 	/* Move the view to the front, but only if it isn't a
+ 	   fullscreen view. */
+-	if (!view_is_primary(view)) {
++	if (!view_is_primary(view) || area_floats(view)) {
+ 		wl_list_remove(&view->link);
+ 		wl_list_insert(&server->views, &view->link);
+ 	}
+ 
++	if (area_floats(view) && area_shown(view)) {
++		wlr_scene_node_raise_to_top(&view->scene_tree->node);
++	}
+ 	view_activate(view, true);
+ 	char *title = view_get_title(view);
+ 	struct cg_output *output;
+diff --git a/view.c b/view.c
+index 239e3b2..cdddfa8 100644
+--- a/view.c
++++ b/view.c
+@@ -18,6 +18,7 @@
+ #include <wlr/types/wlr_scene.h>
+ 
+ #include "area.h"
++#include "floating.h"
+ #include "output.h"
+ #include "seat.h"
+ #include "server.h"
+@@ -122,6 +123,10 @@ void
+ view_unmap(struct cg_view *view)
+ {
+ 	wl_list_remove(&view->link);
++	floating_drop(view);
++	view->placed = false;
++	view->seen = (struct wlr_box){0};
++	view->frame = NULL; /* it goes with the scene tree */
+ 
+ 	wl_list_remove(&view->request_activate.link);
+ 	wl_list_remove(&view->request_close.link);
+@@ -129,6 +134,7 @@ view_unmap(struct cg_view *view)
+ 	view->foreign_toplevel_handle = NULL;
+ 
+ 	wlr_scene_node_destroy(&view->scene_tree->node);
++	view->scene_tree = NULL;
+ 
+ 	view->wlr_surface->data = NULL;
+ 	view->wlr_surface = NULL;
+diff --git a/view.h b/view.h
+index e2d6560..20b5a5d 100644
+--- a/view.h
++++ b/view.h
+@@ -30,6 +30,10 @@ struct cg_view {
+ 	/* The view has a position in layout coordinates. */
+ 	int lx, ly;
+ 	bool fullscreen;
++	/* Only for the windows of floating.h. */
++	bool maximized, placed;
++	struct wlr_box seen, restored;
++	struct wlr_scene_tree *frame;
+ 
+ 	enum cg_view_type type;
+ 	const struct cg_view_impl *impl;
+@@ -47,6 +51,7 @@ struct cg_view_impl {
+ 	bool (*is_transient_for)(struct cg_view *child, struct cg_view *parent);
+ 	void (*activate)(struct cg_view *view, bool activate);
+ 	void (*maximize)(struct cg_view *view, int output_width, int output_height);
++	void (*resize)(struct cg_view *view, int width, int height);
+ 	void (*close)(struct cg_view *view);
+ 	void (*destroy)(struct cg_view *view);
+ };
+diff --git a/xdg_shell.c b/xdg_shell.c
+index 7c44480..7fbcd04 100644
+--- a/xdg_shell.c
++++ b/xdg_shell.c
+@@ -16,6 +16,8 @@
+ #include <wlr/util/log.h>
+ 
+ #include "area.h"
++#include "floating.h"
++#include "keys.h"
+ #include "server.h"
+ #include "view.h"
+ #include "xdg_shell.h"
+@@ -185,6 +187,14 @@ maximize(struct cg_view *view, int output_width, int output_height)
+ 	wlr_xdg_toplevel_set_maximized(xdg_shell_view->xdg_toplevel, true);
+ }
+ 
++static void
++resize(struct cg_view *view, int width, int height)
++{
++	struct cg_xdg_shell_view *xdg_shell_view = xdg_shell_view_from_view(view);
++	wlr_xdg_toplevel_set_size(xdg_shell_view->xdg_toplevel, width, height);
++	wlr_xdg_toplevel_set_maximized(xdg_shell_view->xdg_toplevel, false);
++}
++
+ static void
+ destroy(struct cg_view *view)
+ {
+@@ -209,6 +219,12 @@ handle_xdg_toplevel_request_fullscreen(struct wl_listener *listener, void *data)
+ 		return;
+ 	}
+ 
++	if (area_floats(&xdg_shell_view->view)) {
++		wlr_xdg_toplevel_set_fullscreen(xdg_shell_view->xdg_toplevel, fullscreen);
++		floating_state(&xdg_shell_view->view, xdg_shell_view->view.maximized, fullscreen);
++		return;
++	}
++
+ 	/**
+ 	 * Certain clients do not like figuring out their own window geometry if they
+ 	 * display in fullscreen mode, so we set it here.
+@@ -225,6 +241,46 @@ handle_xdg_toplevel_request_fullscreen(struct wl_listener *listener, void *data)
+ 	}
+ }
+ 
++static void
++handle_xdg_toplevel_request_move(struct wl_listener *listener, void *data)
++{
++	struct cg_xdg_shell_view *xdg_shell_view = wl_container_of(listener, xdg_shell_view, request_move);
++	if (area_floats(&xdg_shell_view->view)) {
++		floating_grab(&xdg_shell_view->view, 0);
++	}
++}
++
++static void
++handle_xdg_toplevel_request_resize(struct wl_listener *listener, void *data)
++{
++	struct cg_xdg_shell_view *xdg_shell_view = wl_container_of(listener, xdg_shell_view, request_resize);
++	struct wlr_xdg_toplevel_resize_event *event = data;
++	if (area_floats(&xdg_shell_view->view) && event->edges) {
++		floating_grab(&xdg_shell_view->view, event->edges);
++	}
++}
++
++static void
++handle_xdg_toplevel_request_maximize(struct wl_listener *listener, void *data)
++{
++	struct cg_xdg_shell_view *xdg_shell_view = wl_container_of(listener, xdg_shell_view, request_maximize);
++	if (area_floats(&xdg_shell_view->view) && xdg_shell_view->xdg_toplevel->base->initialized) {
++		floating_state(&xdg_shell_view->view, xdg_shell_view->xdg_toplevel->requested.maximized,
++			       xdg_shell_view->view.fullscreen);
++	}
++}
++
++/* The desktop hides the program: it owns the area and the way back. */
++static void
++handle_xdg_toplevel_request_minimize(struct wl_listener *listener, void *data)
++{
++	struct cg_xdg_shell_view *xdg_shell_view = wl_container_of(listener, xdg_shell_view, request_minimize);
++	struct cg_view *view = &xdg_shell_view->view;
++	if (xdg_shell_view->xdg_toplevel->requested.minimized && area_owns(view) && area_shown(view)) {
++		keys_tell("minimize");
++	}
++}
++
+ static void
+ handle_xdg_toplevel_unmap(struct wl_listener *listener, void *data)
+ {
+@@ -257,10 +313,20 @@ handle_xdg_toplevel_commit(struct wl_listener *listener, void *data)
+ 	struct cg_xdg_shell_view *xdg_shell_view = wl_container_of(listener, xdg_shell_view, commit);
+ 
+ 	if (!xdg_shell_view->xdg_toplevel->base->initial_commit) {
++		if (xdg_shell_view->view.scene_tree && area_floats(&xdg_shell_view->view)) {
++			floating_committed(&xdg_shell_view->view);
++		}
+ 		return;
+ 	}
+ 
+-	wlr_xdg_toplevel_set_wm_capabilities(xdg_shell_view->xdg_toplevel, XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN);
++	uint32_t capabilities = WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN;
++	if (area_owns(&xdg_shell_view->view)) {
++		capabilities |= WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE;
++	}
++	if (area_floats(&xdg_shell_view->view)) {
++		capabilities |= WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE;
++	}
++	wlr_xdg_toplevel_set_wm_capabilities(xdg_shell_view->xdg_toplevel, capabilities);
+ 
+ 	/* When an xdg_surface performs an initial commit, the compositor must
+ 	 * reply with a configure so the client can map the surface. */
+@@ -278,6 +344,10 @@ handle_xdg_toplevel_destroy(struct wl_listener *listener, void *data)
+ 	wl_list_remove(&xdg_shell_view->unmap.link);
+ 	wl_list_remove(&xdg_shell_view->destroy.link);
+ 	wl_list_remove(&xdg_shell_view->request_fullscreen.link);
++	wl_list_remove(&xdg_shell_view->request_move.link);
++	wl_list_remove(&xdg_shell_view->request_resize.link);
++	wl_list_remove(&xdg_shell_view->request_maximize.link);
++	wl_list_remove(&xdg_shell_view->request_minimize.link);
+ 	xdg_shell_view->xdg_toplevel = NULL;
+ 
+ 	view_destroy(view);
+@@ -291,6 +361,7 @@ static const struct cg_view_impl xdg_shell_view_impl = {
+ 	.is_transient_for = is_transient_for,
+ 	.activate = activate,
+ 	.maximize = maximize,
++	.resize = resize,
+ 	.destroy = destroy,
+ 	.close = close,
+ };
+@@ -321,6 +392,15 @@ handle_new_xdg_toplevel(struct wl_listener *listener, void *data)
+ 	xdg_shell_view->request_fullscreen.notify = handle_xdg_toplevel_request_fullscreen;
+ 	wl_signal_add(&toplevel->events.request_fullscreen, &xdg_shell_view->request_fullscreen);
+ 
++	xdg_shell_view->request_move.notify = handle_xdg_toplevel_request_move;
++	wl_signal_add(&toplevel->events.request_move, &xdg_shell_view->request_move);
++	xdg_shell_view->request_resize.notify = handle_xdg_toplevel_request_resize;
++	wl_signal_add(&toplevel->events.request_resize, &xdg_shell_view->request_resize);
++	xdg_shell_view->request_maximize.notify = handle_xdg_toplevel_request_maximize;
++	wl_signal_add(&toplevel->events.request_maximize, &xdg_shell_view->request_maximize);
++	xdg_shell_view->request_minimize.notify = handle_xdg_toplevel_request_minimize;
++	wl_signal_add(&toplevel->events.request_minimize, &xdg_shell_view->request_minimize);
++
+ 	toplevel->base->data = xdg_shell_view;
+ }
+ 
+diff --git a/xdg_shell.h b/xdg_shell.h
+index f819549..71dcbb5 100644
+--- a/xdg_shell.h
++++ b/xdg_shell.h
+@@ -16,6 +16,10 @@ struct cg_xdg_shell_view {
+ 	struct wl_listener unmap;
+ 	struct wl_listener map;
+ 	struct wl_listener request_fullscreen;
++	struct wl_listener request_move;
++	struct wl_listener request_resize;
++	struct wl_listener request_maximize;
++	struct wl_listener request_minimize;
+ };
+ 
+ struct cg_xdg_decoration {
