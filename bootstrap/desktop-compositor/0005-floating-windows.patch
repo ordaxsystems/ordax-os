@@ -122,10 +122,10 @@ index 7be8df8..b63ca58 100644
  
 diff --git a/floating.c b/floating.c
 new file mode 100644
-index 0000000..040bd67
+index 0000000..f801c90
 --- /dev/null
 +++ b/floating.c
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,210 @@
 +#define _POSIX_C_SOURCE 200809L
 +
 +#include <wlr/types/wlr_cursor.h>
@@ -293,6 +293,8 @@ index 0000000..040bd67
 +	grab.x = seat->cursor->x;
 +	grab.y = seat->cursor->y;
 +	grab.from = (struct wlr_box){view->lx, view->ly, view->seen.width, view->seen.height};
++	/* The pointer is the desktop's until the button is up; programs count on being told. */
++	wlr_seat_pointer_notify_clear_focus(seat->seat);
 +}
 +
 +bool
@@ -325,16 +327,18 @@ index 0000000..040bd67
 +	return true;
 +}
 +
-+void
++bool
 +floating_drop(struct cg_view *view)
 +{
-+	if (!view || grab.view == view) {
++	bool dropped = grab.view && (!view || grab.view == view);
++	if (dropped) {
 +		grab.view = NULL;
 +	}
++	return dropped;
 +}
 diff --git a/floating.h b/floating.h
 new file mode 100644
-index 0000000..3f7300f
+index 0000000..1ff1dd3
 --- /dev/null
 +++ b/floating.h
 @@ -0,0 +1,21 @@
@@ -356,7 +360,7 @@ index 0000000..3f7300f
 +void floating_state(struct cg_view *view, bool maximized, bool fullscreen);
 +void floating_grab(struct cg_view *view, uint32_t edges);
 +bool floating_moved(double x, double y); /* true while a window follows the pointer */
-+void floating_drop(struct cg_view *view); /* NULL: whichever it is */
++bool floating_drop(struct cg_view *view); /* NULL: whichever it is; false when there was none */
 +
 +#endif
 diff --git a/keys.c b/keys.c
@@ -439,7 +443,7 @@ index a7cb4a3..f2cc44b 100644
    'keys.c',
    'output.c',
 diff --git a/seat.c b/seat.c
-index 6fd4522..5d8b891 100644
+index 6fd4522..67bc321 100644
 --- a/seat.c
 +++ b/seat.c
 @@ -37,6 +37,8 @@
@@ -451,16 +455,16 @@ index 6fd4522..5d8b891 100644
  #include "keys.h"
  #include "output.h"
  #include "seat.h"
-@@ -665,6 +667,9 @@ handle_cursor_button(struct wl_listener *listener, void *data)
- 		return;
+@@ -666,6 +668,9 @@ handle_cursor_button(struct wl_listener *listener, void *data)
  	}
  
-+	if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
-+		floating_drop(NULL);
-+	}
  	wlr_seat_pointer_notify_button(seat->seat, event->time_msec, event->button, event->state);
++	if (event->state == WL_POINTER_BUTTON_STATE_RELEASED && floating_drop(NULL)) {
++		process_cursor_motion(seat, event->time_msec, 0, 0, 0, 0);
++	}
  	press_cursor_button(seat, &event->pointer->base, event->time_msec, event->button, event->state, seat->cursor->x,
  			    seat->cursor->y);
+ 	wlr_idle_notifier_v1_notify_activity(seat->server->idle, seat->seat);
 @@ -679,6 +684,9 @@ process_cursor_motion(struct cg_seat *seat, uint32_t time_msec, double dx, doubl
  	struct wlr_seat *wlr_seat = seat->seat;
  	struct wlr_surface *surface = NULL;
