@@ -42,8 +42,9 @@ for bits in 64 32; do
 done
 # The C: of an engine before this one: the first program below finds the title of OrdaX again.
 prefix=$W/state/home/windows
+echo "C: of engine $(cat "$prefix/.update-timestamp")"; grep -aE '^"(ActiveTitle|GradientActiveTitle|LoadedBefore|ThemeActive|DllName)"' "$prefix/user.reg" || true
 [ "$(cat "$prefix/.update-timestamp")" = "$RELEASE" ]
-grep -q '"ActiveTitle"="233 238 237"' "$prefix/user.reg"
+grep -qa '"ActiveTitle"="233 238 237"' "$prefix/user.reg"
 sed -i 's/"233 238 237"/"50 150 250"/' "$prefix/user.reg"; echo 0 >"$prefix/.update-timestamp"
 # A small game with each Direct3D, on this computer's processor: without a card
 # it is Wine's own on OpenGL, and DXVK when the processor is let pass for one.
