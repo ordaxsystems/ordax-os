@@ -15,10 +15,10 @@ done >"$W/newer"
 mmdebstrap --variant=extract --include="$(pin debian packages)" \
     --setup-hook='mkdir -p "$1/etc/apt/preferences.d"' --setup-hook="copy-in $W/newer /etc/apt/preferences.d" \
     "$(pin debian suite)" "$R" "$SNAPSHOT $(pin debian suite) main" "$SNAPSHOT $(pin debian newer suite) main"
-version() { awk -v name="$1" '$1 == "Package:" { found = $2 == name } found && $1 == "Version:" { print $2; exit }' "$R/var/lib/dpkg/status"; }
-echo "graphics drivers $(version mesa-vulkan-drivers), OpenGL $(version libgl1-mesa-dri), libdrm $(version libdrm2)"
-case "$(version mesa-vulkan-drivers)" in *bpo*) ;; *) echo "the graphics drivers are not the newer ones" >&2; exit 1 ;; esac
-[ "$(version mesa-vulkan-drivers)" = "$(version libgl1-mesa-dri)" ]
+version() { zcat "$R/usr/share/doc/$1"/changelog.Debian*.gz | sed -n '1s/.*(\(.*\)).*/\1/p'; } # nothing was installed, only unpacked
+MESA=$(version mesa-vulkan-drivers); echo "graphics drivers: Mesa $MESA, libdrm $(version libdrm2)"
+case "$MESA" in *bpo*) ;; *) echo "the graphics drivers are not the newer ones" >&2; exit 1 ;; esac
+[ "$MESA" = "$(version libgl1-mesa-dri)" ]
 for name in bin sbin lib lib64; do # one place for programs and libraries, whatever each package chose
     if [ -d "$R/$name" ] && [ ! -L "$R/$name" ]; then mkdir -p "$R/usr/$name"; cp -a "$R/$name/." "$R/usr/$name/"; rm -rf "${R:?}/$name"; fi
     mkdir -p "$R/usr/$name"; ln -sfn "usr/$name" "$R/$name"
