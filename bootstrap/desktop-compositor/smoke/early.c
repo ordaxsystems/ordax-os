@@ -1,5 +1,6 @@
-/* A program that asks for the whole screen before its first picture and draws
- * only after the answer, as Wine does for a window as big as the screen. */
+/* A program that asks for the whole screen before its first picture, and draws
+ * only after the answer and after something inside the window was shown, as Wine
+ * does for the window of a program with its own 3D view. */
 #define _GNU_SOURCE
 #include <stdint.h>
 #include <string.h>
@@ -10,16 +11,19 @@
 #include "xdg-shell.h"
 
 static struct wl_compositor *compositor;
+static struct wl_subcompositor *subcompositor;
 static struct wl_shm *shm;
 static struct xdg_wm_base *base;
 static struct wl_surface *surface;
 static struct xdg_toplevel *window;
-static int width, height, whole, asked;
+static int width, height, whole, asked, shown;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name, const char *kind, uint32_t version)
 {
 	if (!strcmp(kind, wl_compositor_interface.name))
 		compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 1);
+	else if (!strcmp(kind, wl_subcompositor_interface.name))
+		subcompositor = wl_registry_bind(registry, name, &wl_subcompositor_interface, 1);
 	else if (!strcmp(kind, wl_shm_interface.name))
 		shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
 	else if (!strcmp(kind, xdg_wm_base_interface.name))
@@ -37,13 +41,16 @@ static const struct xdg_wm_base_listener base_listener = {ping};
 
 static void sized(void *data, struct xdg_toplevel *any, int32_t w, int32_t h, struct wl_array *states)
 {
+	int full = 0, maximized = 0;
 	uint32_t *state;
 
 	width = w;
 	height = h;
-	whole = 0;
-	wl_array_for_each(state, states)
-		whole |= *state == XDG_TOPLEVEL_STATE_FULLSCREEN;
+	wl_array_for_each(state, states) {
+		full |= *state == XDG_TOPLEVEL_STATE_FULLSCREEN;
+		maximized |= *state == XDG_TOPLEVEL_STATE_MAXIMIZED;
+	}
+	whole = full && !maximized;
 }
 
 static void closed(void *data, struct xdg_toplevel *any)
@@ -52,7 +59,7 @@ static void closed(void *data, struct xdg_toplevel *any)
 }
 static const struct xdg_toplevel_listener window_listener = {.configure = sized, .close = closed};
 
-static void draw(void)
+static void draw(struct wl_surface *on, int width, int height)
 {
 	int bytes = width * height * 4, file = memfd_create("picture", 0);
 	uint32_t *pixels;
@@ -62,19 +69,42 @@ static void draw(void)
 	pixels = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0);
 	for (int i = 0; i < width * height; i++)
 		pixels[i] = 0xff00ffff;
-	wl_surface_attach(surface, wl_shm_pool_create_buffer(wl_shm_create_pool(shm, file, bytes), 0, width, height,
+	wl_surface_attach(on, wl_shm_pool_create_buffer(wl_shm_create_pool(shm, file, bytes), 0, width, height,
 							     width * 4, WL_SHM_FORMAT_XRGB8888), 0, 0);
-	wl_surface_damage(surface, 0, 0, width, height);
+	wl_surface_damage(on, 0, 0, width, height);
+	wl_surface_commit(on);
+}
+
+static void draw_when_ready(void)
+{
+	if (shown && whole && width > 0 && height > 0)
+		draw(surface, width, height);
+}
+
+static void next(void *data, struct wl_callback *callback, uint32_t time)
+{
+	shown = 1;
+	draw_when_ready();
+}
+static const struct wl_callback_listener next_listener = {next};
+
+static void draw_inside(void)
+{
+	struct wl_surface *inside = wl_compositor_create_surface(compositor);
+
+	wl_subsurface_set_desync(wl_subcompositor_get_subsurface(subcompositor, inside, surface));
+	wl_callback_add_listener(wl_surface_frame(inside), &next_listener, NULL);
+	draw(inside, 1, 1);
 }
 
 static void configured(void *data, struct xdg_surface *any, uint32_t serial)
 {
 	xdg_surface_ack_configure(any, serial);
-	if (!asked++)
+	if (!asked++) {
 		xdg_toplevel_set_fullscreen(window, NULL);
-	else if (whole && width > 0 && height > 0)
-		draw();
-	wl_surface_commit(surface);
+		draw_inside();
+	}
+	draw_when_ready();
 }
 static const struct xdg_surface_listener surface_listener = {configured};
 

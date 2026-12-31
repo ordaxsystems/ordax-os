@@ -122,12 +122,17 @@ index 7be8df8..b63ca58 100644
  
 diff --git a/floating.c b/floating.c
 new file mode 100644
-index 0000000..f801c90
+index 0000000..4d25a37
 --- /dev/null
 +++ b/floating.c
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,280 @@
 +#define _POSIX_C_SOURCE 200809L
 +
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <wayland-server-core.h>
++#include <wlr/types/wlr_compositor.h>
 +#include <wlr/types/wlr_cursor.h>
 +#include <wlr/types/wlr_scene.h>
 +#include <wlr/types/wlr_seat.h>
@@ -136,12 +141,14 @@ index 0000000..f801c90
 +#include "area.h"
 +#include "floating.h"
 +#include "seat.h"
++#include "server.h"
 +#include "view.h"
 +#include "xdg_shell.h"
 +
 +#define SHADOW 5 /* rings, each one wider than the last */
 +#define MIN_WIDTH 120
 +#define MIN_HEIGHT 40
++#define PULSE 100 /* milliseconds */
 +
 +static struct {
 +	struct cg_view *view;
@@ -149,6 +156,63 @@ index 0000000..f801c90
 +	double x, y;
 +	struct wlr_box from;
 +} grab;
++
++/* A program that waits for "now draw the next one" of a picture nobody sees, because
++ * it is hidden or its window is still to come, would wait forever, and with it the
++ * part that opens the window. Everything of such a program is told so now and then. */
++struct pulse {
++	struct wl_client *client;
++	struct wl_event_source *timer;
++	struct wl_listener gone;
++};
++
++static enum wl_iterator_result
++beat(struct wl_resource *resource, void *data)
++{
++	if (strcmp(wl_resource_get_class(resource), "wl_surface") == 0) {
++		wlr_surface_send_frame_done(wlr_surface_from_resource(resource), data);
++	}
++	return WL_ITERATOR_CONTINUE;
++}
++
++static int
++handle_pulse(void *data)
++{
++	struct pulse *pulse = data;
++	struct timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	wl_client_for_each_resource(pulse->client, beat, &now);
++	wl_event_source_timer_update(pulse->timer, PULSE);
++	return 0;
++}
++
++static void
++handle_pulse_gone(struct wl_listener *listener, void *data)
++{
++	struct pulse *pulse = wl_container_of(listener, pulse, gone);
++	wl_event_source_remove(pulse->timer);
++	free(pulse);
++}
++
++static void
++keep_pulse(struct cg_view *view)
++{
++	struct cg_xdg_shell_view *xdg = wl_container_of(view, xdg, view);
++	struct wl_client *client = wl_resource_get_client(xdg->xdg_toplevel->resource);
++	if (wl_client_get_destroy_listener(client, handle_pulse_gone)) {
++		return;
++	}
++	struct pulse *pulse = calloc(1, sizeof(*pulse));
++	struct wl_event_loop *loop = wl_display_get_event_loop(view->server->wl_display);
++	if (!pulse || !(pulse->timer = wl_event_loop_add_timer(loop, handle_pulse, pulse))) {
++		free(pulse);
++		return;
++	}
++	pulse->client = client;
++	pulse->gone.notify = handle_pulse_gone;
++	wl_client_add_destroy_listener(client, &pulse->gone);
++	wl_event_source_timer_update(pulse->timer, PULSE);
++}
 +
 +static int
 +between(int value, int low, int high)
@@ -211,6 +275,7 @@ index 0000000..f801c90
 +{
 +	struct wlr_box area;
 +	area_box(view, &area);
++	keep_pulse(view);
 +	if (view->maximized || view->fullscreen) {
 +		view->lx = area.x;
 +		view->ly = area.y;
@@ -218,6 +283,11 @@ index 0000000..f801c90
 +			place(view);
 +		}
 +		view->impl->maximize(view, area.width, area.height);
++		if (view->fullscreen) {
++			/* One or the other: Wine never shows a window that is told both. */
++			struct cg_xdg_shell_view *xdg = wl_container_of(view, xdg, view);
++			wlr_xdg_toplevel_set_maximized(xdg->xdg_toplevel, false);
++		}
 +	} else if (!view->scene_tree) {
 +		view->impl->resize(view, 0, 0); /* the size is the program's choice */
 +	} else if (view->seen.width > 0) {
