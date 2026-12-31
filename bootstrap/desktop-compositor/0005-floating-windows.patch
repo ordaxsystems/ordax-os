@@ -122,10 +122,10 @@ index 7be8df8..b63ca58 100644
  
 diff --git a/floating.c b/floating.c
 new file mode 100644
-index 0000000..4d25a37
+index 0000000..4f58699
 --- /dev/null
 +++ b/floating.c
-@@ -0,0 +1,280 @@
+@@ -0,0 +1,312 @@
 +#define _POSIX_C_SOURCE 200809L
 +
 +#include <stdlib.h>
@@ -295,10 +295,37 @@ index 0000000..4d25a37
 +	}
 +}
 +
++/* It opened larger than the area. Filling the area on its behalf would leave its
++ * own maximize button without effect, so it is asked for a smaller size; only one
++ * that keeps its size gets the whole area. */
++static void
++trim(struct cg_view *view, struct wlr_box *area, int width, int height)
++{
++	struct cg_xdg_shell_view *xdg = wl_container_of(view, xdg, view);
++	struct wlr_xdg_toplevel *window = xdg->xdg_toplevel;
++	if (view->trimmed == 0) {
++		/* Wine only follows a size that comes with a reason, such as being beside other windows. */
++		wlr_xdg_toplevel_set_tiled(window, WLR_EDGE_LEFT | WLR_EDGE_RIGHT | WLR_EDGE_TOP | WLR_EDGE_BOTTOM);
++		view->trimmed = wlr_xdg_toplevel_set_size(window, between(width, 1, area->width * 9 / 10),
++							  between(height, 1, area->height * 9 / 10));
++	} else if ((int32_t)(window->base->current.configure_serial - view->trimmed) >= 0) {
++		view->placed = true;
++		wlr_xdg_toplevel_set_tiled(window, WLR_EDGE_NONE);
++		floating_state(view, true, false);
++	}
++}
++
 +void
 +floating_committed(struct cg_view *view)
 +{
 +	int width = drawn(view).width, height = drawn(view).height;
++	if (view->trimmed && !view->placed && !view->maximized && !view->fullscreen && width == view->seen.width &&
++	    height == view->seen.height) {
++		struct wlr_box area;
++		area_box(view, &area);
++		trim(view, &area, width, height);
++		return;
++	}
 +	if (width <= 0 || height <= 0 || (width == view->seen.width && height == view->seen.height)) {
 +		return;
 +	}
@@ -308,10 +335,15 @@ index 0000000..4d25a37
 +	view->seen.height = height;
 +	if (!view->maximized && !view->fullscreen) {
 +		if (!view->placed) {
-+			view->placed = true;
 +			if (width > area.width || height > area.height) {
-+				floating_state(view, true, false);
++				put(view, area.x, area.y);
++				trim(view, &area, width, height);
 +			} else {
++				view->placed = true;
++				if (view->trimmed) {
++					struct cg_xdg_shell_view *xdg = wl_container_of(view, xdg, view);
++					wlr_xdg_toplevel_set_tiled(xdg->xdg_toplevel, WLR_EDGE_NONE);
++				}
 +				put(view, area.x + (area.width - width) / 2, area.y + (area.height - height) / 2);
 +			}
 +		} else if (grab.view == view && grab.edges) {
@@ -603,21 +635,22 @@ index 239e3b2..cdddfa8 100644
  	view->wlr_surface->data = NULL;
  	view->wlr_surface = NULL;
 diff --git a/view.h b/view.h
-index e2d6560..20b5a5d 100644
+index e2d6560..328e825 100644
 --- a/view.h
 +++ b/view.h
-@@ -30,6 +30,10 @@ struct cg_view {
+@@ -30,6 +30,11 @@ struct cg_view {
  	/* The view has a position in layout coordinates. */
  	int lx, ly;
  	bool fullscreen;
 +	/* Only for the windows of floating.h. */
 +	bool maximized, placed;
++	uint32_t trimmed; /* the answer in which it was asked to be smaller than the area */
 +	struct wlr_box seen, restored;
 +	struct wlr_scene_tree *frame;
  
  	enum cg_view_type type;
  	const struct cg_view_impl *impl;
-@@ -47,6 +51,7 @@ struct cg_view_impl {
+@@ -47,6 +52,7 @@ struct cg_view_impl {
  	bool (*is_transient_for)(struct cg_view *child, struct cg_view *parent);
  	void (*activate)(struct cg_view *view, bool activate);
  	void (*maximize)(struct cg_view *view, int output_width, int output_height);
