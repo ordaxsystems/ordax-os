@@ -1,12 +1,15 @@
 #!/bin/bash
-# No screen, root: a real .exe, 64 and 32 bits, through windows_launch.py as on
-# the computer. smoke/prove_program.sh IMAGE PICTURES_DIR
+# No screen, root: a real .exe, 64 and 32 bits, and what an installer and a .msi
+# leave in C:, through windows_launch.py as on the computer. smoke/prove_program.sh IMAGE PICTURES_DIR
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); IMAGE=$(realpath "$1"); mkdir -p "$2"; PICTURES=$(realpath "$2"); W=$(mktemp -d)
 LAUNCH=$HERE/../../../system/surface/runtime/windows_launch.py
 chmod 755 "$W"; mkdir -p "$W"/{run,state,files/Downloads,files/Documentos}; chmod 700 "$W/run"
-x86_64-w64-mingw32-gcc -O2 -mwindows -o "$W/files/Downloads/prova64.exe" "$HERE/program.c" -lshell32 -lgdi32
-i686-w64-mingw32-gcc -O2 -mwindows -o "$W/files/Downloads/prova32.exe" "$HERE/program.c" -lshell32 -lgdi32
+x86_64-w64-mingw32-gcc -O2 -mwindows -o "$W/files/Downloads/prova64.exe" "$HERE/program.c" -lshell32 -lgdi32 -lole32 -luuid
+i686-w64-mingw32-gcc -O2 -mwindows -o "$W/files/Downloads/prova32.exe" "$HERE/program.c" -lshell32 -lgdi32 -lole32 -luuid
+cp "$W/files/Downloads/prova64.exe" "$W/files/Downloads/instalar.exe"
+cp "$HERE/installer.wxs" "$W/files/Downloads/"
+(cd "$W/files/Downloads"; wixl -a x64 -o "Um pacote.msi" installer.wxs; rm installer.wxs)
 chmod 600 "$W"/files/Downloads/*; chmod 700 "$W/files" "$W/files/Downloads"
 export XDG_RUNTIME_DIR=$W/run WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 ORDAX_FORGE_HOST_ROOT=/
 shared="$W/files/Documentos/Programas do Windows"
@@ -26,6 +29,35 @@ for bits in 64 32; do
     grep -qx "bits=$bits windows=x86_64 own-file-writable=0" <(tr -d '\r' <"$shared/prova.txt")
     python3 "$HERE/green.py" "$PICTURES/prova$bits.png"
 done
+launch() { # LOG PROGRAM [ARGUMENT...]
+    local log=$W/$1.log code=0; shift
+    timeout 180 python3 -I "$LAUNCH" "$IMAGE" "$W/state/home" "$shared" "$W/run" /usr/share/fonts "$@" </dev/null >"$log" 2>&1 || code=$?
+    [ $code = 0 ] || { echo "$1 ended with $code" >&2; tail -40 "$log" >&2; exit 1; }
+}
+# An installer and a .msi: their shortcuts are found without Wine, and open the program from C:.
+launch installer "$W/files/Downloads/instalar.exe"
+launch msi "$W/files/Downloads/Um pacote.msi"
+listed() { # NAME: its path in C: and its arguments
+    python3 -I - "$(dirname "$LAUNCH")" "$W/state/home" "$shared" "$1" <<'PYTHON'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from windows_programs import installed
+programs = {program.name: program for program in installed(Path(sys.argv[2]), Path(sys.argv[3]))}
+print("installed:", *programs, sep="\n  ", file=sys.stderr)
+print(programs[sys.argv[4]].target, *programs[sys.argv[4]].arguments, sep="\n")
+PYTHON
+}
+while IFS='|' read -r name folder line; do
+    found=$(listed "$name"); mapfile -t program <<<"$found"
+    rm "$shared/prova.txt"; launch installed "${program[@]}"
+    cat "$shared/prova.txt"
+    grep -qxF "folder=C:\Program Files\$folder line=$line" <(tr -d '\r' <"$shared/prova.txt")
+done <<'NAMES'
+Prova|Prova|--menu "um dois"
+Prova na mesa|Prova|--mesa
+Prova MSI|Prova MSI|--msi
+NAMES
 # Asked to stop, it takes everything of Wine with it.
 python3 -I "$LAUNCH" "$IMAGE" "$W/state/home" "$shared" "$W/run" /usr/share/fonts "$W/files/Downloads/prova64.exe" \
     >"$W/stopped.log" 2>&1 & APP=$!

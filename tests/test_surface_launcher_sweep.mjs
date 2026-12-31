@@ -43,8 +43,8 @@ test("launcher grid follows catalog order and monogram after a catalog sync", as
   );
   assert.match(
     render,
-    /for \(const button of orderedButtons\) appLauncher\.appendChild\(button\)/,
-    "grid moves tiles into catalog order when it changed",
+    /child\) => !child\.dataset\?\.launchApp\) \?\? null;\s+for \(const button of orderedButtons\) appLauncher\.insertBefore\(button, rest\)/,
+    "grid moves tiles into catalog order when it changed, before what is not an app",
   );
   assert.match(
     render,

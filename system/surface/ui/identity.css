@@ -245,6 +245,10 @@ body { background: var(--md-canvas); font-weight: 400; }
   flex: 0 0 auto;
 }
 
+.ordax-launcher-removers { margin-top:8px; color:var(--md-muted); }
+.ordax-launcher-removers > summary { padding:8px 12px; cursor:pointer; }
+.ordax-launcher-removers > .ordax-launcher-app { width:100%; }
+
 .ordax-launcher-app-copy strong {
   font-weight: 600;
 }

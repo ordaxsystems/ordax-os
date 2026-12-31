@@ -1,10 +1,10 @@
 name: Windows engine
 
 # Builds Wine from the pinned source, puts it in the image the system can mount
-# and opens a small .exe (64 and 32 bits) with it.
+# and opens a small .exe (64 and 32 bits), an installer and a .msi with it.
 on:
   pull_request:
-    paths: ['bootstrap/windows-engine/**', 'bootstrap/windows-compat-runtime/source.json', 'system/surface/runtime/windows_launch.py', 'system/surface/runtime/windows-engine.json', 'system/surface/runtime/forge_launch.py', '.github/workflows/windows-engine.yml']
+    paths: ['bootstrap/windows-engine/**', 'bootstrap/windows-compat-runtime/source.json', 'system/surface/runtime/windows_launch.py', 'system/surface/runtime/windows_programs.py', 'system/surface/runtime/windows-engine.json', 'system/surface/runtime/forge_launch.py', '.github/workflows/windows-engine.yml']
   workflow_dispatch: # from main: builds again and publishes what the system pins
 
 permissions:
@@ -23,7 +23,7 @@ jobs:
           apt-get install -yq --no-install-recommends git ca-certificates python3 python3-pil xz-utils gcc g++ make flex bison gettext pkg-config \
             gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 libwayland-dev wayland-protocols libxkbcommon-dev libxkbregistry-dev libegl-dev libgles-dev \
             libgl-dev libvulkan-dev libfreetype-dev libfontconfig-dev libgnutls28-dev libpulse-dev libdbus-1-dev libudev-dev libunwind-dev \
-            mmdebstrap erofs-utils locales busybox cage foot grim fonts-dejavu-core procps >/dev/null
+            mmdebstrap erofs-utils locales busybox cage foot grim fonts-dejavu-core procps wixl >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false

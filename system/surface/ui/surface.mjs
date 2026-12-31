@@ -705,7 +705,7 @@ export function mountSurface(
     let visible = 0;
     let total = 0;
     for (const button of appLauncher.children) {
-      if (!button.dataset?.launchApp) continue;
+      if (button.dataset?.launcherSearch === undefined) continue;
       total += 1;
       const matches = matchesSearchQuery(button.dataset.launcherSearch ?? "", query, locale);
       syncHidden(button, !matches);
@@ -815,7 +815,9 @@ export function mountSurface(
     const currentOrder = Array.from(appLauncher.children)
       .filter((child) => child.dataset?.launchApp);
     if (currentOrder.some((button, index) => button !== orderedButtons[index])) {
-      for (const button of orderedButtons) appLauncher.appendChild(button);
+      // Programs that are not apps of the catalog stay after them.
+      const rest = Array.from(appLauncher.children).find((child) => !child.dataset?.launchApp) ?? null;
+      for (const button of orderedButtons) appLauncher.insertBefore(button, rest);
     }
 
     filterLauncher(launcherQuery.value);

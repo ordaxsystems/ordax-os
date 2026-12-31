@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Starts one Windows program in a room of its own.
 
-windows_launch.py ENGINE.erofs HOME_DIR SHARED_DIR RUNTIME_DIR FONTS_DIR PROGRAM.exe
+windows_launch.py ENGINE.erofs HOME_DIR SHARED_DIR RUNTIME_DIR FONTS_DIR PROGRAM [ARGUMENT...]
+
+PROGRAM is a file of the owner's (.exe or .msi) or, once installed, its path in C:.
 
 The room is the one forge_launch.py builds: a private mount namespace, the
 read-only engine as root, an ordinary user and no way back to root. Wine is not
 a sandbox, so the room is what keeps the owner's files away from the program.
 
-Paths are the ones PID 1 sees. Inside: /app the program, read-only (its folder,
-or only the file when it lies loose among the owner's files), /home/ordax the
-Windows disk C:, /home/ordax/Downloads the one folder shared with the owner.
+The other paths are the ones PID 1 sees. Inside: /app the program, read-only (its
+folder, only the file when it lies loose among the owner's files, or nothing when
+it is installed), /home/ordax the Windows disk C:, /home/ordax/Downloads the one
+folder shared with the owner.
 
 Wine starts processes that outlive the program. They all live in a process
 namespace of their own, so when this process ends nothing of them is left.
@@ -27,15 +30,39 @@ import forge_launch as room  # noqa: E402
 LOOSE = "/run/ordax-windows"
 CLONE_NEWPID = 0x20000000
 MAIN_FOLDERS = ("Documentos", "Imagens", "Downloads", "Projetos", "home")
+DISK = "/home/ordax/windows/drive_c"
 WINE = "/opt/wine/bin/wine"
 WINESERVER = "/opt/wine/bin/wineserver"
 LAST_WORDS = 10  # seconds for Wine to write its registry
+# msiexec's codes for given up by the owner and for done, restart Windows; a
+# process keeps only their last byte.
+MSI_FINE = {code & 0xFF for code in (1602, 1641, 3010)}
 USER_FOLDERS = ("DESKTOP", "DOCUMENTS", "DOWNLOAD", "PICTURES", "MUSIC", "VIDEOS")
 
 
 def is_loose(program: str) -> bool:
     """Directly in one of the owner's own folders: its neighbours are not its own."""
     return os.path.basename(os.path.dirname(program)) in MAIN_FOLDERS
+
+
+def is_installed(program: str) -> bool:
+    return program.startswith("C:\\")
+
+
+def is_msi(program: str) -> bool:
+    return program.lower().endswith(".msi")
+
+
+def folder_of(program: str) -> str:
+    """Where it starts, inside the room: many programs look for their files there."""
+    return "/".join([DISK, *program.split("\\")[1:-1]]) if is_installed(program) else "/app"
+
+
+def wine_command(program: str, arguments: list[str]) -> list[str]:
+    if is_installed(program):
+        return [WINE, program, *arguments]
+    place = f"Z:\\app\\{os.path.basename(program)}"
+    return [WINE, "msiexec", "/i", place] if is_msi(program) else [WINE, place]
 
 
 def let_read(path: str) -> None:
@@ -91,7 +118,7 @@ def wait_for(child: int) -> int:
             return os.waitstatus_to_exitcode(status)
 
 
-def live(name: str) -> int:
+def live(command: list[str], fine: set[int]) -> int:
     """The program from start to end; asked to stop, Wine closes everything first."""
     values = environment()
 
@@ -104,10 +131,10 @@ def live(name: str) -> int:
         os._exit(143)
 
     signal.signal(signal.SIGTERM, stop)
-    code = wait_for(run([WINE, f"Z:\\app\\{name}"], values))
+    code = wait_for(run(command, values))
     # An installer starts the real program and leaves: the room stays for it.
     wait_for(run([WINESERVER, "-w"], values))
-    return min(abs(code), 125)
+    return 0 if code in fine else min(abs(code), 125)
 
 
 def outside(child: int) -> int:
@@ -117,7 +144,7 @@ def outside(child: int) -> int:
 
 
 def main(arguments: list[str]) -> None:
-    engine, home, shared, runtime, fonts, program = arguments
+    engine, home, shared, runtime, fonts, program, *extra = arguments
     os.umask(0o027)
     os.chdir(room.HOST_ROOT)
     os.chroot(".")
@@ -130,22 +157,25 @@ def main(arguments: list[str]) -> None:
     os.makedirs(home, 0o700, exist_ok=True)
     prepare_home(home)
     name = os.path.basename(program)
-    if is_loose(program):
-        let_read(program)
+    loose = is_loose(program) and not is_installed(program)
+    if loose or is_installed(program):
         os.makedirs(LOOSE, 0o755, exist_ok=True)
         room.mount("app", LOOSE, "tmpfs", room.MS_NOSUID | room.MS_NODEV, "mode=755,size=64k")
-        open(f"{LOOSE}/{name}", "w").close()
         app = LOOSE
     else:
         app = os.path.dirname(program)
         let_read_all(app)
+    if loose:
+        let_read(program)
+        open(f"{LOOSE}/{name}", "w").close()
     room.attach_engine(engine)
     room.furnish(app, home, shared, runtime, fonts)
-    if app == LOOSE:
+    if loose:
         room.bind(program, f"{room.ROOM}/app/{name}", room.MS_RDONLY | room.MS_NOSUID | room.MS_NODEV)
     room.enter("/app")
     room.leave_root()
-    os._exit(live(name))
+    os.chdir(folder_of(program))
+    os._exit(live(wine_command(program, extra), MSI_FINE if is_msi(program) else set()))
 
 
 if __name__ == "__main__":

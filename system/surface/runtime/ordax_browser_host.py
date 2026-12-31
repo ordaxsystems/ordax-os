@@ -588,6 +588,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 self.owner_panels, self.download_user_root,
                 tell=lambda state: self.emit_host_event({"type": "owner-windows.state", **state}),
                 later=lambda run: GLib.idle_add(lambda: run() and False))
+            self.owner_windows.start()
             self.ai_courier = AiCourier("/ordax/state", CourierPage(
                 lambda: self.external_context, lambda: self.placement, self.external_content.guard))
             self.ai_courier.start()
@@ -1440,13 +1441,16 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 if set(payload) not in ({"type"}, {"type", "url"}):
                     raise ValueError("Chrome command fields are invalid")
                 self.open_chrome(payload.get("url"))
-            elif command in ("owner-windows.ask", "owner-windows.open", "owner-windows.show"):
-                if set(payload) != ({"type"} if command == "owner-windows.show" else {"type", "path"}):
+            elif command in ("owner-windows.ask", "owner-windows.open", "owner-windows.start", "owner-windows.show"):
+                extra = {"owner-windows.show": set(), "owner-windows.start": {"program"}}.get(command, {"path"})
+                if set(payload) != {"type"} | extra:
                     raise ValueError("Windows program command fields are invalid")
                 if self.owner_windows is None:
                     raise PermissionError("Windows programs are an Owner Development tool")
                 if command == "owner-windows.show":
                     self.owner_windows.show()
+                elif command == "owner-windows.start":
+                    self.owner_windows.open_installed(payload["program"])
                 else:
                     self.owner_windows.request(payload["path"], agreed=command == "owner-windows.open")
             elif command == "owner-panel.place":

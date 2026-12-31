@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The smallest .msi: the small program and its shortcut in the Start Menu. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Prova MSI" Manufacturer="OrdaX" Version="1.0.0" Language="1046" UpgradeCode="6d0e6f0c-6c1b-4a52-9d0f-0d6b1d3c2a11">
+    <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine"/>
+    <Media Id="1" Cabinet="prova.cab" EmbedCab="yes"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Prova MSI">
+          <Component Id="Program" Guid="6d0e6f0c-6c1b-4a52-9d0f-0d6b1d3c2a12" Win64="yes">
+            <File Id="Program" Name="prova.exe" Source="prova64.exe" KeyPath="yes">
+              <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="Prova MSI" Target="[INSTALLDIR]prova.exe" Arguments="--msi" WorkingDirectory="INSTALLDIR"/>
+            </File>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+    <Feature Id="All" Level="1"><ComponentRef Id="Program"/></Feature>
+  </Product>
+</Wix>
