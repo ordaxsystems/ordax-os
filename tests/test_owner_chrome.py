@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import lzma
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -77,6 +78,13 @@ class ProgramTests(Base):
         self.assertEqual(found, ["chrome", "locales/pt-BR.pak"])
         self.assertEqual(sorted(p.name for p in (self.root / "state").iterdir()), ["app", "app-159.0.1.2-1"])
         self.assertEqual((chrome.folder / "chrome").stat().st_mode & 0o7777, 0o755)
+
+    def test_another_user_reaches_it_even_from_a_desktop_that_keeps_its_files_closed(self):
+        self.addCleanup(os.umask, os.umask(0o077))
+        chrome = self.chrome()
+        chrome.update()
+        for path in (chrome.folder.resolve(), *chrome.folder.resolve().rglob("*")):
+            self.assertEqual(path.stat().st_mode & 0o055, 0o055 if path.is_dir() or path.name == "chrome" else 0o044, path)
 
     def test_the_same_version_is_not_fetched_again_and_a_new_one_replaces_it(self):
         chrome = self.chrome()

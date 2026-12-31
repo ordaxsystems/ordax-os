@@ -86,6 +86,7 @@ class OwnerWindows:
         self.takes_turns = APP_ID in environ.get("ORDAX_AREA_APP_ID", "").split(",")
         self.process = None
         self.title = ""
+        self.leaving = False  # the owner closed it: how it ends is no failure
         self.fetching = False
         self.programs: list[Program] = []
 
@@ -209,7 +210,7 @@ class OwnerWindows:
                    f"{HOST_STATE}/home", f"{HOST_FILES}/{SHARED}", runtime, f"{RUNTIME_ROOT}/usr/share/fonts", *program]
         with open(self.engine.state / "windows.log", "wb") as log:
             process = self.spawn(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
-        self.process, self.title = process, title
+        self.process, self.title, self.leaving = process, title, False
         self.panels.add(self.NAME, ForgePanel(self.area_file, APP_ID))
         self.panels.show(self.NAME)
         threading.Thread(target=self._watch, args=(process, path), name="ordax-windows", daemon=True).start()
@@ -228,7 +229,7 @@ class OwnerWindows:
             panel.set_visible(False)
         self.panels.forget(self.NAME)
         done = "O programa do Windows foi fechado." if path else ""
-        self.announce(path, done if code == 0 else "O programa do Windows fechou com um erro. Nem todo programa funciona no OrdaX.")
+        self.announce(path, done if code == 0 or self.leaving else "O programa do Windows fechou com um erro. Nem todo programa funciona no OrdaX.")
 
     def show(self) -> None:
         if self.is_open():
@@ -236,6 +237,7 @@ class OwnerWindows:
 
     def leave(self) -> None:
         if self.is_open():
+            self.leaving = True
             self.process.terminate()  # the launcher ends every Windows program with it
 
     def stop(self) -> None:

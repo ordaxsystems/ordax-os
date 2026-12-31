@@ -212,6 +212,16 @@ class OwnerWindowsTests(unittest.TestCase):
         windows.engine.engine.write_bytes(DATA)
         return windows
 
+    def test_only_an_end_the_owner_did_not_ask_for_is_told_as_an_error(self):
+        windows = self.ready()
+        for owner_closes in (True, False, True):
+            self.process = Process(143)
+            self.ask(windows, agreed=True)
+            (windows.leave if owner_closes else self.process.closed.set)()
+            while windows.is_open() or not self.told[-1]["text"].startswith("O programa"):
+                self.turn()
+            self.assertEqual("com um erro" in self.told[-1]["text"], not owner_closes)
+
     def test_an_msi_opens_with_the_same_question_when_it_is_one(self):
         windows = self.ready()
         package = self.files / "Downloads/Meu app.MSI"
