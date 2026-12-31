@@ -77,6 +77,11 @@ class OwnerActivity:
         # Untouched since it opened: a pending update may enter right away.
         return "86400" if self.last_input is None else str(int(now - self.last_input))
 
+    def idle_seconds(self) -> float:
+        if self.used:
+            return 0.0
+        return 86400.0 if self.last_input is None else self.clock() - self.last_input
+
     def publish(self) -> bool:
         temporary = f"{self.path}.tmp"
         try:
