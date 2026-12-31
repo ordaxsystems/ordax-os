@@ -12,7 +12,7 @@ cat >"$W/clients" <<'C'
 #!/bin/sh
 # foot draws its own title, 26 high, with minimize, maximize and close in the last 78 pixels.
 window() { # app-id colour size
-    WAYLAND_DEBUG=client foot -a "$1" -W "$3" -o colors-dark.background="$2" -o csd.preferred="$4" -o csd.size=26 -o csd.button-width=26 \
+    WAYLAND_DEBUG=client foot -a "$1" -w "$3" -o colors-dark.background="$2" -o csd.preferred="$4" -o csd.size=26 -o csd.button-width=26 \
         -o csd.color=ffffffff -o csd.border-width=0 -o pad=0x0 -o resize-by-cells=no sleep 600
 }
 window desktop 0000ff 700x500 none &
@@ -38,7 +38,7 @@ hand "to 639 53" down up; see minimize-asked
 [ "$(cat "$W/told")" = minimize ] || { echo "told: $(cat "$W/told")"; exit 1; }
 rm "$W/area"; see hidden
 printf '0 0 1280 680 green\n' >"$W/area.new"; mv "$W/area.new" "$W/area"; see shown
-foot -a green -W 300x174 -o colors-dark.background=00ffff -o csd.preferred=client -o csd.size=26 -o csd.color=ffffffff sleep 600 &
+foot -a green -w 300x174 -o colors-dark.background=00ffff -o csd.preferred=client -o csd.size=26 -o csd.color=ffffffff sleep 600 &
 SECOND=$!; sleep 2; see dialog                                        # 300x200 in the middle: 490,240, over the first
 hand "to 200 300" down up; see first-in-front
 hand "to 720 400" down up; kill $SECOND; see dialog-closed

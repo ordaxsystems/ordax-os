@@ -122,10 +122,10 @@ index 7be8df8..b63ca58 100644
  
 diff --git a/floating.c b/floating.c
 new file mode 100644
-index 0000000..38fa87e
+index 0000000..2957003
 --- /dev/null
 +++ b/floating.c
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,209 @@
 +#define _POSIX_C_SOURCE 200809L
 +
 +#include <wlr/types/wlr_cursor.h>
@@ -137,6 +137,7 @@ index 0000000..38fa87e
 +#include "floating.h"
 +#include "seat.h"
 +#include "view.h"
++#include "xdg_shell.h"
 +
 +#define SHADOW 5 /* rings, each one wider than the last */
 +#define MIN_WIDTH 120
@@ -155,10 +156,26 @@ index 0000000..38fa87e
 +	return value > high ? (high > low ? high : low) : value < low ? low : value;
 +}
 +
++/* A program may draw outside its window, a shadow for one: that part does not count. */
++static struct wlr_box
++drawn(struct cg_view *view)
++{
++	struct cg_xdg_shell_view *xdg = wl_container_of(view, xdg, view);
++	return xdg->xdg_toplevel->base->geometry;
++}
++
++static void
++place(struct cg_view *view)
++{
++	struct wlr_box box = drawn(view);
++	wlr_scene_node_set_position(&view->scene_tree->node, view->lx - box.x, view->ly - box.y);
++}
++
 +/* The line around a window and its shadow: programs draw neither. */
 +static void
-+draw_frame(struct cg_view *view, int width, int height)
++draw_frame(struct cg_view *view)
 +{
++	struct wlr_box box = drawn(view);
 +	static const float line[4] = {0.216f, 0.286f, 0.306f, 1.0f}, shade[4] = {0.0f, 0.0f, 0.0f, 0.07f};
 +	if (view->frame) {
 +		wlr_scene_node_destroy(&view->frame->node);
@@ -170,9 +187,9 @@ index 0000000..38fa87e
 +	for (int ring = SHADOW; ring >= 0; ring--) {
 +		int out = ring == 0 ? 1 : 2 * ring + 1, down = ring == 0 ? 0 : 3;
 +		struct wlr_scene_rect *rect =
-+			wlr_scene_rect_create(view->frame, width + 2 * out, height + 2 * out, ring == 0 ? line : shade);
++			wlr_scene_rect_create(view->frame, box.width + 2 * out, box.height + 2 * out, ring == 0 ? line : shade);
 +		if (rect) {
-+			wlr_scene_node_set_position(&rect->node, -out, down - out);
++			wlr_scene_node_set_position(&rect->node, box.x - out, box.y + down - out);
 +		}
 +	}
 +	wlr_scene_node_lower_to_bottom(&view->frame->node);
@@ -186,7 +203,7 @@ index 0000000..38fa87e
 +	area_box(view, &area);
 +	view->lx = between(x, area.x, area.x + area.width - view->seen.width);
 +	view->ly = between(y, area.y, area.y + area.height - view->seen.height);
-+	wlr_scene_node_set_position(&view->scene_tree->node, view->lx, view->ly);
++	place(view);
 +}
 +
 +void
@@ -198,7 +215,7 @@ index 0000000..38fa87e
 +		view->lx = area.x;
 +		view->ly = area.y;
 +		if (view->scene_tree) {
-+			wlr_scene_node_set_position(&view->scene_tree->node, view->lx, view->ly);
++			place(view);
 +		}
 +		view->impl->maximize(view, area.width, area.height);
 +	} else if (!view->scene_tree) {
@@ -211,8 +228,7 @@ index 0000000..38fa87e
 +void
 +floating_committed(struct cg_view *view)
 +{
-+	int width, height;
-+	view->impl->get_geometry(view, &width, &height);
++	int width = drawn(view).width, height = drawn(view).height;
 +	if (width <= 0 || height <= 0 || (width == view->seen.width && height == view->seen.height)) {
 +		return;
 +	}
@@ -232,12 +248,12 @@ index 0000000..38fa87e
 +			/* The side that is not being pulled stays where it is. */
 +			view->lx += grab.edges & WLR_EDGE_LEFT ? before.width - width : 0;
 +			view->ly += grab.edges & WLR_EDGE_TOP ? before.height - height : 0;
-+			wlr_scene_node_set_position(&view->scene_tree->node, view->lx, view->ly);
 +		} else {
 +			put(view, view->lx, view->ly);
 +		}
 +	}
-+	draw_frame(view, width, height);
++	draw_frame(view);
++	place(view);
 +}
 +
 +void
