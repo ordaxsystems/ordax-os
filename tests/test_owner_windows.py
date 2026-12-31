@@ -467,13 +467,13 @@ class LaunchTests(unittest.TestCase):
             codes = [1, 0, 0, 0]
 
             def run(command: list[str], values: dict[str, str]) -> int:
-                ran.append((command[-1], "WAYLAND_DISPLAY" in values))
+                ran.append((command[-1], bool(values)))
                 Path(folder, ".update-timestamp").write_text("3\r\n")  # Wine writes it when it begins
                 return len(ran)
 
             with mock.patch.multiple(windows_launch, PREFIX=folder, WINE_INF=str(inf), run=run,
                                      wait_for=lambda _child: codes.pop(0) if codes else 0):
-                values = {"WAYLAND_DISPLAY": "wayland-0"}
+                values = {"WAYLAND_DISPLAY": "wayland-0", "XDG_RUNTIME_DIR": "/run/user"}
                 self.assertEqual(windows_launch.prepare(values), 1)
                 self.assertEqual(windows_launch.prepare(values), 0)
                 self.assertEqual(windows_launch.prepare(values), 0)

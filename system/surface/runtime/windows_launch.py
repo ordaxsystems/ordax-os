@@ -165,7 +165,8 @@ def prepare(values: dict[str, str]) -> int:
     updated = note(".update-timestamp") == release
     if updated and note(".ordax-ready") == release:
         return 0
-    unseen = {name: value for name, value in values.items() if name != "WAYLAND_DISPLAY"}
+    # Without the name alone it would still be found under its usual one.
+    unseen = {name: value for name, value in values.items() if name not in ("WAYLAND_DISPLAY", "XDG_RUNTIME_DIR")}
     code = wait_for(run([WINE, "wineboot", "-u" if updated else "--init"], unseen))
     wait_for(run([WINESERVER, "-w"], unseen))
     if code == 0:
