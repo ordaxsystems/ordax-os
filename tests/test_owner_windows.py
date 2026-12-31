@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import queue
 from pathlib import Path
 import struct
 import sys
@@ -72,16 +73,16 @@ class OwnerWindowsTests(unittest.TestCase):
         self.path = self.files / "Downloads/jogo.exe"
         self.path.write_bytes(program())
         self.told: list[dict] = []
-        self.heard = threading.Event()
+        self.waiting: queue.Queue = queue.Queue()
         self.commands: list[list[str]] = []
         self.process = Process()
         self.panels = Panels()
         self.environ = {"XDG_RUNTIME_DIR": "/run/x", "ORDAX_AREA_FILE": str(self.folder / "area"),
                         "ORDAX_AREA_APP_ID": "forge,ordax-chrome,ordax-windows"}
 
-    def tell(self, state: dict) -> None:
-        self.told.append(state)
-        self.heard.set()
+    def turn(self) -> None:
+        """The desktop's own thread gets to what another thread left for it."""
+        self.waiting.get(timeout=10)()
 
     def windows(self, free: int = 100 << 30, data: bytes = DATA, engine: bool = True) -> owner_windows.OwnerWindows:
         pin = {"url": owner_windows.URL_START + "x/w.erofs", "bytes": len(DATA), "sha256": hashlib.sha256(DATA).hexdigest()}
@@ -90,11 +91,10 @@ class OwnerWindowsTests(unittest.TestCase):
         usage.start()
         self.addCleanup(usage.stop)
         return owner_windows.OwnerWindows(
-            self.panels, str(self.files), tell=self.tell, later=lambda run: run(), engine=made, environ=self.environ,
+            self.panels, str(self.files), tell=self.told.append, later=self.waiting.put, engine=made, environ=self.environ,
             spawn=lambda command, **_options: self.commands.append(command) or self.process)
 
     def ask(self, windows, path: str = "/Downloads/jogo.exe", agreed: bool = False) -> tuple:
-        self.heard.clear()
         windows.request(path, agreed)
         return self.told[-1]["text"], self.told[-1]["action"]
 
@@ -137,10 +137,8 @@ class OwnerWindowsTests(unittest.TestCase):
         windows = self.windows()
         self.assertEqual(self.ask(windows)[1], "Baixar")
         self.ask(windows, agreed=True)
-        for _ in range(500):
-            if self.told[-1]["action"] == "Abrir":
-                break
-            threading.Event().wait(0.01)
+        self.assertIn("ainda está baixando", self.ask(windows, agreed=True)[0])
+        self.turn()
         self.assertIn("está pronto", self.told[-1]["text"])
         self.assertEqual(self.commands, [])
         text, action = self.ask(windows)
@@ -154,18 +152,14 @@ class OwnerWindowsTests(unittest.TestCase):
         self.assertEqual(self.panels.panels["windows"].app_id, "ordax-windows")
         self.assertIn("“jogo” está aberto", self.ask(windows, agreed=True)[0])
         self.assertEqual(len(self.commands), 1)
-        self.heard.clear()
         windows.leave()
-        self.assertTrue(self.heard.wait(5))
+        self.turn()
         self.assertEqual((self.told[-1]["open"], self.panels.panels), (None, {}))
 
     def test_a_wrong_download_is_never_used(self):
         windows = self.windows(data=DATA[:-1] + b"x")
         self.ask(windows, agreed=True)
-        for _ in range(500):
-            if self.told[-1]["action"]:
-                break
-            threading.Event().wait(0.01)
+        self.turn()
         self.assertIn("não pôde ser baixado", self.told[-1]["text"])
         self.assertFalse(windows.engine.has_engine())
 
