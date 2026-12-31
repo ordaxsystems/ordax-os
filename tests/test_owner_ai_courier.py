@@ -150,9 +150,20 @@ class CourierTests(unittest.TestCase):
         self.queue = [self.message(), self.message()]
         self.assertTrue(self.courier.round())
         self.assertFalse(marker.exists())
-        marker.write_text("1")
+        marker.write_text(self.courier.running())
         self.assertFalse(self.courier.round())
         self.assertEqual(len(self.queue), 1)
+
+    def test_an_update_or_a_restart_is_not_a_fall(self) -> None:
+        version, marker = self.root / courier.VERSION, self.root / courier.OPENING
+        version.write_text("a" * 40 + "\n")
+        for left in (self.courier.running(), "1", "a" * 40 + " another-boot"):
+            marker.write_text(left)
+            version.write_text("b" * 40 + "\n")
+            self.queue = [self.message()]
+            self.assertTrue(self.courier.round(), left)
+            self.assertFalse(marker.exists())
+            version.write_text("a" * 40 + "\n")
 
     def test_only_chatgpt_conversations_are_opened(self) -> None:
         for bad in ("https://evil.example/c/12345678", "https://chatgpt.com/c/local-12345678", "http://chatgpt.com/c/12345678", 3):

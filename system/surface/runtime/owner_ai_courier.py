@@ -31,8 +31,12 @@ UNIT = {"service": "chatgpt", "account": "principal", "principal": True}
 SESSION_COOKIE = "__Secure-next-auth.session-token"
 MODE = Path("ordax/forge/chamadas.json")
 FROZEN = Path("ordax/forge/frozen")
-# Left behind only when the screen fell while the page was opening.
+# Left behind when the screen went away while the page was opening. It says in
+# which start of which version: an update or a restart also takes the screen
+# away, and after one of those a new try is fair.
 OPENING = Path("ordax/forge/chamada-abrindo")
+VERSION = Path("ordax/current-commit")
+BOOT = Path("/proc/sys/kernel/random/boot_id")
 # A request made on this very computer: this computer delivers it, PC on or off.
 OWN = Path("ordax/forge/pedido.json")
 MAX_OWN = 20_000
@@ -196,11 +200,32 @@ class AiCourier:
             return None
         return {"id": "own", "kind": "own", "message": text, "conversation_url": address or "nova"}
 
+    def running(self) -> str:
+        """This start of this version."""
+        def read(path: Path) -> str:
+            try:
+                return path.read_text(encoding="ascii").strip()
+            except (OSError, ValueError):
+                return "-"
+        return f"{read(self.root / VERSION)} {read(BOOT)}"
+
+    def fell(self) -> bool:
+        marker = self.root / OPENING
+        try:
+            if marker.read_text(encoding="ascii") == self.running():
+                return True
+            marker.unlink(missing_ok=True)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            return True
+        return False
+
     def on_duty(self, device: dict | None, own: bool = False) -> bool:
         mode = self.mode()
         if mode == "desligado" or (self.root / FROZEN).exists():
             return False
-        if (self.root / OPENING).exists():
+        if self.fell():
             self.note("off: the screen fell while opening ChatGPT; not trying again")
             return False
         if mode == "reserva" and not own:
@@ -251,7 +276,7 @@ class AiCourier:
         # takes the screen down (28/12: ten times in a row), once is enough.
         marker = self.root / OPENING
         with open(marker, "w", encoding="ascii") as stream:
-            stream.write("1")
+            stream.write(self.running())
             stream.flush()
             os.fsync(stream.fileno())
         try:
