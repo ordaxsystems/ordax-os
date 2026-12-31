@@ -267,6 +267,7 @@ DEV_INIT_S2_FUNCTIONS = (
     "initialize_hardware", "local_checkout_bootable",
     "launch_hardware_init", "await_hardware_ready",
     "pci_display_gpu_present",
+    "nvidia_card", "initialize_nvidia_display",
     "start_local_surface",
 )
 # Per-function fail-soft exemptions for the S2 command audit: same
@@ -291,6 +292,12 @@ DEV_INIT_S2_EXEMPTIONS = {
     # sysfs scan tests with [ and reads the class file with the
     # read builtin; no external command.
     "pci_display_gpu_present": {},
+    # Same sysfs scan, builtins only.
+    "nvidia_card": {},
+    # modprobe is a path call in the background, waited with a limit.
+    "initialize_nvidia_display": {
+        "rm": "`|| true`, on a marker that a fresh /run does not have",
+    },
     # ordax-network is invoked by path under `if !` with a printed
     # fallback: an installed-file call, outside the applet axis.
     "initialize_network_hardware": {},

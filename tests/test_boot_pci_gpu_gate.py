@@ -53,7 +53,8 @@ FULL_LIST = (
     "hid_sony hid_microsoft hidp uinput uhid"
 ).split()
 GPU_MODULES = ["amdgpu", "radeon", "nouveau"]
-# nouveau additionally needs ordax.nouveau=1: no NVIDIA Mesa driver ships.
+# nouveau additionally needs ordax.nouveau=1 here: the cards it runs well
+# got it before the splash (tests/test_nvidia_display.py).
 OPEN_GATE_LIST = [name for name in FULL_LIST if name != "nouveau"]
 BLIND_LIST = [name for name in FULL_LIST if name not in GPU_MODULES]
 
