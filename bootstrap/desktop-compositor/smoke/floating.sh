@@ -42,8 +42,8 @@ foot -a green -w 300x200 -o colors-dark.background=00ffff -o csd.preferred=clien
 SECOND=$!; sleep 2; see dialog                                        # 300x200 in the middle: 490,240, over the first
 hand "to 200 300" down up; see first-in-front
 hand "to 720 400" down up; kill $SECOND; see dialog-closed
-# By its edges, which this program draws outside its window; the other side stays.
-hand "to 732 240" down "wait 300" "to 780 240" "to 832 240" up; see wider           # 700 wide
-hand "to 128 240" down "wait 300" "to 180 240" "to 228 240" up; see narrower        # 230,40 and 600 wide
-hand "to 829 442" down "wait 300" "to 829 300" "to 729 242" up; see smaller         # 500x200
+# By its edges, 5 wide in this program; the other side stays.
+hand "to 727 240" down "wait 300" "to 780 240" "to 827 240" up; see wider           # 700 wide
+hand "to 133 240" down "wait 300" "to 180 240" "to 233 240" up; see narrower        # 230,40 and 600 wide
+hand "to 827 437" down "wait 300" "to 827 300" "to 727 237" up; see smaller         # 500x200
 kill -0 $PID
