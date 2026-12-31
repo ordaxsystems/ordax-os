@@ -166,3 +166,45 @@ test("a Windows program has a button while it is open, and it brings the program
   state(null);
   assert.equal(children[0].hidden, true);
 });
+
+test("the installed Windows programs the host announces are in the launcher, and one click opens each", () => {
+  class Node extends EventTarget {
+    constructor() { super(); Object.assign(this, { children: [], dataset: {}, attributes: {}, after: (node) => this.parent.append(node) }); }
+    append(...nodes) { for (const node of nodes) this.children.push(typeof node === "string" ? { words: node } : Object.assign(node, { parent: this })); }
+    remove() { this.parent.children = this.parent.children.filter((child) => child !== this); }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    get words() { return [this.textContent, ...this.children.map((child) => child.words)].filter(Boolean).join("|"); }
+  }
+  const { windowRef, posted } = fixture(true);
+  windowRef.document.createElement = () => new Node();
+  const [panel, grid] = [new Node(), new Node()];
+  panel.append(grid);
+  grid.append(new Node()); // an app of the catalog
+  const launcher = { hidden: false };
+  const root = {
+    querySelector: (selector) => ({ "[data-app-launcher]": grid, "[data-launcher]": launcher,
+      "[data-launcher-toggle]": { click: () => { launcher.hidden = true; posted.push("closed"); } } })[selector] ?? null,
+    querySelectorAll: () => [...grid.children, ...panel.children].filter((node) => "windowsPrograms" in node.dataset),
+  };
+  const notices = [];
+  mountOwnerToolShortcuts(windowRef, root, { notify: (words) => notices.push(words) });
+  const state = (programs, more = {}) => windowRef.dispatchEvent(new CustomEvent("ordax-browser-host",
+    { detail: { type: "owner-windows.state", open: null, path: null, text: "", programs, ...more } }));
+  const prova = { id: "menu/Prova.lnk", name: "<b>Prova</b>", removes: false };
+  const remover = { id: "menu/Tirar.lnk", name: "Tirar Prova", removes: true };
+  state([prova, remover]);
+  const [, tile] = grid.children;
+  assert.deepEqual([grid.children.length, tile.words, tile.dataset.launcherSearch],
+    [2, "<b>Prova</b>|Programa do Windows", "<b>Prova</b> Programa do Windows"]);
+  assert.match(panel.children[1].words, /^Remover programas do Windows\|Tirar Prova/);
+  state([prova, remover]);
+  assert.equal(grid.children[1], tile);
+  tile.dispatchEvent(new Event("click"));
+  assert.deepEqual(posted, ["closed", { type: "owner-windows.start", program: prova.id }]);
+  assert.deepEqual(notices, []);
+  state([prova], { text: "Feche-o antes.", path: null });
+  state([prova], { text: "Conferindo", path: "/Downloads/a.exe" });
+  assert.deepEqual(notices.map(({ message }) => message), ["Feche-o antes."]);
+  state([]);
+  assert.deepEqual([grid.children.length, panel.children.length], [1, 1]);
+});

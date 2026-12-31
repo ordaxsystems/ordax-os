@@ -136,6 +136,50 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     button.setAttribute("aria-label", title);
   };
 
+  // The host alone knows what is installed: its list is drawn after the apps,
+  // where the launcher's own search and keys already reach it.
+  let installed = "[]";
+  const createProgram = ({ id, name }) => {
+    const make = (tag, className, ...inside) => {
+      const element = Object.assign(windowRef.document.createElement(tag), { className });
+      element.append(...inside);
+      return element;
+    };
+    const mark = make("span", "ordax-app-mark");
+    mark.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${WINDOWS_ICON}</svg>`;
+    const button = make("button", "ordax-launcher-app", mark,
+      make("span", "ordax-launcher-app-copy", make("strong", "", name), make("small", "", "Programa do Windows")));
+    button.type = "button";
+    button.title = name;
+    button.setAttribute("aria-label", name);
+    button.dataset.ownerTool = "windows-program";
+    button.addEventListener("click", () => {
+      if (root.querySelector("[data-launcher]")?.hidden === false) root.querySelector("[data-launcher-toggle]")?.click();
+      openTool({ type: "owner-windows.start", program: id });
+    });
+    return button;
+  };
+  const drawPrograms = (programs) => {
+    const grid = root.querySelector("[data-app-launcher]");
+    if (!grid || JSON.stringify(programs) === installed) return;
+    installed = JSON.stringify(programs);
+    for (const old of root.querySelectorAll("[data-windows-programs]")) old.remove();
+    for (const program of programs.filter(({ removes }) => !removes)) {
+      const button = createProgram(program);
+      button.dataset.windowsPrograms = "";
+      button.dataset.launcherSearch = `${program.name} Programa do Windows`;
+      grid.append(button);
+    }
+    const removers = programs.filter(({ removes }) => removes);
+    if (removers.length === 0) return;
+    const more = windowRef.document.createElement("details");
+    more.dataset.windowsPrograms = "";
+    more.className = "ordax-launcher-removers";
+    more.append(Object.assign(windowRef.document.createElement("summary"), { textContent: "Remover programas do Windows" }),
+      ...removers.map(createProgram));
+    grid.after(more);
+  };
+
   // An AI in Forge stopped and waits for the owner: its button blinks until Forge comes to the front.
   let calling = false;
   const drawCall = () => {
@@ -159,7 +203,11 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
       return;
     }
     if (event?.detail?.type === "owner-windows.state") {
-      drawWindows(event.detail.open);
+      const { open, path, text, programs = [] } = event.detail;
+      drawWindows(open);
+      drawPrograms(programs);
+      // Files shows what is about a file; the launcher is closed by now.
+      if (text && !path) notify({ sourceId: "owner-windows", level: "info", title: "Programas do Windows", message: text });
       return;
     }
     if (event?.detail?.type === "owner-chrome.state") {

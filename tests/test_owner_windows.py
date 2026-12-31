@@ -19,14 +19,33 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "system/surface/runtime"))
 import owner_windows  # noqa: E402
 import windows_launch  # noqa: E402
+import windows_programs  # noqa: E402
 
 DATA = b"wine" * 1000
+OLE = bytes.fromhex("d0cf11e0a1b11ae1")
 Usage = collections.namedtuple("Usage", "total used free")
 
 
 def program(machine: int = 0x8664, flags: int = 0x0022) -> bytes:
     return b"MZ".ljust(60, b"\0") + struct.pack("<I", 64) + b"PE\0\0" + struct.pack("<H", machine) + bytes(14) \
         + struct.pack("<HH", 240, flags)
+
+
+def shortcut(target: str, arguments: str | None = None, wide: bool = False, ids: bytes = b"") -> bytes:
+    """As Wine writes it (paths in ANSI, texts in UTF-16), or with the wide paths Windows adds."""
+    flags = 0x82 | (1 if ids else 0) | 0x14 | (0x20 if arguments is not None else 0)
+    start = windows_programs.LINK_START + struct.pack("<I", flags)
+    path = target.encode("cp1252", "replace") + b"\0"
+    if wide:
+        unicode = target.encode("utf-16-le") + b"\0\0"
+        at = 0x24 + len(path) + 1
+        info = struct.pack("<8I", 0x24, 1, 0, 0x24, 0, 0x24 + len(path), at, at + len(unicode) - 2) + path + b"\0" + unicode
+    else:
+        info = struct.pack("<6I", 0x1C, 1, 0, 0x1C, 0, 0x1C + len(path) - 1) + path
+    texts = [text for text in ("Descrição", "C:\\Pasta", arguments) if text is not None]
+    return start.ljust(76, b"\0") + (struct.pack("<H", len(ids)) + ids if ids else b"") \
+        + struct.pack("<I", len(info) + 4) + info \
+        + b"".join(struct.pack("<H", len(text)) + text.encode("utf-16-le") for text in texts) + bytes(4)
 
 
 class Answer(io.BytesIO):
@@ -108,6 +127,18 @@ class OwnerWindowsTests(unittest.TestCase):
             with self.assertRaisesRegex(owner_windows.Refused, reason):
                 owner_windows.check_program(self.path)
 
+    def test_a_name_that_changed_after_it_was_found_is_never_followed_or_waited_for(self):
+        self.path.unlink()
+        os.mkfifo(self.path)
+        for check in (owner_windows.check_program, owner_windows.check_installer):
+            with self.assertRaisesRegex(owner_windows.Refused, "mudou"):
+                check(self.path)
+        self.path.unlink()
+        (self.folder / "outside").write_bytes(program())
+        self.path.symlink_to(self.folder / "outside")
+        with self.assertRaises(OSError):
+            owner_windows.check_program(self.path)
+
     def test_a_pin_is_whole_or_refused(self):
         pin = self.folder / "pin.json"
         good = {"$schema": owner_windows.SCHEMA, "url": owner_windows.URL_START + "a/b", "sha256": "a" * 64, "bytes": 5}
@@ -173,9 +204,176 @@ class OwnerWindowsTests(unittest.TestCase):
         for path in ("/etc/passwd", "Downloads/jogo.exe", None, 3):
             with self.assertRaises(ValueError):
                 windows.request(path, True)
-        (self.files / "Downloads/a.msi").write_bytes(b"x")
-        self.assertIn(".msi", self.ask(windows, "/Downloads/a.msi", True)[0])
         self.assertEqual(self.commands, [])
+
+    def ready(self) -> owner_windows.OwnerWindows:
+        windows = self.windows()
+        windows.engine.state.mkdir()
+        windows.engine.engine.write_bytes(DATA)
+        return windows
+
+    def test_an_msi_opens_with_the_same_question_when_it_is_one(self):
+        windows = self.ready()
+        package = self.files / "Downloads/Meu app.MSI"
+        package.write_bytes(program())
+        self.assertIn("não é um instalador", self.ask(windows, "/Downloads/Meu app.MSI", True)[0])
+        package.write_bytes(OLE + bytes(504))
+        text, action = self.ask(windows, "/Downloads/Meu app.MSI")
+        self.assertEqual((action, self.commands), ("Abrir", []))
+        self.assertIn("não verifica programas", text)
+        self.ask(windows, "/Downloads/Meu app.MSI", True)
+        self.assertEqual(self.commands[0][-1], "/state/ordax/home/Downloads/Meu app.MSI")
+        self.assertEqual(self.told[-1]["open"], "Meu app")
+
+    def test_an_installed_program_shows_up_and_opens_without_a_question(self):
+        windows = self.ready()
+        self.ask(windows, agreed=True)
+        self.assertEqual(self.told[-1]["programs"], [])
+        Disk(self.folder / "state/home").install("Prova", arguments='--abrir "um dois"; $(ls)')
+        windows.leave()
+        self.turn()
+        self.turn()
+        self.assertEqual([(one["name"], one["removes"]) for one in self.told[-1]["programs"]], [("Prova", False)])
+        chosen = self.told[-1]["programs"][0]["id"]
+        self.process = Process()
+        windows.open_installed(chosen)
+        self.assertEqual(self.commands[-1][-4:], ["C:\\Program Files\\Prova\\prova.exe", "--abrir", "um dois;", "$(ls)"])
+        self.assertEqual((self.told[-1]["open"], self.told[-1]["path"], self.told[-1]["text"]), ("Prova", None, ""))
+        windows.open_installed(chosen)
+        self.assertIn("“Prova” está aberto", self.told[-1]["text"])
+        windows.leave()
+        self.turn()
+        self.assertEqual((self.told[-1]["open"], self.told[-1]["text"]), (None, ""))
+        self.assertEqual(len(self.commands), 2)
+
+    def test_what_is_not_on_the_list_never_starts(self):
+        windows = self.ready()
+        for chosen in ("C:\\windows\\system32\\cmd.exe", None, {"a": 1}):
+            windows.open_installed(chosen)
+            self.assertIn("não está mais instalado", self.told[-1]["text"])
+        self.assertEqual(self.commands, [])
+
+    def test_the_list_is_there_from_the_start_and_a_newer_engine_is_fetched(self):
+        Disk(self.folder / "state/home").install("Prova")
+        windows = self.windows()
+        windows.start()
+        self.turn()
+        self.assertEqual([one["name"] for one in self.told[-1]["programs"]], ["Prova"])
+        windows.open_installed(self.told[-1]["programs"][0]["id"])
+        self.assertIn("Baixando", self.told[-1]["text"])
+        self.turn()
+        self.assertIn("está pronto", self.told[-1]["text"])
+        self.assertEqual(self.commands, [])
+
+
+class Disk:
+    """The Windows disk as an installer leaves it."""
+
+    MENU = "ProgramData/Microsoft/Windows/Start Menu/Programs"
+
+    def __init__(self, home: Path) -> None:
+        self.root = home / "windows/drive_c"
+        (self.root / "users/ordax").mkdir(parents=True, exist_ok=True)
+
+    def file(self, path: str, data: bytes) -> Path:
+        place = self.root / path
+        place.parent.mkdir(parents=True, exist_ok=True)
+        place.write_bytes(data)
+        return place
+
+    def install(self, name: str, menu: str = MENU, **options) -> None:
+        self.file("Program Files/Prova/prova.exe", program())
+        self.file(f"{menu}/{name}.lnk", shortcut("C:\\Program Files\\Prova\\prova.exe", **options))
+
+
+class InstalledTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name).resolve()
+        self.shared = self.folder / "shared"
+        self.shared.mkdir()
+        self.disk = Disk(self.folder / "home")
+
+    def names(self) -> list[str]:
+        return [one.name for one in windows_programs.installed(self.folder / "home", self.shared)]
+
+    def test_nothing_installed_is_an_empty_list(self):
+        self.assertEqual(windows_programs.installed(self.folder / "nada", self.folder / "nada"), [])
+        self.assertEqual(self.names(), [])
+
+    def test_the_menus_and_the_desktops_are_read_and_each_program_shows_once(self):
+        self.disk.install("Zeta", f"{Disk.MENU}/Empresa/Mais")
+        self.disk.install("Repetido", "users/Public/Desktop")
+        self.disk.install("Alfa", "users/ordax/AppData/Roaming/Microsoft/Windows/Start Menu/Programs", arguments="-a")
+        self.disk.install("Sozinho", f"{Disk.MENU}/StartUp", arguments="-s")
+        self.disk.install("Mesa", "users/Public/Desktop", arguments="-m")
+        # In the room the owner's Desktop leads to the shared folder.
+        (self.disk.root / "users/ordax/Desktop").symlink_to("/home/ordax/Downloads")
+        (self.shared / "Compartilhado.lnk").write_bytes(shortcut("C:\\Program Files\\Prova\\prova.exe", "-c"))
+        self.assertEqual(self.names(), ["Alfa", "Compartilhado", "Mesa", "Zeta"])
+
+    def test_windows_does_not_tell_capitals_apart_and_the_disk_does(self):
+        self.disk.file("Program Files/Ação/Jogo.EXE", program(0x14C))
+        for wide in (False, True):
+            self.disk.file(f"{Disk.MENU}/Jogo.LNK", shortcut("c:\\PROGRAM FILES\\AÇÃO\\jogo.exe", wide=wide, ids=b"abc"))
+            found = windows_programs.installed(self.folder / "home", self.shared)
+            self.assertEqual([one.target for one in found], ["C:\\Program Files\\Ação\\Jogo.EXE"])
+
+    def test_only_programs_are_listed_and_what_removes_them_is_marked(self):
+        self.disk.install("Prova")
+        self.disk.install("Desinstalar Prova", arguments="/x")
+        self.disk.file("Program Files/Prova/unins000.exe", program())
+        self.disk.file("Program Files/Prova/leia.txt", b"x")
+        self.disk.file("Program Files/Prova/falso.exe", b"x")
+        self.disk.file("windows/system32/msiexec.exe", program())
+        for name, target in (("Tirar", "Program Files\\Prova\\unins000.exe"), ("Leia", "Program Files\\Prova\\leia.txt"),
+                             ("Falso", "Program Files\\Prova\\falso.exe"), ("Sistema", "windows\\system32\\msiexec.exe"),
+                             ("Pasta", "Program Files\\Prova"), ("Sumiu", "Program Files\\Prova\\sumiu.exe")):
+            self.disk.file(f"{Disk.MENU}/{name}.lnk", shortcut(f"C:\\{target}"))
+        found = windows_programs.installed(self.folder / "home", self.shared)
+        self.assertEqual([(one.name, one.removes) for one in found],
+                         [("Desinstalar Prova", True), ("Prova", False), ("Tirar", True)])
+
+    def test_nothing_outside_the_disk_is_reached(self):
+        outside = self.folder / "fora"
+        outside.mkdir()
+        (outside / "fora.exe").write_bytes(program())
+        (outside / "Fora.lnk").write_bytes(shortcut("C:\\fora.exe"))
+        self.disk.file("fora.exe", program())
+        menu = self.disk.root / Disk.MENU
+        menu.mkdir(parents=True)
+        (menu / "pasta").symlink_to(outside)
+        (menu / "Fora.lnk").symlink_to(outside / "Fora.lnk")
+        os.mkfifo(menu / "Cano.lnk")
+        (self.disk.root / "link").symlink_to(outside)
+        (self.disk.root / "link.exe").symlink_to(outside / "fora.exe")
+        for number, target in enumerate(("C:\\link\\fora.exe", "C:\\link.exe", "C:\\..\\..\\..\\fora\\fora.exe", "Z:\\fora.exe",
+                                         "\\\\pc\\fora.exe", "C:fora.exe", "fora.exe", "C:\\", "")):
+            (menu / f"{number}.lnk").write_bytes(shortcut(target))
+        self.assertEqual(self.names(), [])
+        (self.disk.root).rename(self.folder / "outro")
+        self.disk.root.symlink_to(self.folder / "outro")
+        self.disk.install("Prova")
+        self.assertEqual(self.names(), [])
+
+    def test_a_broken_shortcut_is_left_out_and_the_others_stay(self):
+        self.disk.install("Prova")
+        good = shortcut("C:\\Program Files\\Prova\\prova.exe", "-x", ids=b"abc")
+        self.assertEqual(windows_programs.read_shortcut(good), ("C:\\Program Files\\Prova\\prova.exe", "-x"))
+        whole = len(good) - 4  # what comes after the texts is not read
+        far = good[:81] + struct.pack("<I", 0xFFFFFFFF) + good[85:]
+        for data in (*(good[:size] for size in range(whole)), far, b"MZ" + good[2:]):
+            with self.assertRaises(ValueError):
+                windows_programs.read_shortcut(data)
+        self.disk.file(f"{Disk.MENU}/Cortado.lnk", good[:90])
+        self.disk.file(f"{Disk.MENU}/Grande.lnk", good + bytes(windows_programs.MOST_BYTES))
+        self.assertEqual(self.names(), ["Prova"])
+
+    def test_the_arguments_are_split_as_windows_does(self):
+        for line, expected in (("", ()), ("  -a   b ", ("-a", "b")), ('/d="C:\\Meus dados" x', ("/d=C:\\Meus dados", "x")),
+                               ('"" a\\b\\', ("", "a\\b\\")), ('"a\\\\" \\"b\\"', ("a\\", '"b"')), ("a; $(b) `c`", ("a;", "$(b)", "`c`"))):
+            self.assertEqual(windows_programs.split_arguments(line), expected)
 
 
 class LaunchTests(unittest.TestCase):
@@ -183,19 +381,44 @@ class LaunchTests(unittest.TestCase):
         self.assertTrue(windows_launch.is_loose("/state/ordax/home/Downloads/jogo.exe"))
         self.assertFalse(windows_launch.is_loose("/state/ordax/home/Downloads/Jogo/jogo.exe"))
 
-    def test_the_program_can_be_read_and_links_are_not_followed(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch("os.chown") as chown:
+    def test_each_kind_of_program_has_its_command_and_its_folder(self):
+        wine = windows_launch.WINE
+        installed = "C:\\Program Files\\Prova\\prova.exe"
+        self.assertEqual(windows_launch.wine_command(installed, ["-a", "b c"]), [wine, installed, "-a", "b c"])
+        self.assertEqual(windows_launch.folder_of(installed), "/home/ordax/windows/drive_c/Program Files/Prova")
+        for name, command in (("jogo.exe", [wine, "Z:\\app\\jogo.exe"]), ("Um app.MSI", [wine, "msiexec", "/i", "Z:\\app\\Um app.MSI"])):
+            self.assertEqual(windows_launch.wine_command(f"/state/ordax/home/Downloads/{name}", []), command)
+            self.assertEqual(windows_launch.folder_of(f"/state/ordax/home/Downloads/{name}"), "/app")
+
+    def test_an_installer_that_was_given_up_or_wants_a_restart_is_no_error(self):
+        for code, fine, expected in ((3010, windows_launch.MSI_FINE, 0), (1602, windows_launch.MSI_FINE, 0),
+                                     (1603, windows_launch.MSI_FINE, 67), (3010, set(), 125)):
+            with mock.patch.object(windows_launch, "run"), mock.patch("signal.signal"), \
+                    mock.patch.object(windows_launch, "wait_for", return_value=code & 0xFF):
+                self.assertEqual(windows_launch.live(["wine"], fine), expected)
+
+    def test_the_program_can_be_read_and_what_leads_elsewhere_stays_closed(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch("os.fchown"):
             inside = Path(folder, "app")
-            inside.mkdir()
-            secret, own = Path(folder, "segredo"), inside / "a.dll"
-            for path in (secret, own):
+            (inside / "dados").mkdir(parents=True)
+            secret, other, own, deep = Path(folder, "segredo"), Path(folder, "outro"), inside / "a.dll", inside / "dados/b"
+            for path in (secret, other, own, deep):
                 path.write_text("x")
                 path.chmod(0o600)
             (inside / "link").symlink_to(secret)
-            windows_launch.let_read_all(str(inside))
-            self.assertEqual(secret.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(own.stat().st_mode & 0o777, 0o640)
-            self.assertNotIn(str(inside / "link"), [call.args[0] for call in chown.call_args_list])
+            (inside / "dados/link").symlink_to(folder)
+            (inside / "second").hardlink_to(other)
+            os.mkfifo(inside / "pipe", 0o600)
+            with windows_launch.room.reach(str(inside)) as place:
+                windows_launch.let_read_all(place)
+            modes = [path.stat().st_mode & 0o777 for path in (secret, other, inside / "pipe", own, deep)]
+            self.assertEqual(modes, [0o600, 0o600, 0o600, 0o640, 0o640])
+
+    def test_what_already_belongs_to_someone_else_is_not_touched(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch("os.fchown") as chown, \
+                mock.patch("os.geteuid", return_value=os.geteuid() + 1), windows_launch.room.reach(folder) as place:
+            windows_launch.let_read(place)
+            chown.assert_not_called()
 
     def test_windows_keeps_its_disk_and_says_portuguese(self):
         with mock.patch.dict(os.environ, {"LANG": "C"}):
