@@ -12,7 +12,6 @@ Production release signing remains a separate path.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import errno
 import gzip
 import hashlib
@@ -1450,7 +1449,8 @@ def install_surface_runtime(
     def _current_matches() -> bool:
         if destination.is_symlink() or not destination.is_file():
             return False
-        if destination.stat().st_size != binding["size"]:
+        about = destination.stat()
+        if about.st_size != binding["size"] or about.st_nlink != 1:
             return False
         digest = hashlib.sha256()
         with destination.open("rb") as handle:
@@ -1465,22 +1465,17 @@ def install_surface_runtime(
         digest = hashlib.sha256()
         total = 0
         try:
-            try:
-                # Same filesystem: a second name for the cached image. A copy
-                # would need its 330 MB free again, which a 4 GB stick lacks.
-                os.link(source, temporary)
-                output = None
-            except OSError:
-                output = temporary.open("xb")
-            with source.open("rb") as input_file, output or contextlib.nullcontext():
+            # Always a copy, never a second name of the cached image: the
+            # initramfs (portable_mount.c, open_regular) refuses a file with
+            # two, and the next start would have no screen. Without room for
+            # it the write fails and the runtime in use stays.
+            with source.open("rb") as input_file, temporary.open("xb") as output:
                 for chunk in iter(lambda: input_file.read(1024 * 1024), b""):
-                    if output is not None:
-                        output.write(chunk)
+                    output.write(chunk)
                     digest.update(chunk)
                     total += len(chunk)
-                if output is not None:
-                    output.flush()
-                    os.fsync(output.fileno())
+                output.flush()
+                os.fsync(output.fileno())
             if total != binding["size"] or digest.hexdigest() != binding["sha256"]:
                 raise DevBaseChannelError(
                     "installed Surface runtime differs from candidate binding"

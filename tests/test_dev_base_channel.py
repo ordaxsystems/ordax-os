@@ -1534,12 +1534,20 @@ class DevBaseConsumerTests(unittest.TestCase):
                 f"{consumer.SURFACE_RUNTIME_DEVICE_PATH}\n",
             )
             offline = state / consumer.SURFACE_RUNTIME_OFFLINE_RELATIVE
-            # One image, two names: a small stick has no room for a second copy.
-            self.assertEqual(offline.stat().st_nlink, 2)
-            with patch.object(consumer.os, "link", side_effect=OSError("another filesystem")):
-                consumer.install_surface_runtime(candidate, SOURCE, root / "copied")
-            copied = root / "copied" / consumer.SURFACE_RUNTIME_OFFLINE_RELATIVE
-            self.assertEqual((copied.stat().st_nlink, copied.read_bytes()), (1, offline.read_bytes()))
+            # The initramfs refuses an image with two names; one left by an
+            # older version is replaced by a copy of its own.
+            self.assertEqual(offline.stat().st_nlink, 1)
+            offline.unlink()
+            os.link(candidate / "native-surface-runtime.erofs", offline)
+            self.assertFalse(consumer.install_surface_runtime(candidate, SOURCE, state)["reused"])
+            self.assertEqual(offline.stat().st_nlink, 1)
+            # Without room the runtime in use stays.
+            offline.write_bytes(b"in use")
+            with patch.object(consumer.os, "fsync", side_effect=OSError(28, "no space")), self.assertRaises(OSError):
+                consumer.install_surface_runtime(candidate, SOURCE, state)
+            self.assertEqual(offline.read_bytes(), b"in use")
+            self.assertEqual([p.name for p in offline.parent.iterdir() if ".tmp-" in p.name], [])
+            consumer.install_surface_runtime(candidate, SOURCE, state)
             again = consumer.install_surface_runtime(candidate, SOURCE, state)
             self.assertTrue(again["reused"])
             # Tampered candidate bytes are never installed.
