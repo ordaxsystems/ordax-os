@@ -32,7 +32,8 @@ jobs:
       - run: bash bootstrap/windows-engine/build-image.sh out/wine out/windows-engine.erofs
       - run: sha256sum out/windows-engine.erofs; stat -c %s out/windows-engine.erofs
       - name: The build and the pin, once there is one, are the same file
-        run: grep -q '"sha256": null' system/surface/runtime/windows-engine.json || grep -q "$(sha256sum out/windows-engine.erofs | cut -c1-64)" system/surface/runtime/windows-engine.json
+        run: |
+          grep -q '"sha256": null' system/surface/runtime/windows-engine.json || grep -q "$(sha256sum out/windows-engine.erofs | cut -c1-64)" system/surface/runtime/windows-engine.json
       - run: bash bootstrap/windows-engine/smoke/prove_program.sh out/windows-engine.erofs out/pictures
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
