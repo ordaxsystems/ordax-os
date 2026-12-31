@@ -12,6 +12,7 @@ for name in jogo nove; do
     x86_64-w64-mingw32-gcc -O2 -Wall -mwindows -o "$W/files/Downloads/${name}64.exe" "$HERE/direct3d.c" -lshell32 -lole32 -ld3d9 -ld3d11 -ldxgi
     i686-w64-mingw32-gcc -O2 -Wall -mwindows -o "$W/files/Downloads/${name}32.exe" "$HERE/direct3d.c" -lshell32 -lole32 -ld3d9 -ld3d11 -ldxgi
 done
+x86_64-w64-mingw32-gcc -O2 -Wall -mwindows -o "$W/files/Downloads/desenho.exe" "$HERE/opengl.c" -lshell32 -lopengl32 -lgdi32
 cp "$HERE/installer.wxs" "$W/files/Downloads/"
 (cd "$W/files/Downloads"; wixl -a x64 -o "Um pacote.msi" installer.wxs; rm installer.wxs)
 chmod 600 "$W"/files/Downloads/*; chmod 700 "$W/files" "$W/files/Downloads"
@@ -71,6 +72,9 @@ launch() { # LOG PROGRAM [ARGUMENT...]
     timeout 180 python3 -I "$LAUNCH" "$IMAGE" "$W/state/home" "$shared" "$W/run" /usr/share/fonts "$@" </dev/null >"$log" 2>&1 || code=$?
     [ $code = 0 ] || { echo "$1 ended with $code" >&2; tail -40 "$log" >&2; exit 1; }
 }
+# Old and new OpenGL words in one shader.
+rm -f "$shared/prova.txt"; launch desenho "$W/files/Downloads/desenho.exe"; cat "$shared/prova.txt"
+grep -q "taken=2" "$shared/prova.txt"
 # An installer and a .msi: their shortcuts are found without Wine, and open the program from C:.
 launch installer "$W/files/Downloads/instalar.exe"
 launch msi "$W/files/Downloads/Um pacote.msi"
