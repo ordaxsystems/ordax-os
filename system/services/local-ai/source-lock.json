@@ -137,10 +137,9 @@
     },
     "linux_build_environment": {
       "base_image": "docker.io/library/ubuntu@sha256:a61567bd31828687156d735ea8eb01ba4e37636e225dd6a48ba94136a70d9d61",
-      "apt_snapshot": "20261220T000000Z",
+      "apt_snapshot": "20261214T120000Z",
       "packages": {
         "binutils": "2.42-4ubuntu2.11",
-        "ca-certificates": "20260601~24.04.1",
         "cmake": "3.28.3-1build7",
         "erofs-utils": "1.7.1-1build2",
         "g++": "4:13.2.0-7ubuntu1",
