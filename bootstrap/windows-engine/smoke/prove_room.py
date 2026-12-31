@@ -10,6 +10,7 @@ engine is a stand-in, this computer's own /usr with small scripts as programs.
 from __future__ import annotations
 
 import contextlib
+import encodings
 import errno
 import os
 from pathlib import Path
@@ -43,6 +44,10 @@ def launch(runtime: str, engine: str, kind: str, *arguments: str) -> None:
         room.PIVOT_ROOT = 41  # the engines are for x86-64; this proof runs on both
     room.attach_engine = attach
     room.memory_available = lambda: room.CACHE_MEMORY
+    # On the computer the launcher starts by leaving the root its Python came from:
+    # from there on nothing more can be imported, not even the name of an alphabet.
+    for places in (sys.path, encodings.__path__):
+        places.clear()
     (windows_launch if kind == "windows" else room).main([engine, *arguments])
 
 
