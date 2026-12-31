@@ -15,7 +15,10 @@ done >"$W/newer"
 mmdebstrap --variant=extract --include="$(pin debian packages)" \
     --setup-hook='mkdir -p "$1/etc/apt/preferences.d"' --setup-hook="copy-in $W/newer /etc/apt/preferences.d" \
     "$(pin debian suite)" "$R" "$SNAPSHOT $(pin debian suite) main" "$SNAPSHOT $(pin debian newer suite) main"
-grep -A8 -E '^Package: (mesa-vulkan-drivers|libgl1-mesa-dri|libdrm2)$' "$R/var/lib/dpkg/status" | grep -E '^(Package|Version)' || true
+version() { awk -v name="$1" '$1 == "Package:" { found = $2 == name } found && $1 == "Version:" { print $2; exit }' "$R/var/lib/dpkg/status"; }
+echo "graphics drivers $(version mesa-vulkan-drivers), OpenGL $(version libgl1-mesa-dri), libdrm $(version libdrm2)"
+case "$(version mesa-vulkan-drivers)" in *bpo*) ;; *) echo "the graphics drivers are not the newer ones" >&2; exit 1 ;; esac
+[ "$(version mesa-vulkan-drivers)" = "$(version libgl1-mesa-dri)" ]
 for name in bin sbin lib lib64; do # one place for programs and libraries, whatever each package chose
     if [ -d "$R/$name" ] && [ ! -L "$R/$name" ]; then mkdir -p "$R/usr/$name"; cp -a "$R/$name/." "$R/usr/$name/"; rm -rf "${R:?}/$name"; fi
     mkdir -p "$R/usr/$name"; ln -sfn "usr/$name" "$R/$name"
@@ -29,14 +32,8 @@ mkdir -p "$R/opt"; cp -a "$WINE/opt/wine" "$R/opt/wine"
 
 # Direct3D: DXVK for the cards that can, Wine's own for the others, and the program that tells which.
 curl -fsSL --retry 5 -o "$W/dxvk.tar.gz" "$(pin dxvk url)"; echo "$(pin dxvk sha256)  $W/dxvk.tar.gz" | sha256sum -c -
-python3 -I "$HERE/direct3d.py" "$W/dxvk.tar.gz" "$R"
+"$HERE/direct3d.py" "$W/dxvk.tar.gz" "$R"
 gcc -O2 -Wall -Werror -s -Wl,--build-id=none -o "$R/opt/direct3d/has-vulkan" "$HERE/has-vulkan.c" -lvulkan
-# Drivers of virtual machines and of other processors.
-for driver in "$R"/usr/share/vulkan/icd.d/*.json; do
-    case "${driver##*/}" in intel_icd*|intel_hasvk_icd*|radeon_icd*|nouveau_icd*|lvp_icd*) continue ;; esac
-    rm -f "$R"/usr/lib/x86_64-linux-gnu/"$(basename "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ICD"]["library_path"])' "$driver")")" "$driver"
-done
-[ "$(ls "$R"/usr/share/vulkan/icd.d | grep -cE '^(intel|intel_hasvk|radeon|nouveau|lvp)_icd')" = 5 ]
 
 # Only what a program reads while running; the licences stay.
 find "$R/usr/share/doc" -type f ! -name copyright -delete 2>/dev/null || true
