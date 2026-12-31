@@ -40,6 +40,9 @@ DATA_FOLDER = "_data"
 DISK = f"{room.HOME}/windows/drive_c"
 WINE = "/opt/wine/bin/wine"
 WINESERVER = "/opt/wine/bin/wineserver"
+# Two Direct3D in the engine: DXVK, on Vulkan, for a graphics card whose driver
+# can run it, and Wine's own, on OpenGL, for all the others.
+DIRECT3D = "/opt/direct3d"
 LAST_WORDS = 10  # seconds for Wine to write its registry
 # msiexec's codes for given up by the owner and for done, restart Windows; a
 # process keeps only their last byte.
@@ -118,7 +121,8 @@ def environment() -> dict[str, str]:
         kept.pop(name, None)
     # No menus or file types written, and none of the questions about Mono and Gecko.
     return {**kept, "LANG": "pt_BR.UTF-8", "PATH": "/opt/wine/bin:/usr/bin:/bin", "WINEPREFIX": f"{room.HOME}/windows",
-            "WINEDLLOVERRIDES": "winemenubuilder.exe=d;mscoree=d;mshtml=d", "WINEDEBUG": "-all,err+all"}
+            "WINEDLLOVERRIDES": "winemenubuilder.exe=d;mscoree=d;mshtml=d", "WINEDEBUG": "-all,err+all",
+            "DXVK_LOG_LEVEL": "warn", "DXVK_LOG_PATH": "none"}  # no log files beside the program
 
 
 def run(command: list[str], values: dict[str, str]) -> int:
@@ -140,9 +144,17 @@ def wait_for(child: int) -> int:
             return os.waitstatus_to_exitcode(status)
 
 
+def direct3d(values: dict[str, str], card: str) -> str:
+    """Asked at every start: the disk may be in another computer, or the card may have changed."""
+    asked = [f"{DIRECT3D}/has-vulkan", *(["any"] if card == "any" else [])]
+    return f"{DIRECT3D}/{'vulkan' if wait_for(run(asked, values)) == 0 else 'opengl'}"
+
+
 def live(command: list[str], fine: set[int]) -> int:
     """The program from start to end; asked to stop, Wine closes everything first."""
     values = environment()
+    # "any" is for the proof (smoke/prove_program.sh): the processor counts as a card.
+    values["WINEDLLPATH"] = direct3d(values, os.environ.get("ORDAX_WINDOWS_CARD", ""))
 
     def stop(*_arguments: object) -> None:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)

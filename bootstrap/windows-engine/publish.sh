@@ -9,4 +9,4 @@ tag=$(basename "$(dirname "$url")")
 if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already published"; exit 0; fi
 echo "$sha  $1" | sha256sum -c -
 gh release create "$tag" "$1" --latest=false --title "Windows engine ${tag##*-}" \
-    --notes "Wine 11.0 (LGPL-2.1-or-later) and the Debian libraries it needs. Source: bootstrap/windows-compat-runtime/source.json, with the one change in bootstrap/windows-engine/build-wine.sh. Checksum in system/surface/runtime/windows-engine.json."
+    --notes "Wine 11.0 (LGPL-2.1-or-later), DXVK (Zlib) and the Debian libraries and graphics drivers they need. Sources: bootstrap/windows-compat-runtime/source.json, with the changes in bootstrap/windows-engine/*.patch, and bootstrap/windows-engine/source.json. Checksum in system/surface/runtime/windows-engine.json."
