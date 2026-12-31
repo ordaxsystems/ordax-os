@@ -11,6 +11,8 @@ cp "$W/files/Downloads/prova64.exe" "$W/files/Downloads/instalar.exe"
 cp "$HERE/installer.wxs" "$W/files/Downloads/"
 (cd "$W/files/Downloads"; wixl -a x64 -o "Um pacote.msi" installer.wxs; rm installer.wxs)
 chmod 600 "$W"/files/Downloads/*; chmod 700 "$W/files" "$W/files/Downloads"
+# What a program plants in its own folders leads the next start nowhere else.
+python3 -I "$HERE/prove_room.py"
 export XDG_RUNTIME_DIR=$W/run WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 ORDAX_FORGE_HOST_ROOT=/
 shared="$W/files/Documentos/Programas do Windows"
 cage -- foot -o colors.background=0000ff sleep 900 >"$W/cage.log" 2>&1 & CAGE=$!

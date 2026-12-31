@@ -12,28 +12,37 @@ root user and a plain chroot.
 Paths are the ones PID 1 sees. Inside: /app the program (read-only,
 the engine starts /app/apps/desktop),
 /home/ordax its data, /home/ordax/Downloads the owner's Downloads folder.
+
+The program writes in the last two, also while another start prepares its room.
+There root only works through reach(): on what it opened, never on a path again.
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
 import shutil
+import stat
 import sys
+from typing import Iterator
 
 USER_ID = 1200
 HOST_ROOT = os.environ.get("ORDAX_FORGE_HOST_ROOT", "/proc/1/root")
 ROOM = "/run/ordax-forge/root"
+HOME = "/home/ordax"
+STAGE = f"{ROOM}/run/old"  # empty until the desktop is left behind in it
 CHROME_TMP = "/run/ordax-chrome/tmp"
 CACHE = "/run/ordax-forge/cache"
 CACHES = ("Cache", "Code Cache", "Shared Dictionary", "GPUCache")
 CACHE_MEMORY = 6 << 30
 CLONE_NEWNS = 0x00020000
 MS_RDONLY, MS_NOSUID, MS_NODEV, MS_NOEXEC, MS_REMOUNT = 1, 2, 4, 8, 32
-MS_BIND, MS_REC, MS_PRIVATE = 4096, 16384, 1 << 18
+MS_BIND, MS_MOVE, MS_REC, MS_PRIVATE = 4096, 8192, 16384, 1 << 18
 MNT_DETACH = 2
 PIVOT_ROOT = 155  # x86-64
 PR_SET_PDEATHSIG, PR_SET_NO_NEW_PRIVS = 1, 38
 SIGTERM = 15
+FOLDER = os.O_RDONLY | os.O_DIRECTORY
 DEVICES = ("null", "zero", "full", "random", "urandom", "tty")
 
 libc = ctypes.CDLL(None, use_errno=True)
@@ -46,13 +55,46 @@ def check(result: int, what: str) -> None:
 
 
 def mount(source: str, target: str, kind: str | None, flags: int, data: str | None = None) -> None:
-    check(libc.mount(source.encode(), target.encode(), kind.encode() if kind else None,
+    check(libc.mount(os.fsencode(source), os.fsencode(target), kind.encode() if kind else None,
                      ctypes.c_ulong(flags), data.encode() if data else None), f"mount {target}")
 
 
 def bind(source: str, target: str, flags: int = MS_NOSUID | MS_NODEV) -> None:
     mount(source, target, None, MS_BIND)
     mount("none", target, None, MS_BIND | MS_REMOUNT | flags)
+
+
+@contextlib.contextmanager
+def reach(top: str | int, *names: str, kind: int = FOLDER) -> Iterator[int]:
+    """Opens what is below top, one step at a time: a link in the way ends it.
+
+    A top given as a path is a place the room's user cannot replace."""
+    at = os.open(top, FOLDER) if isinstance(top, str) else os.dup(top)
+    try:
+        for step, name in enumerate(names, 1):
+            flags = (kind if step == len(names) else FOLDER) | os.O_NOFOLLOW | os.O_NONBLOCK
+            inner = os.open(name, flags, dir_fd=at)
+            os.close(at)
+            at = inner
+        yield at
+    finally:
+        os.close(at)
+
+
+def opened(descriptor: int) -> str:
+    """What was opened, for calls that only take a path; its name no longer matters."""
+    return f"/proc/self/fd/{descriptor}"
+
+
+def bind_onto(source: str, target: int) -> None:
+    """bind() on a folder the room's user can rename. A second look by path, which
+    the flags need, happens in a place of root's."""
+    bind(source, STAGE)
+    try:
+        mount(STAGE, opened(target), None, MS_MOVE)
+    except OSError:
+        check(libc.umount2(STAGE.encode(), MNT_DETACH), f"umount {STAGE}")
+        raise
 
 
 def give(path: str, mode: int) -> None:
@@ -109,52 +151,71 @@ def caches_in_memory(home: str) -> None:
     memory to spare. Logins, history and what sites keep are not touched."""
     if memory_available() < CACHE_MEMORY:
         return
-    partitions = f"{home}/.config/Forge/Partitions"
-    for partition in sorted(os.listdir(partitions)) if os.path.isdir(partitions) else ():
-        for name in CACHES:
-            kept, fresh = f"{partitions}/{partition}/{name}", f"{CACHE}/{partition}/{name}"
-            if os.path.islink(f"{partitions}/{partition}") or os.path.islink(kept) or not os.path.isdir(kept):
-                continue
-            shutil.rmtree(kept, ignore_errors=True)
-            for path in (kept, fresh):
-                os.makedirs(path, 0o700, exist_ok=True)
-                os.chown(path, USER_ID, USER_ID)
-            bind(fresh, kept)
+    try:
+        with reach(home, ".config", "Forge", "Partitions") as partitions:
+            for partition in sorted(os.listdir(partitions)):
+                for name in CACHES:
+                    with contextlib.suppress(OSError):  # not there or not a folder: nothing to move
+                        with reach(partitions, partition, name) as kept:
+                            cache_in_memory(kept, f"{CACHE}/{partition}/{name}")
+    except OSError:
+        pass  # no page was opened yet
+
+
+def cache_in_memory(kept: int, fresh: str) -> None:
+    for name in os.listdir(kept):
+        try:
+            os.unlink(name, dir_fd=kept)
+        except IsADirectoryError:
+            shutil.rmtree(name, ignore_errors=True, dir_fd=kept)
+    os.makedirs(fresh, 0o700, exist_ok=True)
+    os.chown(fresh, USER_ID, USER_ID)
+    bind_onto(fresh, kept)
 
 
 def is_chrome(app: str) -> bool:
     return os.path.isfile(f"{app}/chrome")
 
 
-def furnish(app: str, home: str, downloads: str, runtime: str, fonts: str) -> None:
+def make_folder(at: int, name: str) -> None:
+    """Anything else with this name was left by the program and gives way: it must
+    not keep the program from opening."""
+    with contextlib.suppress(FileNotFoundError):
+        if not stat.S_ISDIR(os.stat(name, dir_fd=at, follow_symlinks=False).st_mode):
+            os.unlink(name, dir_fd=at)
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(name, 0o700, dir_fd=at)
+
+
+def furnish(app: str, home: str, downloads: str, runtime: str, fonts: str, temporary: str | None = None) -> None:
+    """temporary is a /tmp that several starts of the same program share."""
     devices()
     mount("proc", f"{ROOM}/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC, "hidepid=2")
     mount("/sys", f"{ROOM}/sys", None, MS_BIND)  # Mesa looks up the graphics card there
     mount("none", f"{ROOM}/sys", None, MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC)
-    if is_chrome(app):  # a second start finds the open one here and hands it the page
-        os.makedirs(CHROME_TMP, 0o700, exist_ok=True)
-        os.chown(CHROME_TMP, USER_ID, USER_ID)
-        bind(CHROME_TMP, f"{ROOM}/tmp")
+    if temporary:
+        os.makedirs(temporary, 0o700, exist_ok=True)
+        os.chown(temporary, USER_ID, USER_ID)
+        bind(temporary, f"{ROOM}/tmp")
     else:
         mount("tmp", f"{ROOM}/tmp", "tmpfs", MS_NOSUID | MS_NODEV, "mode=1777")
     mount("run", f"{ROOM}/run", "tmpfs", MS_NOSUID | MS_NODEV, "mode=755,size=1m")
     os.makedirs(f"{ROOM}/run/user", 0o700)
-    os.mkdir(f"{ROOM}/run/old")
+    os.mkdir(STAGE)
     sockets(runtime)
     bind(app, f"{ROOM}/app", MS_RDONLY | MS_NOSUID | MS_NODEV)
     if os.path.isdir(fonts):
         bind(fonts, f"{ROOM}/usr/share/fonts", MS_RDONLY | MS_NOSUID | MS_NODEV)
-    for path in (home, f"{home}/Downloads"):
+    for path in (home, downloads):
         os.makedirs(path, 0o700, exist_ok=True)
-        os.chown(path, USER_ID, USER_ID)
-    if not is_chrome(app):
-        caches_in_memory(home)
-    mount(home, f"{ROOM}/home/ordax", None, MS_BIND | MS_REC)
-    mount("none", f"{ROOM}/home/ordax", None, MS_BIND | MS_REMOUNT | MS_NOSUID | MS_NODEV)
-    os.makedirs(downloads, 0o700, exist_ok=True)
-    os.chown(downloads, -1, USER_ID)
-    os.chmod(downloads, 0o2770)  # what it saves there still belongs to the folder's group
-    bind(downloads, f"{ROOM}/home/ordax/Downloads")
+    bind(home, f"{ROOM}{HOME}")
+    with reach(f"{ROOM}{HOME}") as inside, reach(downloads) as shared:
+        os.fchown(inside, USER_ID, USER_ID)
+        os.fchown(shared, -1, USER_ID)
+        os.fchmod(shared, 0o2770)  # what it saves there still belongs to the folder's group
+        make_folder(inside, "Downloads")
+        with reach(inside, "Downloads") as target:
+            bind_onto(opened(shared), target)
     if os.path.exists("/etc/resolv.conf"):
         bind(os.path.realpath("/etc/resolv.conf"), f"{ROOM}/etc/resolv.conf", MS_RDONLY | MS_NOSUID | MS_NODEV)
 
@@ -163,9 +224,9 @@ def environment() -> dict[str, str]:
     kept = {name: os.environ[name] for name in
             ("TZ", "LANG", "http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
             if name in os.environ}
-    return {"LANG": "pt_BR.UTF-8", **kept, "HOME": "/home/ordax", "USER": "ordax", "PATH": "/usr/bin:/bin",
+    return {"LANG": "pt_BR.UTF-8", **kept, "HOME": HOME, "USER": "ordax", "PATH": "/usr/bin:/bin",
             "XDG_RUNTIME_DIR": "/run/user", "WAYLAND_DISPLAY": "wayland-0", "PULSE_SERVER": "unix:/run/user/pulse",
-            "XDG_SESSION_TYPE": "wayland", "GDK_BACKEND": "wayland", "ORDAX_FORGE": "1", "FORGE_HOME": "/home/ordax/forge"}
+            "XDG_SESSION_TYPE": "wayland", "GDK_BACKEND": "wayland", "ORDAX_FORGE": "1", "FORGE_HOME": f"{HOME}/forge"}
 
 
 def enter(folder: str) -> None:
@@ -205,10 +266,14 @@ def main(arguments: list[str]) -> None:
     mount("none", "/", None, MS_REC | MS_PRIVATE)
     os.makedirs(ROOM, 0o755, exist_ok=True)
     attach_engine(engine)
-    furnish(app, home, downloads, runtime, fonts)
+    chrome = is_chrome(app)
+    # A second start of Chrome finds the open one in /tmp and hands it the page.
+    furnish(app, home, downloads, runtime, fonts, CHROME_TMP if chrome else None)
+    if not chrome:
+        caches_in_memory(f"{ROOM}{HOME}")
     enter("/app")
     leave_root()
-    program = "/app/chrome" if is_chrome("/app") else "/opt/electron/electron"
+    program = "/app/chrome" if chrome else "/opt/electron/electron"
     os.execve(program, [program, "--ozone-platform=wayland", *arguments[6:]], environment())
 
 

@@ -127,6 +127,18 @@ class OwnerWindowsTests(unittest.TestCase):
             with self.assertRaisesRegex(owner_windows.Refused, reason):
                 owner_windows.check_program(self.path)
 
+    def test_a_name_that_changed_after_it_was_found_is_never_followed_or_waited_for(self):
+        self.path.unlink()
+        os.mkfifo(self.path)
+        for check in (owner_windows.check_program, owner_windows.check_installer):
+            with self.assertRaisesRegex(owner_windows.Refused, "mudou"):
+                check(self.path)
+        self.path.unlink()
+        (self.folder / "outside").write_bytes(program())
+        self.path.symlink_to(self.folder / "outside")
+        with self.assertRaises(OSError):
+            owner_windows.check_program(self.path)
+
     def test_a_pin_is_whole_or_refused(self):
         pin = self.folder / "pin.json"
         good = {"$schema": owner_windows.SCHEMA, "url": owner_windows.URL_START + "a/b", "sha256": "a" * 64, "bytes": 5}
@@ -385,19 +397,28 @@ class LaunchTests(unittest.TestCase):
                     mock.patch.object(windows_launch, "wait_for", return_value=code & 0xFF):
                 self.assertEqual(windows_launch.live(["wine"], fine), expected)
 
-    def test_the_program_can_be_read_and_links_are_not_followed(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch("os.chown") as chown:
+    def test_the_program_can_be_read_and_what_leads_elsewhere_stays_closed(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch("os.fchown"):
             inside = Path(folder, "app")
-            inside.mkdir()
-            secret, own = Path(folder, "segredo"), inside / "a.dll"
-            for path in (secret, own):
+            (inside / "dados").mkdir(parents=True)
+            secret, other, own, deep = Path(folder, "segredo"), Path(folder, "outro"), inside / "a.dll", inside / "dados/b"
+            for path in (secret, other, own, deep):
                 path.write_text("x")
                 path.chmod(0o600)
             (inside / "link").symlink_to(secret)
-            windows_launch.let_read_all(str(inside))
-            self.assertEqual(secret.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(own.stat().st_mode & 0o777, 0o640)
-            self.assertNotIn(str(inside / "link"), [call.args[0] for call in chown.call_args_list])
+            (inside / "dados/link").symlink_to(folder)
+            (inside / "second").hardlink_to(other)
+            os.mkfifo(inside / "pipe", 0o600)
+            with windows_launch.room.reach(str(inside)) as place:
+                windows_launch.let_read_all(place)
+            modes = [path.stat().st_mode & 0o777 for path in (secret, other, inside / "pipe", own, deep)]
+            self.assertEqual(modes, [0o600, 0o600, 0o600, 0o640, 0o640])
+
+    def test_what_already_belongs_to_someone_else_is_not_touched(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch("os.fchown") as chown, \
+                mock.patch("os.geteuid", return_value=os.geteuid() + 1), windows_launch.room.reach(folder) as place:
+            windows_launch.let_read(place)
+            chown.assert_not_called()
 
     def test_windows_keeps_its_disk_and_says_portuguese(self):
         with mock.patch.dict(os.environ, {"LANG": "C"}):

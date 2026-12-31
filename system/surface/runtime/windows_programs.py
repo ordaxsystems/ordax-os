@@ -45,9 +45,18 @@ class Program(NamedTuple):
     removes: bool  # takes a program away instead of opening it
 
 
+def _open_file(path: str, _flags: int) -> int:
+    """Whoever shares the folder can change what has this name after it was found."""
+    file = os.open(path, FILE | os.O_NOFOLLOW | os.O_CLOEXEC)
+    if not stat.S_ISREG(os.fstat(file).st_mode):
+        os.close(file)
+        raise Refused("Este arquivo mudou enquanto o OrdaX o abria. Tente de novo.")
+    return file
+
+
 def check_program(path: Path | int) -> str:
     """ "32" or "64"; the content decides, never the name."""
-    with open(path, "rb") as handle:
+    with open(path, "rb", opener=_open_file) as handle:
         start = handle.read(64)
         if len(start) < 64 or start[:2] != b"MZ":
             raise Refused("Este arquivo não é um programa do Windows, apesar do nome.")
@@ -65,7 +74,7 @@ def check_program(path: Path | int) -> str:
 
 def check_installer(path: Path) -> None:
     """A .msi is an OLE2 file, like the old Office documents."""
-    with open(path, "rb") as handle:
+    with open(path, "rb", opener=_open_file) as handle:
         if handle.read(8) != bytes.fromhex("d0cf11e0a1b11ae1"):
             raise Refused("Este arquivo não é um instalador do Windows, apesar do nome.")
 
