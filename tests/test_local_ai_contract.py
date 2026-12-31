@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,14 +39,10 @@ class LocalAiContractTests(unittest.TestCase):
         self.assertEqual(lock["engine"]["artifact"]["linkage"], "static")
         self.assertEqual(lock["engine"]["artifact"]["sha256"], "ef48dba2ce7963ef576bdd02928838220f6f30a43498be436bb54639cda5fea8")
         self.assertEqual(lock["engine"]["artifact"]["size_bytes"], 17039536)
-        self.assertEqual(lock["engine"]["linux_build_toolchain"], {
-            "runner_os": "ubuntu-24.04",
-            "gcc": "13.3.0",
-            "libc6": "2.39-0ubuntu8.13",
-            "libc6_dev": "2.39-0ubuntu8.13",
-            "binutils": "2.42-4ubuntu2.11",
-            "cmake": "3.31.6",
-        })
+        environment = lock["engine"]["linux_build_environment"]
+        self.assertRegex(environment["base_image"], r"^docker\.io/library/ubuntu@sha256:[0-9a-f]{64}$")
+        self.assertRegex(environment["apt_snapshot"], r"^20[0-9]{6}T[0-9]{6}Z$")
+        self.assertEqual(environment["packages"]["libc6"], environment["packages"]["libc6-dev"])
         windows = lock["engine"]["windows_artifact"]
         self.assertEqual(windows["builder_commit"], "70fc05715e1eb99a43d513caec9f4ac13fbcb1f3")
         self.assertEqual(windows["proof_run_id"], 43309006398)
@@ -83,20 +80,13 @@ class LocalAiContractTests(unittest.TestCase):
         self.assertFalse(lock["runtime_security"]["mcp_proxy_enabled"])
         self.assertFalse(lock["runtime_security"]["runtime_model_download_allowed"])
 
-    def test_linux_toolchain_lock_does_not_upgrade_runner_binutils(self):
-        workflow = (ROOT / ".github/workflows/local-ai-runtime-candidate.yml").read_text(
-            encoding="utf-8"
-        )
-        dependency_step = workflow.split(
-            "- name: Install bounded local AI build dependencies", 1
-        )[1].split("- name: Verify exact Linux inference build toolchain", 1)[0]
-        self.assertIn("Keep the runner-provided binutils pinned by source-lock.json", dependency_step)
-        self.assertNotRegex(dependency_step, r"(?m)^\s+binutils(?:\s|$)")
-        verification_step = workflow.split(
-            "- name: Verify exact Linux inference build toolchain", 1
-        )[1].split("- name:", 1)[0]
-        self.assertIn('query_package("binutils")', verification_step)
-        self.assertIn("if actual != pinned:", verification_step)
+    def test_the_engine_is_compiled_only_inside_its_pinned_environment(self):
+        for name in ("local-ai-runtime-candidate", "portable-v2-qemu-boot-proof"):
+            workflow = (ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8")
+            builds = re.findall(r'(.*)\n.*"\$ORDAX_AI_BUILDER" --os-source \S+ build ', workflow)
+            self.assertTrue(builds)
+            for before in builds:
+                self.assertIn("bootstrap/local-ai-runtime/in_environment.py --work", before)
 
     def test_windows_proof_inputs_are_lf_pinned_across_git_checkouts(self):
         attributes = ATTRIBUTES.read_text(encoding="utf-8").splitlines()
