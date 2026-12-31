@@ -15,6 +15,9 @@ const COPY_ENDS = Object.freeze({
   full: "Acabou o espaço no destino. A cópia ficou incompleta.",
   "too-big": "Este disco não aceita um arquivo desse tamanho. Em FAT32, o limite é 4 GB.",
   kept: "Alguns itens não puderam ser copiados, então o original continua no lugar.",
+  locked: "Este .zip tem senha, e a OrdaX ainda não abre os que têm senha.",
+  broken: "Este .zip está com defeito ou incompleto. Baixe de novo, se puder.",
+  big: "Este .zip tem itens demais para a OrdaX abrir.",
   failed: "A cópia parou por causa de um erro. O original não foi alterado.",
 });
 
@@ -122,6 +125,21 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
     drawHand();
     await quietly();
   };
+  const unpack = async (path) => {
+    if (copying) return say(FAILURES.copying);
+    copying = true;
+    drawHand();
+    say("");
+    const response = await send({ action: "unpack", path }).catch(() => null);
+    if (!response?.ok) {
+      copying = false;
+      const answer = await response?.json().catch(() => ({}));
+      say(FAILURES[answer?.reason] ?? "Não consegui extrair este arquivo.");
+    }
+    turn += 1;
+    drawHand();
+    await quietly();
+  };
   const tool = (label, run) => {
     const item = make("button", label);
     item.type = "button";
@@ -131,13 +149,14 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
   function drawHand() {
     hand.replaceChildren(
       ...(mayTake() ? [tool("Copiar", () => take(false)), tool("Recortar", () => take(true))] : []),
+      ...(mayTake() && !copying && /\.zip$/i.test(chosen) ? [tool("Extrair", () => unpack(chosen))] : []),
       ...(held && !copying ? [tool(`Colar “${nameOf(held.path)}” aqui`, paste)] : []),
     );
     hand.hidden = !mayTake() && !held;
     bar.hidden = hand.hidden && disks.length === 0 && !message.textContent;
   }
   const onKeys = (event) => {
-    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.target?.closest?.("input, textarea, [contenteditable]")) return;
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.target?.closest?.("input, textarea, [contenteditable], .ordax-document")) return;
     const run = { c: mayTake() && (() => take(false)), x: mayTake() && (() => take(true)), v: held && paste }[event.key.toLowerCase()];
     if (!run) return;
     event.preventDefault();
@@ -147,11 +166,11 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
   panel.addEventListener("keydown", onKeys, true);
   const showCopy = (copy) => {
     const running = copy?.state === "running";
-    if (running) progressText.textContent = `Copiando “${short(copy.name)}”… ${sizeOf(copy.bytes)}`;
+    if (running) progressText.textContent = `${copy.unpack ? "Extraindo" : "Copiando"} “${short(copy.name)}”… ${sizeOf(copy.bytes)}`;
     // Only the end of a copy seen here is news.
     if (copying && !running && copy) {
       const left = copy.skipped ? ` ${copy.skipped} ${copy.skipped === 1 ? "item ficou" : "itens ficaram"} de fora.` : "";
-      say((COPY_ENDS[copy.state] ?? `“${short(copy.name)}” foi copiado.`) + left);
+      say((COPY_ENDS[copy.state] ?? (copy.unpack ? `“${short(copy.name)}” foi extraído para uma pasta ao lado dele.` : `“${short(copy.name)}” foi copiado.`)) + left);
       refresh();
     }
     copying = running;
@@ -234,6 +253,7 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
       if (!busy) draw();
       drawHand();
     },
+    unpack,
     /** Open disks, as folders of the owner's space. */
     folders: () => open().map(({ folder }) => ({ name: folder, kind: "directory", size: 0, modifiedAt: Date.now() })),
     destroy() {
