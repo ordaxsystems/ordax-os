@@ -37,6 +37,7 @@ SCHEMA = "ordax.windows-engine/1"
 APP_ID = "ordax-windows"
 # Beyond the download: the Windows disk C: of a first start, and room to work.
 ROOM_BYTES = 2 << 30
+SETTLED = 60  # seconds after the desktop opened, when its own reads are over
 _SHA = re.compile(r"[0-9a-f]{64}")
 
 
@@ -88,11 +89,39 @@ class OwnerWindows:
         self.title = ""
         self.leaving = False  # the owner closed it: how it ends is no failure
         self.fetching = False
+        self.preparing = None  # C: being made ready for the engine
+        self.stopped = threading.Event()
         self.programs: list[Program] = []
 
     def start(self) -> None:
         if self.engine is not None:
             threading.Thread(target=self._look, name="ordax-windows-programs", daemon=True).start()
+            if self.engine.has_engine():
+                threading.Thread(target=self._settled, name="ordax-windows-disk", daemon=True).start()
+
+    def _settled(self) -> None:
+        """The disk of an engine that came before this, or that was cut short."""
+        def begin() -> None:
+            if not self.is_open() and not self.fetching:
+                self.fetching = True
+                threading.Thread(target=self._prepare_only, name="ordax-windows-disk", daemon=True).start()
+        if not self.stopped.wait(SETTLED):
+            self.later(begin)
+
+    def _prepare_only(self) -> None:
+        self._prepare()
+        self.later(lambda: setattr(self, "fetching", False))
+
+    def _prepare(self) -> None:
+        """Before the owner opens a program, so that nobody waits looking at Wine.
+        When it fails, the launcher tries again with the next program."""
+        if self.stopped.is_set():
+            return
+        self.preparing = self._run("prepare.log", "")
+        code = self.preparing.wait()
+        self.preparing = None
+        if code:
+            print(f"ordax-windows: the Windows disk was not prepared ({code})", file=sys.stderr, flush=True)
 
     def _look(self) -> None:
         """What is installed; read from the disk away from the desktop's own thread."""
@@ -165,7 +194,7 @@ class OwnerWindows:
         if not self.area_file or not self.takes_turns:
             raise Refused("Os programas do Windows ficam disponíveis depois que o OrdaX reiniciar.")
         if self.fetching:
-            raise Refused("O suporte a programas do Windows ainda está baixando. Tente de novo em alguns minutos.")
+            raise Refused("O suporte a programas do Windows ainda está sendo preparado. Tente de novo em alguns minutos.")
         if self.is_open():
             raise Refused(f"“{self.title}” está aberto. Feche-o antes de abrir outro programa do Windows.")
         if self.engine.has_engine():
@@ -194,6 +223,7 @@ class OwnerWindows:
         try:
             self.engine.state.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.engine.fetch_engine()
+            self._prepare()
             text, action = "O suporte a programas do Windows está pronto.", "Abrir"
         except (OSError, ValueError) as error:
             print(f"ordax-windows: not ready ({type(error).__name__}: {error})", file=sys.stderr, flush=True)
@@ -204,12 +234,15 @@ class OwnerWindows:
             self.announce(path, text, action)
         self.later(finish)
 
-    def _launch(self, title: str, path: str | None, *program: str) -> None:
+    def _run(self, log_name: str, *program: str) -> object:
         runtime = self.environ.get("XDG_RUNTIME_DIR", "/run/ordax-surface")
         command = [sys.executable, "-I", str(LAUNCHER), f"{HOST_STATE}/{engine_name(self.engine.pin)}",
                    f"{HOST_STATE}/home", f"{HOST_FILES}/{SHARED}", runtime, f"{RUNTIME_ROOT}/usr/share/fonts", *program]
-        with open(self.engine.state / "windows.log", "wb") as log:
-            process = self.spawn(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        with open(self.engine.state / log_name, "wb") as log:
+            return self.spawn(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+
+    def _launch(self, title: str, path: str | None, *program: str) -> None:
+        process = self._run("windows.log", *program)
         self.process, self.title, self.leaving = process, title, False
         self.panels.add(self.NAME, ForgePanel(self.area_file, APP_ID))
         self.panels.show(self.NAME)
@@ -241,4 +274,8 @@ class OwnerWindows:
             self.process.terminate()  # the launcher ends every Windows program with it
 
     def stop(self) -> None:
+        self.stopped.set()
+        preparing = self.preparing
+        if preparing is not None:
+            preparing.terminate()
         self.leave()
