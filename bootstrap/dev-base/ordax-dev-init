@@ -321,7 +321,7 @@ nvidia_card() {
 # firmware's display, and nobody may be drawing on that one by then.
 #
 # "kernel level failures" is kept on disk. Every start counts as a failure until
-# ordax-run sees the desktop working; after two in a row the next level is used:
+# system/supervisor sees the desktop working; after two in a row the next level is used:
 # fast (the card's highest clock; it starts in its lowest), plain, off. A
 # computer that cannot run the card never stays without a screen.
 NVIDIA_STATE=$STATE_DIR/nvidia-display

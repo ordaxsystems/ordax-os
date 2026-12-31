@@ -216,16 +216,6 @@ forward_signal() {
     fi
 }
 
-# The graphics card's driver proved itself: ordax-dev-init counts every start
-# as a failure until the desktop is seen working.
-nvidia_display_works() {
-    [ -s "$UPDATE_RUN_DIR/healthy-sha" ] && [ -f "$STATE_DIR/nvidia-display" ] || return 0
-    nvidia_kernel="" nvidia_level="" nvidia_failures=""
-    read -r nvidia_kernel nvidia_level nvidia_failures _ <"$STATE_DIR/nvidia-display" || true
-    [ -n "$nvidia_level" ] && [ "$nvidia_failures" != 0 ] || return 0
-    printf '%s %s 0\n' "$nvidia_kernel" "$nvidia_level" >"$STATE_DIR/nvidia-display" || true
-}
-
 watch_optional_aura() {
     # Surface provisioning and health belong to the Guardian/Supervisor.
     # This observer owns only late delivery and restart of the optional Aura process.
@@ -236,7 +226,6 @@ watch_optional_aura() {
     # Reap the sleep child when Guardian shuts down, without orphaned processes.
     trap 'stop_observer "$watch_sleep_pid"; exit 0' HUP INT TERM
     while process_alive "$ENTRY_PID"; do
-        nvidia_display_works
         if [ -f "$AURA_READY_MARKER" ] && [ ! -L "$AURA_READY_MARKER" ] &&
            [ -f "$LOCAL_AI_LIFECYCLE" ] && [ ! -L "$LOCAL_AI_LIFECYCLE" ]; then
             ready_hash=$(read_state_value "$AURA_READY_MARKER")

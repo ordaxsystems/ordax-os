@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 INIT = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text(encoding="utf-8")
-RUN = (ROOT / "bootstrap/dev-base/ordax-run").read_text(encoding="utf-8")
+SUPERVISOR = (ROOT / "system/supervisor").read_text(encoding="utf-8")
 
 
 def function(text: str, name: str) -> str:
@@ -47,9 +47,8 @@ class NvidiaDisplayTests(unittest.TestCase):
         return log.read_text().splitlines() if log.exists() else []
 
     def works(self) -> None:
-        (self.root / "healthy-sha").write_text("x\n")
-        body = "\n".join(("set -eu", f"UPDATE_RUN_DIR={self.root}", f"STATE_DIR={self.root}",
-                          function(RUN, "nvidia_display_works"), "nvidia_display_works"))
+        body = "\n".join(("set -eu", f"STATE_DIR={self.root}",
+                          function(SUPERVISOR, "nvidia_display_works"), "nvidia_display_works"))
         subprocess.run(["sh", "-c", body], check=True, timeout=30)
 
     def test_a_card_that_works_always_starts_fast(self):
@@ -87,6 +86,7 @@ class NvidiaDisplayTests(unittest.TestCase):
         self.assertEqual(self.boot(), [])
 
     def test_the_card_comes_before_whoever_draws(self):
+        self.assertIn("\n        nvidia_display_works\n", function(SUPERVISOR, "check_owner_initial_surface_health"))
         self.assertLess(INIT.index("\n[ \"$boot_pid\" -ne 1 ] || initialize_nvidia_display\n"),
                         INIT.index("/usr/local/bin/ordax-boot-splash >/run"))
 
