@@ -52,7 +52,7 @@ while IFS='|' read -r name folder line; do
     found=$(listed "$name"); mapfile -t program <<<"$found"
     rm "$shared/prova.txt"; launch installed "${program[@]}"
     cat "$shared/prova.txt"
-    grep -qxF "folder=C:\Program Files\$folder line=$line" <(tr -d '\r' <"$shared/prova.txt")
+    grep -qxF 'folder=C:\Program Files\'"$folder line=$line" <(tr -d '\r' <"$shared/prova.txt")
 done <<'NAMES'
 Prova|Prova|--menu "um dois"
 Prova na mesa|Prova|--mesa
