@@ -42,8 +42,8 @@ for bits in 64 32; do
 done
 # The C: of an engine before this one: the first program below finds the title of OrdaX again.
 prefix=$W/state/home/windows
-echo "C: of engine $(cat "$prefix/.update-timestamp")"; grep -aE '^"(ActiveTitle|GradientActiveTitle|LoadedBefore|ThemeActive|DllName)"' "$prefix/user.reg" || true
-[ "$(cat "$prefix/.update-timestamp")" = "$RELEASE" ]
+made_by() { tr -d '\r\n' <"$prefix/.update-timestamp"; }
+[ "$(made_by)" = "$RELEASE" ]
 grep -qa '"ActiveTitle"="233 238 237"' "$prefix/user.reg"
 sed -i 's/"233 238 237"/"50 150 250"/' "$prefix/user.reg"; echo 0 >"$prefix/.update-timestamp"
 # A small game with each Direct3D, on this computer's processor: without a card
@@ -65,7 +65,7 @@ for card in none any none; do
     done
 done
 [ -z "$(find "$W/files" "$W/state/home" -name '*_d3d*.log' -o -name '*_dxgi.log')" ]
-[ "$(cat "$prefix/.update-timestamp")" = "$RELEASE" ] || { echo "the C: of another engine was not brought up to date" >&2; exit 1; }
+[ "$(made_by)" = "$RELEASE" ] || { echo "the C: of another engine was not brought up to date" >&2; exit 1; }
 launch() { # LOG PROGRAM [ARGUMENT...]
     local log=$W/$1.log code=0; shift
     timeout 180 python3 -I "$LAUNCH" "$IMAGE" "$W/state/home" "$shared" "$W/run" /usr/share/fonts "$@" </dev/null >"$log" 2>&1 || code=$?
