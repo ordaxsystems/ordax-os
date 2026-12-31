@@ -95,6 +95,9 @@ def unpack(package: Path, target: Path, xz: str = "/usr/bin/xz") -> None:
             reader.stdout.read()
     if not (target / "chrome").is_file():
         raise ValueError("the Chrome package has no program")
+    # The desktop keeps what it writes to itself; Chrome runs as another user.
+    for folder, _folders, _files in os.walk(target):
+        os.chmod(folder, 0o755)
 
 
 def memory_available() -> int:
