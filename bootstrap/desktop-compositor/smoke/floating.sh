@@ -13,7 +13,7 @@ cat >"$W/clients" <<'C'
 # foot draws its own title, 26 high, with minimize, maximize and close in the last 78 pixels.
 window() { # app-id colour size
     foot -a "$1" -w "$3" -o colors-dark.background="$2" -o csd.preferred="$4" -o csd.size=26 -o csd.button-width=26 \
-        -o csd.color=ffffffff -o csd.border-width=0 -o pad=0x0 -o resize-by-cells=no sleep 600
+        -o csd.color=ffffffff -o csd.border-width=5 -o pad=0x0 -o resize-by-cells=no sleep 600
 }
 window desktop 0000ff 700x500 none &
 sleep 2; window green 00ff00 600x400 client &
@@ -42,4 +42,8 @@ foot -a green -w 300x200 -o colors-dark.background=00ffff -o csd.preferred=clien
 SECOND=$!; sleep 2; see dialog                                        # 300x200 in the middle: 490,240, over the first
 hand "to 200 300" down up; see first-in-front
 hand "to 720 400" down up; kill $SECOND; see dialog-closed
+# By its edges, which this program draws outside its window; the other side stays.
+hand "to 732 240" down "wait 300" "to 780 240" "to 832 240" up; see wider           # 700 wide
+hand "to 128 240" down "wait 300" "to 180 240" "to 228 240" up; see narrower        # 230,40 and 600 wide
+hand "to 829 442" down "wait 300" "to 829 300" "to 729 242" up; see smaller         # 500x200
 kill -0 $PID
