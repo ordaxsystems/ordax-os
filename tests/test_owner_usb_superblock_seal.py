@@ -210,6 +210,8 @@ class OwnerUsbSuperblockSealTests(unittest.TestCase):
                 "owner_usb_capture_writable_aliases",
                 "owner_usb_all_root_mounts_read_only",
                 "owner_usb_writable_aliases_restored",
+                "supervisor_process_active",
+                "owner_usb_end_disk_writers",
                 "owner_usb_seal_root_for_power",
                 "owner_usb_restore_root_after_abort",
             )
@@ -240,9 +242,10 @@ class OwnerUsbSuperblockSealTests(unittest.TestCase):
 set -eu
 mount --make-rprivate /
 scratch=$(mktemp -d /tmp/ordax-owner-mount-XXXXXXXX)
-loop=""
+loop="" preview="" deaf="" bystander=""
 cleanup() {
     set +e
+    kill -KILL $preview $deaf $bystander >/dev/null 2>&1
     for name in workspace state home root base; do
         umount "$scratch/$name" >/dev/null 2>&1 || true
     done
@@ -268,6 +271,7 @@ OWNER_USB_ROOT_SOURCE=""
 OWNER_USB_WRITABLE_ALIASES=""
 GUARDIAN_LOG=$scratch/guardian-mount.log
 OWNER_USB_HELPER_ERROR=$scratch/guardian-seal-helper-error
+log() { printf '%s\n' "$*" >>"$GUARDIAN_LOG"; }
 """ + functions + r"""
 if owner_usb_all_root_mounts_read_only; then
     echo BAD_PRE_SEAL_PROOF
@@ -288,9 +292,20 @@ grep -q 'possible writer pid=' "$scratch/expected-busy.log" || {
     cat "$scratch/expected-busy.log" >&2
     exit 38
 }
+# Only this very shell holds it: nothing to end, and it is not ended.
+if owner_usb_seal_root_for_power; then exit 39; fi
+owner_usb_restore_root_after_abort || exit 40
 exec 9>&-
+# Programs that nobody closed, one of them deaf to the first request.
+sleep 300 >"$scratch/state/preview.log" 2>&1 & preview=$!
+( trap '' TERM; exec sleep 300 ) >"$scratch/home/deaf.log" 2>&1 & deaf=$!
+sleep 300 >/dev/null 2>&1 & bystander=$!
+sleep 1
 owner_usb_seal_root_for_power || { echo FIRST_SEAL_STAGE=$OWNER_USB_SEAL_FAILURE_STAGE >&2; cat "$GUARDIAN_LOG" >&2; exit 31; }
 owner_usb_all_root_mounts_read_only || exit 32
+if supervisor_process_active "$preview" || supervisor_process_active "$deaf"; then exit 41; fi
+supervisor_process_active "$bystander" || exit 42
+kill "$bystander"
 owner_usb_restore_root_after_abort || exit 33
 owner_usb_seal_root_for_power || { echo SECOND_SEAL_STAGE=$OWNER_USB_SEAL_FAILURE_STAGE >&2; cat "$GUARDIAN_LOG" >&2; exit 34; }
 owner_usb_all_root_mounts_read_only || exit 35
