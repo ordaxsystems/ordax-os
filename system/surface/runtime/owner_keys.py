@@ -4,7 +4,7 @@
 The compositor writes them to a pipe, one name per line
 (bootstrap/desktop-compositor): Super, Alt+Tab, Alt+F4, F11, volume,
 brightness and PrintScreen. The same names come from the X it shows over a
-program on the whole screen.
+program on the whole screen, and "minimize" from the button of its window.
 """
 from __future__ import annotations
 
@@ -65,6 +65,8 @@ class OwnerKeys:
                 name = self.panels.current
                 self.leave()
                 self.close(name)
+        elif key == "minimize":  # the program's own button
+            self.leave()
         elif key == "f11":
             if self.panels.current is not None:
                 self.panels.fill_screen(not self.panels.full)

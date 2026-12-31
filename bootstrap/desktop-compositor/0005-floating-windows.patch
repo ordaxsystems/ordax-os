@@ -443,7 +443,7 @@ index a7cb4a3..f2cc44b 100644
    'keys.c',
    'output.c',
 diff --git a/seat.c b/seat.c
-index 6fd4522..67bc321 100644
+index 6fd4522..f248591 100644
 --- a/seat.c
 +++ b/seat.c
 @@ -37,6 +37,8 @@
@@ -455,7 +455,17 @@ index 6fd4522..67bc321 100644
  #include "keys.h"
  #include "output.h"
  #include "seat.h"
-@@ -666,6 +668,9 @@ handle_cursor_button(struct wl_listener *listener, void *data)
+@@ -90,6 +92,9 @@ desktop_view_at(struct cg_server *server, double lx, double ly, struct wlr_surfa
+ 	return node->data;
+ }
+ 
++static void process_cursor_motion(struct cg_seat *seat, uint32_t time_msec, double dx, double dy, double dx_unaccel,
++				  double dy_unaccel);
++
+ static void
+ press_cursor_button(struct cg_seat *seat, struct wlr_input_device *device, uint32_t time, uint32_t button,
+ 		    uint32_t state, double lx, double ly)
+@@ -666,6 +671,9 @@ handle_cursor_button(struct wl_listener *listener, void *data)
  	}
  
  	wlr_seat_pointer_notify_button(seat->seat, event->time_msec, event->button, event->state);
@@ -465,7 +475,7 @@ index 6fd4522..67bc321 100644
  	press_cursor_button(seat, &event->pointer->base, event->time_msec, event->button, event->state, seat->cursor->x,
  			    seat->cursor->y);
  	wlr_idle_notifier_v1_notify_activity(seat->server->idle, seat->seat);
-@@ -679,6 +684,9 @@ process_cursor_motion(struct cg_seat *seat, uint32_t time_msec, double dx, doubl
+@@ -679,6 +687,9 @@ process_cursor_motion(struct cg_seat *seat, uint32_t time_msec, double dx, doubl
  	struct wlr_seat *wlr_seat = seat->seat;
  	struct wlr_surface *surface = NULL;
  
@@ -475,7 +485,7 @@ index 6fd4522..67bc321 100644
  	keys_pointer_moved(seat->server, seat->cursor->x, seat->cursor->y);
  	struct cg_view *view = desktop_view_at(seat->server, seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
  	if (!view) {
-@@ -1004,11 +1012,14 @@ seat_set_focus(struct cg_seat *seat, struct cg_view *view)
+@@ -1004,11 +1015,14 @@ seat_set_focus(struct cg_seat *seat, struct cg_view *view)
  
  	/* Move the view to the front, but only if it isn't a
  	   fullscreen view. */

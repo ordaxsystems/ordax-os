@@ -163,6 +163,9 @@ test("a Windows program has a button while it is open, and it brings the program
   assert.deepEqual([children.length, children[0].title, children[0].hidden], [1, "jogo", false]);
   children[0].dispatchEvent(new Event("click"));
   assert.deepEqual(posted, [{ type: "owner-windows.show" }]);
+  windowRef.dispatchEvent(new CustomEvent("ordax-browser-host", { detail: { type: "owner-panel.state", visible: "windows" } }));
+  children[0].dispatchEvent(new Event("click"));
+  assert.deepEqual(posted.at(-1), { type: "owner-panel.hide" });
   state(null);
   assert.equal(children[0].hidden, true);
 });

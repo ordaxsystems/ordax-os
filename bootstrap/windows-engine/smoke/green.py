@@ -10,3 +10,6 @@ green = sum(count for count, color in picture.getcolors(pixels) if color == (0, 
 print(f"{sys.argv[1]}: {100 * green // pixels}% green")
 if green < pixels // 4:
     sys.exit("the Windows program is not on the screen")
+title = picture.getpixel((picture.width // 2, 10))
+if title != (233, 238, 237):
+    sys.exit(f"the title is not the one of OrdaX: {title}")

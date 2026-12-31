@@ -20,7 +20,7 @@ jobs:
     steps:
       - run: |
           apt-get update -q
-          apt-get install -yq --no-install-recommends git ca-certificates python3 python3-pil xz-utils gcc g++ make flex bison gettext pkg-config \
+          apt-get install -yq --no-install-recommends git ca-certificates python3 python3-pil xz-utils patch gcc g++ make flex bison gettext pkg-config \
             gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 libwayland-dev wayland-protocols libxkbcommon-dev libxkbregistry-dev libegl-dev libgles-dev \
             libgl-dev libvulkan-dev libfreetype-dev libfontconfig-dev libgnutls28-dev libpulse-dev libdbus-1-dev libudev-dev libunwind-dev \
             mmdebstrap erofs-utils locales busybox cage foot grim fonts-dejavu-core procps wixl >/dev/null
