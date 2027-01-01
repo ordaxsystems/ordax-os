@@ -46,6 +46,7 @@
       "rtw88_8822be",
       "rtw88_8822cu",
       "rtw88_8723de",
+      "i915",
       "snd_hda_intel",
       "snd_hda_codec_hdmi",
       "snd_hda_codec_realtek",
@@ -105,6 +106,7 @@
       "rtw88_8723de"
     ],
     "hardware_coldplug_entrypoints": [
+      "i915",
       "snd_hda_intel",
       "snd_usb_audio",
       "btusb",

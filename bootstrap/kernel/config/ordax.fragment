@@ -86,7 +86,9 @@ CONFIG_DRM=y
 CONFIG_DRM_SIMPLEDRM=y
 CONFIG_DRM_FBDEV_EMULATION=y
 CONFIG_DRM_FBDEV_OVERALLOC=100
-CONFIG_DRM_I915=y
+# A module, as the other cards: built in, it asked for its firmware before the
+# disk was there. Without it no power is saved and the newer ones do not draw.
+CONFIG_DRM_I915=m
 
 # QEMU graphical proof substrate. This keeps the production Cage/Wayland path
 # real in disposable CI instead of synthesizing Surface health.

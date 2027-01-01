@@ -300,6 +300,21 @@ initialize_audio_hardware() {
     load_optional_module snd_usb_audio
 }
 
+# Before the splash and the desktop, for the reason given below.
+initialize_intel_display() {
+    for intel_device in "$PCI_SYS_ROOT"/bus/pci/devices/*; do
+        intel_vendor="" intel_class=""
+        IFS= read -r intel_vendor 2>/dev/null <"$intel_device/vendor" || continue
+        [ "$intel_vendor" = 0x8086 ] && [ ! -e "$intel_device/driver" ] || continue
+        IFS= read -r intel_class 2>/dev/null <"$intel_device/class" || continue
+        case "$intel_class" in 0x03*) ;; *) continue ;; esac
+        bb timeout -k 1 15 "$MODPROBE_BIN" i915 >/dev/null 2>&1 ||
+            say_err 'OrdaX: video Intel sem o driver proprio; seguindo com o do firmware.'
+        return 0
+    done
+    return 0
+}
+
 # NVIDIA cards the open driver runs at full speed without files signed by
 # NVIDIA: Kepler and the first Maxwell (GeForce GTX 600, 700, 745 and 750).
 # The others keep the firmware's display; ordax.nouveau=1 still opts in.
@@ -1151,6 +1166,7 @@ fi
 # The audio pair loads first (see initialize_audio_hardware): the
 # launcher tests /dev/snd once, at its first frame, so drivers that
 # arrive at the hardware-init points below are already too late.
+[ "$boot_pid" -ne 1 ] || initialize_intel_display
 [ "$boot_pid" -ne 1 ] || initialize_nvidia_display
 initialize_audio_hardware
 # Restore the saved mixer levels (fail-soft, background). modprobe returns
