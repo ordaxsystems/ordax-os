@@ -818,6 +818,31 @@ owner_usb_end_disk_writers() {
     return "$ended"
 }
 
+# A mount under another one at the same place cannot be reached by its path:
+# it would stay writable. The ones on top go away until each place has one.
+owner_usb_unstack_root_mounts() {
+    root_id=$(/bin/busybox awk '$5 == "/" { print $3; exit }' /proc/self/mountinfo 2>/dev/null || true)
+    case "$root_id" in *:*) ;; *) return 1 ;; esac
+    layers=32
+    while :; do
+        stacked=$(/bin/busybox awk -v id="$root_id" '$3 == id && seen[$5]++ { print $5; exit }' /proc/self/mountinfo) || return 1
+        [ -n "$stacked" ] || return 0
+        layers=$((layers - 1))
+        [ "$layers" -gt 0 ] || return 1
+        log "one of several mounts at $stacked released at power-off"
+        /bin/busybox umount "$stacked" >>"$GUARDIAN_LOG" 2>&1 && continue
+        # Held by someone. Who writes through it is ended here, while it can
+        # still be told who; for a reader it is enough that it leaves the tree.
+        top=$(/bin/busybox awk -v place="$stacked" '$5 == place { top = $1 } END { print top }' /proc/self/mountinfo) || return 1
+        /bin/busybox grep -H -E '^(flags|mnt_id):' /proc/[0-9]*/fdinfo/* 2>/dev/null | /bin/busybox awk -v top="$top" '
+            $1 ~ /:flags:$/ { writes = $2 ~ /[12]$/ }
+            $1 ~ /:mnt_id:$/ && writes && $2 == top { split($1, part, "/"); print "ordax-usb-mountattr: possible writer pid=" part[3] " " }
+        ' >"$OWNER_USB_HELPER_ERROR" || return 1
+        owner_usb_end_disk_writers || true
+        /bin/busybox umount "$stacked" >>"$GUARDIAN_LOG" 2>&1 || /bin/busybox umount -l "$stacked" >>"$GUARDIAN_LOG" 2>&1 || return 1
+    done
+}
+
 owner_usb_seal_root_for_power() {
     OWNER_USB_ROOT_SOURCE=""
     OWNER_USB_WRITABLE_ALIASES=""
@@ -828,6 +853,8 @@ owner_usb_seal_root_for_power() {
     owner_usb_auxiliary_partitions_quiesced || return 1
     OWNER_USB_SEAL_FAILURE_STAGE=root-identity
     device=$(owner_usb_root_source) || return 1
+    OWNER_USB_SEAL_FAILURE_STAGE=stacked-mounts
+    owner_usb_unstack_root_mounts || return 1
     OWNER_USB_SEAL_FAILURE_STAGE=alias-discovery
     owner_usb_capture_writable_aliases || return 1
     OWNER_USB_ROOT_SOURCE=$device
@@ -922,7 +949,7 @@ record_host_power_failure() {
 record_owner_usb_seal_failure_detail() {
     stage=$1
     case "$stage" in
-        auxiliary-partitions|root-identity|alias-discovery|alias-remount|superblock-remount|readonly-proof) ;;
+        auxiliary-partitions|root-identity|stacked-mounts|alias-discovery|alias-remount|superblock-remount|readonly-proof) ;;
         *) stage=unknown ;;
     esac
     errno_value=unavailable

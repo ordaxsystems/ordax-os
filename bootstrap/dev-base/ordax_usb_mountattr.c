@@ -85,8 +85,7 @@ static unsigned long mount_id_for_target(const char *target) {
         if (sscanf(line, "%lu %lu %39s %4095s %4095s",
                    &id, &parent, device, root, mountpoint) == 5 &&
             strcmp(mountpoint, target) == 0) {
-            found = id;
-            break;
+            found = id; /* the last one listed is on top: the path reaches that one */
         }
     }
     free(line);

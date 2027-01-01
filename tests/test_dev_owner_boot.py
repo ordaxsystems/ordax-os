@@ -1,6 +1,7 @@
 """The Owner image's own way to a new Base: one trial, default only after it worked."""
 import hashlib, importlib.util, struct, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("dev_owner_boot", ROOT / "system/services/base-update/dev_owner_boot.py")
@@ -45,6 +46,22 @@ class OwnerBoot(unittest.TestCase):
                          ("OrdaX", "/ordax/base/b/vmlinuz", "quiet ordax.root=internal noresume ordax.base_slot=b"))
         self.assertFalse((self.esp / BOOT.NEXT).exists())
         self.assertEqual(BOOT.stage(self.esp, self.candidate, self.manifest, SHA), "a")  # the next one uses the other slot
+
+    def test_a_second_choice_before_the_start_is_written_too(self):
+        # As the kernel leaves a variable that exists: nobody writes over it.
+        BOOT.ask_once(self.root)
+        flags, asked = [0x10 | 0x80000], []
+
+        def ioctl(_descriptor, request, value):
+            asked.append(request)
+            if request == BOOT.FS_IOC_GETFLAGS:
+                return struct.pack("i", flags[0])
+            flags[0] = struct.unpack("i", value)[0]
+        with mock.patch.object(BOOT.fcntl, "ioctl", ioctl):
+            BOOT.ask_once(self.root)
+            BOOT.ask_once(self.root)
+        self.assertEqual(flags, [0x80000])
+        self.assertEqual(asked.count(BOOT.FS_IOC_SETFLAGS), 1)
 
     def test_the_choice_is_for_one_start_only(self):
         BOOT.ask_once(self.root)
