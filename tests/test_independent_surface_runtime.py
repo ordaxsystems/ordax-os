@@ -992,8 +992,8 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
 
         # Kernel i915 alone is not proof of EGL userspace capability:
         # the Gallium drivers must stay selected so they are compiled
-        # into the megadriver. AMD/NVIDIA Gallium (radeonsi/nouveau)
-        # moved to the full profile in the lean trim (2026-12-14);
+        # into the megadriver. AMD Gallium (radeonsi) moved to the
+        # full profile in the lean trim (2026-12-14);
         # softpipe covers that hardware here.
         profile = CONFIG_PATH.read_text(encoding="utf-8")
         for setting in (
@@ -1001,6 +1001,7 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
             "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_I915=y",
             "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_CROCUS=y",
             "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS=y",
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_NOUVEAU=y",
             "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE=y",
             "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VIRGL=y",
         ):

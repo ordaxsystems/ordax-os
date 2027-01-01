@@ -553,11 +553,12 @@ GRAPHICAL_KCONFIG_REQUIRED = (
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_I915=y",
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_CROCUS=y",
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS=y",
+        "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_NOUVEAU=y",
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE=y",
         # virtio Gallium + EGL/GLES/GBM were selected in the defconfig
         # but ungated: a silent Kconfig drop shipped a runtime whose
-        # only working EGL was Intel/software. AMD/NVIDIA Gallium moved
-        # to the full profile with the lean trim (2026-12-14).
+        # only working EGL was Intel/software. AMD Gallium stays in the
+        # full profile (lean trim, 2026-12-14).
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VIRGL=y",
         "BR2_PACKAGE_MESA3D_OPENGL_EGL=y",
         "BR2_PACKAGE_MESA3D_OPENGL_ES=y",
