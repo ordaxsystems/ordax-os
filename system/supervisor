@@ -2025,6 +2025,16 @@ first_screen_owns_the_disk() {
     [ $((owner_now - OWNER_INITIAL_HEALTH_SINCE)) -lt 120 ]
 }
 
+# The graphics card's driver proved itself: ordax-dev-init counts every start
+# as a failure until the desktop is seen working.
+nvidia_display_works() {
+    [ -f "$STATE_DIR/nvidia-display" ] || return 0
+    nvidia_kernel="" nvidia_level="" nvidia_failures=""
+    read -r nvidia_kernel nvidia_level nvidia_failures _ <"$STATE_DIR/nvidia-display" || true
+    [ -n "$nvidia_level" ] && [ "$nvidia_failures" != 0 ] || return 0
+    printf '%s %s 0\n' "$nvidia_kernel" "$nvidia_level" >"$STATE_DIR/nvidia-display" || true
+}
+
 check_owner_initial_surface_health() {
     [ "$OWNER_INITIAL_HEALTH_PENDING" -eq 1 ] || return 0
     supervisor_heartbeat || fail_closed "supervisor liveness checkpoint could not be published"
@@ -2043,6 +2053,7 @@ check_owner_initial_surface_health() {
         if [ -c /dev/ttyS0 ] && [ -w /dev/ttyS0 ]; then
             printf 'ORDAX_SURFACE_HEALTH=READY sha=%s\n' "$initial_sha" 2>/dev/null >/dev/ttyS0 || true
         fi
+        nvidia_display_works
         # Never before this point: the history must not delay the first screen.
         refresh_release_history
         return 0

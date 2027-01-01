@@ -603,16 +603,16 @@ jobs:
           path: ${{ runner.temp }}/portable-v2-qemu/kernel
           key: ordax-portable-component-v1-${{ runner.os }}-${{ runner.arch }}-kernel-${{ steps.component-fingerprints.outputs.kernel }}
 
-      - name: Restore verified Stable Buildroot component for official signed boot
-        if: ${{ (inputs.base_source || 'independent') == 'independent' && inputs.independent_base_profile == 'stable-mvp' }}
-        id: independent-stable-cache
+      - name: Restore verified Buildroot component for official signed boot
+        if: ${{ (inputs.base_source || 'independent') == 'independent' }}
+        id: independent-base-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           # Identical archive path to the single Independent Base producer.
           path: ${{ runner.temp }}/ordax-independent
-          key: ordax-portable-component-v2-${{ runner.os }}-${{ runner.arch }}-independent-base-stable-${{ steps.component-fingerprints.outputs.independent_base_stable }}-${{ steps.component-fingerprints.outputs.kernel }}-${{ hashFiles('bootstrap/kernel/module_archive.py', 'bootstrap/independent-base/module_parity.py', 'docs/contracts/hardware-support-matrix.json') }}
-      - name: Reuse canonical Buildroot sources and package downloads for Stable
-        if: ${{ (inputs.base_source || 'independent') == 'independent' && inputs.independent_base_profile == 'stable-mvp' && steps.independent-stable-cache.outputs.cache-hit != 'true' }}
+          key: ordax-portable-component-v2-${{ runner.os }}-${{ runner.arch }}-${{ inputs.independent_base_profile == 'stable-mvp' && format('independent-base-stable-{0}', steps.component-fingerprints.outputs.independent_base_stable) || format('independent-base-{0}', steps.component-fingerprints.outputs.independent_base) }}-${{ steps.component-fingerprints.outputs.kernel }}-${{ hashFiles('bootstrap/kernel/module_archive.py', 'bootstrap/independent-base/module_parity.py', 'docs/contracts/hardware-support-matrix.json') }}
+      - name: Reuse canonical Buildroot sources and package downloads
+        if: ${{ (inputs.base_source || 'independent') == 'independent' && steps.independent-base-cache.outputs.cache-hit != 'true' }}
         id: independent-buildroot-download-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -625,29 +625,27 @@ jobs:
           ORDAX_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           ORDAX_BASE_PROOF_SOURCE: ${{ inputs.base_source || 'independent' }}
           ORDAX_INDEPENDENT_BASE_PROFILE: ${{ inputs.independent_base_profile || 'minimal' }}
-          ORDAX_STABLE_BASE_CACHE_HIT: ${{ steps.independent-stable-cache.outputs.cache-hit }}
+          ORDAX_BASE_CACHE_HIT: ${{ steps.independent-base-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/portable-v2-qemu"
           case "$ORDAX_BASE_PROOF_SOURCE" in
             independent)
               # Consume the canonical independent Buildroot owner without altering signed Stable.
-              # Reused Stable bytes still undergo full verification, but do not
+              # Reused bytes still undergo full verification, but do not
               # reinstall Buildroot-only host tools when no build is required.
-              if [ "$ORDAX_INDEPENDENT_BASE_PROFILE" != stable-mvp ] || [ "$ORDAX_STABLE_BASE_CACHE_HIT" != true ]; then
+              if [ "$ORDAX_BASE_CACHE_HIT" != true ]; then
                 sudo apt-get install -y --no-install-recommends \
                   gawk cpio unzip rsync file wget patch
               fi
               module_archive="$work/kernel/kernel-modules-$ORDAX_KERNEL_VERSION.tar"
-              base_out="$work/independent-base"
-              if [ "$ORDAX_INDEPENDENT_BASE_PROFILE" = stable-mvp ]; then
-                base_out="$RUNNER_TEMP/ordax-independent"
-              fi
+              base_out="$RUNNER_TEMP/ordax-independent"
               printf 'ORDAX_INDEPENDENT_BASE_OUT=%s\n' "$base_out" >> "$GITHUB_ENV"
               test -f "$module_archive"
               test ! -L "$module_archive"
               case "$ORDAX_INDEPENDENT_BASE_PROFILE" in
-                minimal|stable-mvp) ;;
+                minimal) component=independent-base ;;
+                stable-mvp) component=independent-base-stable ;;
                 *) echo 'unexpected Buildroot base profile' >&2; exit 1 ;;
               esac
               export ORDAX_HOST_PYTHON="$(command -v python3)"
@@ -655,11 +653,8 @@ jobs:
               mkdir -p "$base_out"
               export ORDAX_KERNEL_MODULES_RECEIPT="$base_out/kernel-module-selection.json"
               export ORDAX_FIRMWARE_COVERAGE_RECEIPT="$base_out/firmware-coverage.json"
-              if [ "$ORDAX_INDEPENDENT_BASE_PROFILE" != stable-mvp ] || [ "$ORDAX_STABLE_BASE_CACHE_HIT" != true ]; then
-                buildroot_cache="$work/independent-base-cache"
-                if [ "$ORDAX_INDEPENDENT_BASE_PROFILE" = stable-mvp ]; then
-                  buildroot_cache="$RUNNER_TEMP/ordax-independent-cache"
-                fi
+              if [ "$ORDAX_BASE_CACHE_HIT" != true ]; then
+                buildroot_cache="$RUNNER_TEMP/ordax-independent-cache"
                 python3 bootstrap/independent-base/build.py build \
                   --profile "$ORDAX_INDEPENDENT_BASE_PROFILE" \
                   --out "$base_out" \
@@ -669,35 +664,33 @@ jobs:
               python3 bootstrap/independent-base/build.py verify \
                 --profile "$ORDAX_INDEPENDENT_BASE_PROFILE" --out "$base_out" \
                 > "$work/metadata/independent-base-verify.json"
+              parity="$base_out/kernel-module-parity.json"
+              test ! -L "$parity"
+              rm -f "$parity"
+              python3 bootstrap/independent-base/module_parity.py verify \
+                --kernel-modules "$ORDAX_KERNEL_MODULES_ARCHIVE" \
+                --selection-receipt "$base_out/kernel-module-selection.json" \
+                --rootfs-tar "$base_out/rootfs.tar" \
+                --base-provenance "$base_out/provenance.json" \
+                --out "$parity"
+              test -s "$ORDAX_KERNEL_MODULES_RECEIPT"
               if [ "$ORDAX_INDEPENDENT_BASE_PROFILE" = stable-mvp ]; then
-                parity="$base_out/kernel-module-parity.json"
-                test ! -L "$parity"
-                rm -f "$parity"
-                python3 bootstrap/independent-base/module_parity.py verify \
-                  --kernel-modules "$ORDAX_KERNEL_MODULES_ARCHIVE" \
-                  --selection-receipt "$base_out/kernel-module-selection.json" \
-                  --rootfs-tar "$base_out/rootfs.tar" \
-                  --base-provenance "$base_out/provenance.json" \
-                  --out "$parity"
-              fi
-              if [ "$ORDAX_INDEPENDENT_BASE_PROFILE" = stable-mvp ]; then
-                test -s "$ORDAX_KERNEL_MODULES_RECEIPT"
                 test -s "$ORDAX_FIRMWARE_COVERAGE_RECEIPT"
-                cache_hit="$ORDAX_STABLE_BASE_CACHE_HIT"
-                if [ "$cache_hit" != true ]; then
-                  cache_hit=false
-                  python3 tools/ci/portable_component_cache.py record \
-                    --component independent-base-stable --out-dir "$base_out" \
-                    --source-commit "$ORDAX_SOURCE_COMMIT" \
-                    > "$work/metadata/independent-stable-cache-record.json"
-                fi
-                python3 tools/ci/portable_component_cache.py verify \
-                  --component independent-base-stable --out-dir "$base_out" \
-                  --integration-commit "$ORDAX_SOURCE_COMMIT" --cache-hit "$cache_hit" \
-                  --receipt "$work/metadata/independent-stable-component-reuse.json"
-                echo "ORDAX_STABLE_BASE_CACHE_HIT=$cache_hit"
                 echo 'ORDAX_STABLE_MVP_HARDWARE_RECEIPTS=VERIFIED'
               fi
+              cache_hit="$ORDAX_BASE_CACHE_HIT"
+              if [ "$cache_hit" != true ]; then
+                cache_hit=false
+                python3 tools/ci/portable_component_cache.py record \
+                  --component "$component" --out-dir "$base_out" \
+                  --source-commit "$ORDAX_SOURCE_COMMIT" \
+                  > "$work/metadata/independent-base-cache-record.json"
+              fi
+              python3 tools/ci/portable_component_cache.py verify \
+                --component "$component" --out-dir "$base_out" \
+                --integration-commit "$ORDAX_SOURCE_COMMIT" --cache-hit "$cache_hit" \
+                --receipt "$work/metadata/independent-base-component-reuse.json"
+              echo "ORDAX_BASE_CACHE_HIT=$cache_hit"
               mkdir -p "$work/stable-base"
               cp -- "$base_out/independent-base.erofs" \
                 "$work/stable-base/stable-base.erofs"
@@ -711,19 +704,19 @@ jobs:
               ;;
           esac
 
-      - name: Save canonical Buildroot downloads after Stable cache miss
-        if: ${{ (inputs.base_source || 'independent') == 'independent' && inputs.independent_base_profile == 'stable-mvp' && steps.independent-stable-cache.outputs.cache-hit != 'true' && steps.independent-buildroot-download-cache.outputs.cache-hit != 'true' }}
+      - name: Save canonical Buildroot downloads after cache miss
+        if: ${{ (inputs.base_source || 'independent') == 'independent' && steps.independent-base-cache.outputs.cache-hit != 'true' && steps.independent-buildroot-download-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ordax-independent-cache
           key: ordax-buildroot-download-v1-${{ runner.os }}-${{ hashFiles('bootstrap/independent-base/source.json', 'bootstrap/independent-base/configs/**', 'bootstrap/independent-base/patches/**') }}
 
-      - name: Save verified Stable Buildroot component for signed Portable boot
-        if: ${{ (inputs.base_source || 'independent') == 'independent' && inputs.independent_base_profile == 'stable-mvp' && steps.independent-stable-cache.outputs.cache-hit != 'true' }}
+      - name: Save verified Buildroot component for signed Portable boot
+        if: ${{ (inputs.base_source || 'independent') == 'independent' && steps.independent-base-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ordax-independent
-          key: ordax-portable-component-v2-${{ runner.os }}-${{ runner.arch }}-independent-base-stable-${{ steps.component-fingerprints.outputs.independent_base_stable }}-${{ steps.component-fingerprints.outputs.kernel }}-${{ hashFiles('bootstrap/kernel/module_archive.py', 'bootstrap/independent-base/module_parity.py', 'docs/contracts/hardware-support-matrix.json') }}
+          key: ordax-portable-component-v2-${{ runner.os }}-${{ runner.arch }}-${{ inputs.independent_base_profile == 'stable-mvp' && format('independent-base-stable-{0}', steps.component-fingerprints.outputs.independent_base_stable) || format('independent-base-{0}', steps.component-fingerprints.outputs.independent_base) }}-${{ steps.component-fingerprints.outputs.kernel }}-${{ hashFiles('bootstrap/kernel/module_archive.py', 'bootstrap/independent-base/module_parity.py', 'docs/contracts/hardware-support-matrix.json') }}
 
       - name: Download same-run independent Surface runtime
         if: ${{ inputs.surface_source == 'independent' }}
@@ -1144,9 +1137,8 @@ jobs:
           proof_extra=()
           if [ "${{ inputs.base_source || 'independent' }}" = independent ]; then
             proof_runner=bootstrap/independent-base/portable_boot_proof.py
-            proof_extra=(--base-out "${ORDAX_INDEPENDENT_BASE_OUT:?}" --base-profile "${{ inputs.independent_base_profile || 'minimal' }}" --output-dir "$work/qemu-proof/bridge")
+            proof_extra=(--base-out "${ORDAX_INDEPENDENT_BASE_OUT:?}" --base-profile "${{ inputs.independent_base_profile || 'minimal' }}" --output-dir "$work/qemu-proof/bridge" --reuse-receipt "$work/metadata/independent-base-component-reuse.json")
             if [ "${{ inputs.independent_base_profile || 'minimal' }}" = stable-mvp ]; then
-              proof_extra+=(--reuse-receipt "$work/metadata/independent-stable-component-reuse.json")
               proof_extra+=(--kernel-modules "$work/kernel/kernel-modules-$ORDAX_KERNEL_VERSION.tar")
             fi
             echo 'ORDAX_INDEPENDENT_PORTABLE_BRIDGE=EXECUTING'
@@ -1204,7 +1196,6 @@ jobs:
             proof_runner=bootstrap/independent-base/portable_boot_proof.py
             proof_extra=(--base-out "${ORDAX_INDEPENDENT_BASE_OUT:?}" --base-profile "${{ inputs.independent_base_profile || 'minimal' }}" --output-dir "$work/qemu-one-shot-proof/bridge")
             if [ "${{ inputs.independent_base_profile || 'minimal' }}" = stable-mvp ]; then
-              proof_extra+=(--reuse-receipt "$work/metadata/independent-stable-component-reuse.json")
               proof_extra+=(--kernel-modules "$work/kernel/kernel-modules-$ORDAX_KERNEL_VERSION.tar")
             fi
             echo 'ORDAX_INDEPENDENT_PORTABLE_BRIDGE=EXECUTING'

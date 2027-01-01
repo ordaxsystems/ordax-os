@@ -300,6 +300,72 @@ initialize_audio_hardware() {
     load_optional_module snd_usb_audio
 }
 
+# NVIDIA cards the open driver runs at full speed without files signed by
+# NVIDIA: Kepler and the first Maxwell (GeForce GTX 600, 700, 745 and 750).
+# The others keep the firmware's display; ordax.nouveau=1 still opts in.
+nvidia_card() {
+    for nvidia_device in "$PCI_SYS_ROOT"/bus/pci/devices/*; do
+        nvidia_vendor="" nvidia_class="" nvidia_id=""
+        IFS= read -r nvidia_vendor 2>/dev/null <"$nvidia_device/vendor" || continue
+        [ "$nvidia_vendor" = 0x10de ] && [ ! -e "$nvidia_device/driver" ] || continue
+        IFS= read -r nvidia_class 2>/dev/null <"$nvidia_device/class" || continue
+        IFS= read -r nvidia_id 2>/dev/null <"$nvidia_device/device" || continue
+        case "$nvidia_class:$nvidia_id" in
+            0x03*:0x0f[c-f]?|0x03*:0x10[0-3]?|0x03*:0x11[89a-f]?|0x03*:0x12[89ab]?|0x03*:0x13[4-9ab]?) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# Before the splash and the desktop: the driver takes the screen from the
+# firmware's display, and nobody may be drawing on that one by then.
+#
+# "kernel level failures" is kept on disk. Every start counts as a failure until
+# system/supervisor sees the desktop working; after two in a row the next level is used:
+# fast (the card's highest clock; it starts in its lowest), plain, off. A
+# computer that cannot run the card never stays without a screen.
+NVIDIA_STATE=$STATE_DIR/nvidia-display
+GRAPHICS_DRIVERS=${ORDAX_SURFACE_RUNTIME_ROOT:-/run/ordax/runtime/native-surface/rootfs}/usr/share/ordax/graphics-drivers
+NVIDIA_LOADED=/run/ordax-nvidia-loaded
+NVIDIA_WAIT=75 # fifths of a second
+initialize_nvidia_display() {
+    nvidia_card || return 0
+    nvidia_drawn=0
+    while IFS= read -r nvidia_driver; do
+        [ "$nvidia_driver" != nouveau ] || nvidia_drawn=1
+    done 2>/dev/null <"$GRAPHICS_DRIVERS" || true
+    [ "$nvidia_drawn" = 1 ] || return 0
+
+    nvidia_kernel=""
+    read -r _ _ nvidia_kernel _ </proc/version 2>/dev/null || true
+    nvidia_seen="" nvidia_level="" nvidia_failures=""
+    read -r nvidia_seen nvidia_level nvidia_failures _ 2>/dev/null <"$NVIDIA_STATE" || true
+    case "$nvidia_seen:$nvidia_level:$nvidia_failures" in
+        "$nvidia_kernel":fast:[01]|"$nvidia_kernel":plain:[01]) ;;
+        "$nvidia_kernel":fast:*) nvidia_level=plain nvidia_failures=0 ;;
+        "$nvidia_kernel":plain:*|"$nvidia_kernel":off:*) nvidia_level=off nvidia_failures=0 ;;
+        *) nvidia_level=fast nvidia_failures=0 ;;
+    esac
+    [ "$nvidia_level" = off ] || nvidia_failures=$((nvidia_failures + 1))
+    # Not written, not tried: nothing would stop a third time.
+    printf '%s %s %s\n' "$nvidia_kernel" "$nvidia_level" "$nvidia_failures" 2>/dev/null >"$NVIDIA_STATE" || return 0
+    sync 2>/dev/null || true
+    case "$nvidia_level" in
+        off) say_err 'OrdaX: placa NVIDIA sem o driver proprio: ele falhou neste computador.'; return 0 ;;
+        fast) nvidia_clock=config=NvClkMode=auto ;;
+        *) nvidia_clock="" ;;
+    esac
+    # In the background: a driver stuck in the card cannot be stopped, only left behind.
+    rm -f "$NVIDIA_LOADED" 2>/dev/null || true
+    ( "$MODPROBE_BIN" nouveau ${nvidia_clock:+"$nvidia_clock"} >/dev/null 2>&1; : >"$NVIDIA_LOADED" ) 2>/dev/null &
+    nvidia_waited=0
+    while [ ! -e "$NVIDIA_LOADED" ] && [ "$nvidia_waited" -lt "$NVIDIA_WAIT" ]; do
+        sleep 0.2 2>/dev/null || sleep 1
+        nvidia_waited=$((nvidia_waited + 1))
+    done
+    return 0
+}
+
 nouveau_requested() {
     case " $(cat "$CMDLINE_FILE" 2>/dev/null || true) " in
         *" ordax.nouveau=1 "*) return 0 ;;
@@ -317,11 +383,11 @@ initialize_optional_hardware() {
         case "$module" in
             amdgpu|radeon|nouveau)
                 [ "$gpu_gate_open" = 1 ] || continue
-                # The lean Surface runtime ships no Mesa driver for NVIDIA.
                 # This sweep runs beside the starting Surface: nouveau would
-                # take the screen from simpledrm under the compositor and
-                # leave a GPU nothing can render on. simpledrm keeps the
-                # firmware display working; ordax.nouveau=1 opts in.
+                # take the screen from simpledrm under the compositor. The
+                # cards it runs well got it before the splash
+                # (initialize_nvidia_display); for the others simpledrm keeps
+                # the firmware display working and ordax.nouveau=1 opts in.
                 [ "$module" != nouveau ] || nouveau_requested || continue
                 ;;
         esac
@@ -1057,6 +1123,7 @@ fi
 # The audio pair loads first (see initialize_audio_hardware): the
 # launcher tests /dev/snd once, at its first frame, so drivers that
 # arrive at the hardware-init points below are already too late.
+[ "$boot_pid" -ne 1 ] || initialize_nvidia_display
 initialize_audio_hardware
 # Restore the saved mixer levels (fail-soft, background). modprobe returns
 # before the card registers, so wait up to 10s for its control device.

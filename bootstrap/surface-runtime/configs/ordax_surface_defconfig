@@ -57,12 +57,15 @@ BR2_PACKAGE_MESA3D=y
 # Gallium i915 covers remaining supported older i915 devices. softpipe is
 # the universal fallback (any GPU, incl. AMD/NVIDIA hardware this lean
 # profile does not carry a native driver for); virgl serves the QEMU
-# proof (kernel DRM_VIRTIO_GPU=y already ships). AMD radeonsi and
-# nouveau moved to the full profile (see header).
+# proof (kernel DRM_VIRTIO_GPU=y already ships). nouveau draws the desktop
+# on NVIDIA cards (2026-12-31, the owner's PC has a GTX 750); the boot loads
+# its kernel half only for cards it can run (ordax-dev-init). AMD radeonsi
+# stays in the full profile (see header).
 BR2_PACKAGE_MESA3D_LLVM=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_I915=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_CROCUS=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS=y
+BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_NOUVEAU=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VIRGL=y
 BR2_PACKAGE_MESA3D_OPENGL_EGL=y

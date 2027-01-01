@@ -115,7 +115,11 @@ number, since both change the result.
 
 ### NVIDIA
 
-The lean Surface runtime ships no Mesa driver for NVIDIA, so the dev image keeps the firmware display (`simpledrm`) with the CPU compositor instead of loading `nouveau` beside the starting Surface. Expect one screen at the firmware resolution and no GPU acceleration. `ordax.nouveau=1` on the kernel command line loads `nouveau` for diagnosis only. Not physically proven.
+The Surface runtime ships the open Mesa driver (`nouveau`). `ordax-dev-init` loads its kernel half before the splash, only for the cards it runs at full clock without NVIDIA-signed firmware: Kepler and first Maxwell (GeForce GTX 600, 700, 745, 750), and only when the runtime in use lists the driver in `/usr/share/ordax/graphics-drivers`.
+
+`/state/ordax/nvidia-display` holds `<kernel> <level> <starts not yet proven>`. A start is proven when `system/supervisor` sees the desktop healthy. After two unproven starts in a row the next level is used: `fast` (highest clock, fixed), `plain` (the card's starting clock), `off` (firmware display, as before). A new kernel starts over; deleting the file does too.
+
+Other NVIDIA cards keep the firmware display (`simpledrm`): one screen at the firmware resolution, no GPU acceleration. `ordax.nouveau=1` on the kernel command line loads `nouveau` for them, for diagnosis only. Not physically proven.
 
 ### Rufus installation
 
