@@ -1,0 +1,30 @@
+name: Godot games
+
+# Fetches what the system pins (Godot's own player and the image of the Windows
+# programs) the way the computer does, and plays a small game of our own with it.
+on:
+  pull_request:
+    paths: ['bootstrap/godot-games/**', 'system/surface/runtime/godot_launch.py', 'system/surface/runtime/godot-player.json', 'system/surface/runtime/owner_games.py', 'system/surface/runtime/windows-engine.json', 'system/surface/runtime/windows_launch.py', 'system/surface/runtime/forge_launch.py', '.github/workflows/godot-games.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: debian:trixie
+      options: --privileged # the launcher mounts the image
+    steps:
+      - run: |
+          apt-get update -q
+          apt-get install -yq --no-install-recommends git ca-certificates python3 python3-pil xz-utils busybox cage foot grim pulseaudio fonts-dejavu-core procps >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: bash bootstrap/godot-games/smoke/prove_game.sh out/pictures
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: {name: game-pictures, path: out/pictures, retention-days: 7}

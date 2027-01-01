@@ -62,6 +62,7 @@ from overlay_placement import ExactPlacement  # type: ignore  # noqa: E402
 from owner_chrome import OwnerChrome  # type: ignore  # noqa: E402
 from owner_forge import OwnerForge  # type: ignore  # noqa: E402
 from owner_keys import VARIABLE as KEYS_VARIABLE, OwnerKeys  # type: ignore  # noqa: E402
+from owner_games import OwnerGames  # type: ignore  # noqa: E402
 from owner_windows import OwnerWindows  # type: ignore  # noqa: E402
 from owner_panel import OwnerPanels, checked_area
 from owner_remote_access import OwnerRemoteAccessWindow
@@ -458,6 +459,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.watched = False
         self.owner_chrome: OwnerChrome | None = None
         self.owner_windows: OwnerWindows | None = None
+        self.owner_games: OwnerGames | None = None
         self.account_portal_window = None
         self.find_active_tab_id: str | None = None
         self.find_query = ""
@@ -589,6 +591,10 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 tell=lambda state: self.emit_host_event({"type": "owner-windows.state", **state}),
                 later=lambda run: GLib.idle_add(lambda: run() and False), on_link=self.open_program_link)
             self.owner_windows.start()
+            self.owner_games = OwnerGames(
+                self.owner_panels, self.owner_windows,
+                tell=lambda state: self.emit_host_event({"type": "owner-games.state", **state}),
+                later=lambda run: GLib.idle_add(lambda: run() and False))
             self.ai_courier = AiCourier("/ordax/state", CourierPage(
                 lambda: self.external_context, lambda: self.placement, self.external_content.guard))
             self.ai_courier.start()
@@ -617,6 +623,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.owner_chrome.leave()
         elif name == OwnerWindows.NAME:
             self.owner_windows.leave()
+        elif name == OwnerGames.NAME:
+            self.owner_games.leave()
 
     def on_forge_key(self, key: str) -> None:
         """Volume, brightness and PrintScreen pressed while Forge has the keyboard."""
@@ -1170,6 +1178,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.emit_host_event({"type": "owner-forge.state", "ready": self.owner_forge.is_ready()})
             self.owner_chrome.announce()
             self.owner_windows.announce()
+            self.owner_games.announce()
             self.owner_forge.desktop_works()
             if not self.forge_start_asked:  # once per desktop, after it is usable
                 self.forge_start_asked = True
@@ -1458,6 +1467,15 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                     self.owner_windows.open_installed(payload["program"])
                 else:
                     self.owner_windows.request(payload["path"], agreed=command == "owner-windows.open")
+            elif command in ("owner-games.ask", "owner-games.open", "owner-games.show"):
+                if set(payload) != {"type"} | (set() if command == "owner-games.show" else {"path"}):
+                    raise ValueError("game command fields are invalid")
+                if self.owner_games is None:
+                    raise PermissionError("games are an Owner Development tool")
+                if command == "owner-games.show":
+                    self.owner_games.show()
+                else:
+                    self.owner_games.request(payload["path"], agreed=command == "owner-games.open")
             elif command == "owner-panel.place":
                 self.owner_panels.place(checked_area(payload))
             elif command == "owner-panel.hide":
@@ -1851,6 +1869,8 @@ def main() -> int:
         host.owner_chrome.stop()
     if host.owner_windows is not None:
         host.owner_windows.stop()
+    if host.owner_games is not None:
+        host.owner_games.stop()
     if host.surface_web_process_failed:
         return 4
     return 0

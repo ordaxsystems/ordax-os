@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   NATIVE_HOST_BRIDGE_READY_VALUE,
 } from "../system/adapters/native/host-bridge.mjs";
-import { mountOwnerToolShortcuts, needsChrome, withForge } from "../system/adapters/native/owner-tools.mjs";
+import { createWindowsPrograms, mountOwnerToolShortcuts, needsChrome, withForge } from "../system/adapters/native/owner-tools.mjs";
 
 function fixture(ready) {
   const children = [];
@@ -168,6 +168,27 @@ test("a Windows program has a button while it is open, and it brings the program
   assert.deepEqual(posted.at(-1), { type: "owner-panel.hide" });
   state(null);
   assert.equal(children[0].hidden, true);
+});
+
+test("a game made with Godot goes to its own part of the host, and has its own button", () => {
+  const { windowRef, children, posted, root } = fixture(true);
+  windowRef.document.querySelector ??= () => null;
+  const programs = createWindowsPrograms(windowRef);
+  const answers = [];
+  const release = programs.subscribe((answer) => answers.push(answer.text));
+  const host = (detail) => windowRef.dispatchEvent(new CustomEvent("ordax-browser-host", { detail }));
+  assert.deepEqual([programs.opens("/Downloads/Jogo.PCK"), programs.opens("/Downloads/a.stl")], [true, false]);
+  programs.ask("/Downloads/Jogo.PCK");
+  programs.open("/Downloads/Jogo.PCK");
+  programs.ask("/Downloads/a.exe");
+  const asked = posted.splice(0).filter(({ path }) => path).map(({ type }) => type);
+  assert.deepEqual(asked, ["owner-games.ask", "owner-games.open", "owner-windows.ask"]);
+  mountOwnerToolShortcuts(windowRef, root);
+  host({ type: "owner-games.state", open: "Jogo", path: "/Downloads/Jogo.PCK", text: "Abrindo", action: null });
+  assert.deepEqual([answers, children.length, children[0].title], [["Abrindo"], 1, "Jogo"]);
+  children[0].dispatchEvent(new Event("click"));
+  assert.deepEqual(posted.at(-1), { type: "owner-games.show" });
+  release();
 });
 
 test("the installed Windows programs the host announces are in the launcher, and one click opens each", () => {

@@ -2075,8 +2075,8 @@ prove_compositor() {
 }
 select_area_compositor() {
     [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
-    # The newer one lets Forge, Chrome and Windows programs take turns; the engine's own knows only Forge.
-    try_area_compositor compositor compositor.json sha256 forge,ordax-chrome,ordax-windows && return 0
+    # The newer one lets Forge, Chrome, Windows programs and games take turns; the engine's own knows only Forge.
+    try_area_compositor compositor compositor.json sha256 forge,ordax-chrome,ordax-windows,ordax-games && return 0
     try_area_compositor cage forge-engine.json cageSha256 forge || return 0
 }
 try_area_compositor() {

@@ -76,6 +76,50 @@
   não existem no Buildroot pinado e não são prometidos. Prova física da
   gravação continua pendente de hardware.
 
+## Jogos feitos no Godot (perfil do dono)
+
+Um jogo do Godot é um pacote `.pck`, igual em todos os sistemas, e um programa
+que o toca. "Abrir" num `.pck`, em Arquivos, toca o pacote com o programa
+oficial do Godot para Linux. O jogo é da pessoa: nenhum vem no OrdaX nem sai do
+disco dela.
+
+- **Por que não um Godot em musl:** os drivers do Mesa teriam de vir juntos, e o
+  runtime enxuto não tem Vulkan. A imagem glibc dos programas do Windows
+  (`bootstrap/windows-engine/`) já traz o Mesa mais novo, com OpenGL e Vulkan
+  para Intel, AMD e NVIDIA (nouveau e NVK), e já fica no disco de quem a usa.
+  Não há Godot compilado por nós para manter.
+- **O que é baixado, só depois do sim:** essa imagem, se faltar; 30 MB do arquivo
+  oficial de modelos de exportação do Godot (só os bytes do programa Linux); e a
+  `libwayland-cursor` do Debian. `system/surface/runtime/godot-player.json` fixa
+  os dois últimos pela impressão digital.
+- **Onde roda:** `godot_launch.py` usa o quarto de Forge, Chrome e Windows
+  (usuário comum, pacote só para leitura). O jogo vê a tela, o som, a rede, a
+  placa e os controles que já estavam ligados; nunca o teclado de outra janela
+  nem os arquivos da pessoa. O que ele salva fica em
+  `state/ordax/games/home-…`, pelo nome do pacote: uma versão nova com o mesmo
+  nome acha os jogos salvos.
+- **Desenho:** vale o modo que o jogo pede. Sem placa com Vulkan bom, ou depois
+  de uma falha com Vulkan naquele pacote, ele abre em OpenGL.
+- **Escolhas da pessoa:** um `jogo.cfg` ao lado de `jogo.pck`, no formato do
+  `override.cfg` do Godot, por exemplo
+  `[rendering]` e `renderer/rendering_method="forward_plus"`.
+- **Medida:** `state/ordax/games/game.log` diz o driver e a placa em uso e, uma
+  vez por segundo, os quadros por segundo.
+- **Prova:** `.github/workflows/godot-games.yml` baixa o que está fixado, como o
+  computador faz, e toca um jogo pequeno nosso em OpenGL e em Vulkan, com som,
+  **no processador**. Velocidade e placa real não são provadas por ela.
+
+Limites: só pacotes do Godot fixado (hoje 4.8); não abre jogo em C# nem com
+extensão nativa; um jogo por vez; controle ligado depois de abrir não aparece;
+Alt+F4 encerra na hora, sem o jogo salvar. O compositor ainda não prende o
+mouse na janela: em jogo que gira a câmera com o mouse, use tela cheia (F11).
+
+**Placa NVIDIA:** só Kepler e a primeira Maxwell (GTX 600, 700, 745 e 750) saem do
+relógio mínimo com o driver aberto; é o que `ordax-dev-init` pede. Mesmo assim,
+espere menos do que com o driver da NVIDIA, e meça antes de prometer. O driver
+da NVIDIA não entra: o módulo dele é fechado nessas placas e a série 580 é a
+última que as atende.
+
 ## Steam / Wine / Proton — caminho honesto
 
 Steam é userspace proprietário **glibc + 32-bit**; o runtime OrdaX é

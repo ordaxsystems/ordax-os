@@ -1,0 +1,16 @@
+{
+  "$schema": "ordax.godot-player/1",
+  "godot": "4.8",
+  "player": {
+    "url": "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz",
+    "offset": 818517778,
+    "bytes": 30271306,
+    "openBytes": 75827976,
+    "sha256": "b82e14a8372e07ac58abf333459175bbe2c156e2c66258390dcc7adb4900a535"
+  },
+  "cursor": {
+    "url": "https://snapshot.debian.org/archive/debian/20261215T000000Z/pool/main/w/wayland/libwayland-cursor0_1.23.1-3_amd64.deb",
+    "bytes": 11880,
+    "sha256": "26fccae2b1228744de0cad6c688550b8d13cd4e8d4ccf0cfdae015634ece673f"
+  }
+}
