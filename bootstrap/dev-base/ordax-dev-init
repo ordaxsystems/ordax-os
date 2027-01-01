@@ -300,17 +300,20 @@ initialize_audio_hardware() {
     load_optional_module snd_usb_audio
 }
 
-# Before the splash and the desktop, for the reason given below.
-initialize_intel_display() {
-    for intel_device in "$PCI_SYS_ROOT"/bus/pci/devices/*; do
-        intel_vendor="" intel_class=""
-        IFS= read -r intel_vendor 2>/dev/null <"$intel_device/vendor" || continue
-        [ "$intel_vendor" = 0x8086 ] && [ ! -e "$intel_device/driver" ] || continue
-        IFS= read -r intel_class 2>/dev/null <"$intel_device/class" || continue
-        case "$intel_class" in 0x03*) ;; *) continue ;; esac
-        bb timeout -k 1 15 "$MODPROBE_BIN" i915 >/dev/null 2>&1 ||
-            say_err 'OrdaX: video Intel sem o driver proprio; seguindo com o do firmware.'
-        return 0
+# Before the splash and the desktop: a driver that arrives later takes the
+# screen of the firmware from under the compositor. The card says which one it
+# wants; NVIDIA has its own rules, below.
+initialize_display_drivers() {
+    for display_device in "$PCI_SYS_ROOT"/bus/pci/devices/*; do
+        display_vendor="" display_class="" display_alias=""
+        IFS= read -r display_vendor 2>/dev/null <"$display_device/vendor" || continue
+        case "$display_vendor" in 0x8086|0x1002) ;; *) continue ;; esac
+        [ ! -e "$display_device/driver" ] || continue
+        IFS= read -r display_class 2>/dev/null <"$display_device/class" || continue
+        case "$display_class" in 0x03*) ;; *) continue ;; esac
+        IFS= read -r display_alias 2>/dev/null <"$display_device/modalias" || continue
+        bb timeout -k 1 15 "$MODPROBE_BIN" "$display_alias" >/dev/null 2>&1 ||
+            say_err 'OrdaX: placa de video sem o driver proprio; seguindo com o do firmware.'
     done
     return 0
 }
@@ -398,12 +401,12 @@ initialize_optional_hardware() {
         case "$module" in
             amdgpu|radeon|nouveau)
                 [ "$gpu_gate_open" = 1 ] || continue
-                # This sweep runs beside the starting Surface: nouveau would
-                # take the screen from simpledrm under the compositor. The
-                # cards it runs well got it before the splash
-                # (initialize_nvidia_display); for the others simpledrm keeps
+                # This sweep runs beside the starting Surface, too late to
+                # take the screen from simpledrm. The cards got their driver
+                # before the splash (initialize_display_drivers and
+                # initialize_nvidia_display); for the others simpledrm keeps
                 # the firmware display working and ordax.nouveau=1 opts in.
-                [ "$module" != nouveau ] || nouveau_requested || continue
+                [ "$module" = nouveau ] && nouveau_requested || continue
                 ;;
         esac
         load_optional_module "$module"
@@ -1166,7 +1169,7 @@ fi
 # The audio pair loads first (see initialize_audio_hardware): the
 # launcher tests /dev/snd once, at its first frame, so drivers that
 # arrive at the hardware-init points below are already too late.
-[ "$boot_pid" -ne 1 ] || initialize_intel_display
+[ "$boot_pid" -ne 1 ] || initialize_display_drivers
 [ "$boot_pid" -ne 1 ] || initialize_nvidia_display
 initialize_audio_hardware
 # Restore the saved mixer levels (fail-soft, background). modprobe returns

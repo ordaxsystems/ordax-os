@@ -16,14 +16,11 @@ The gate has the network coldplug's shape (ordax-network): a PCI
 display-class (0x03xxxx) device with no driver bound and a
 modalias to match against opens it. These tests extract the REAL
 functions from ordax-dev-init and run them under /bin/sh with a
-fabricated sysfs and a logging modprobe stub. They pin: a present
-unbound display GPU (VGA class or 3D-controller class) is
-attempted exactly as today, no/unbound-less/modalias-less/
-non-display PCI hardware skips exactly the three GPU modules
-while the other fifteen entries load in order, the attempt count
-(and with a sleeping stub, the sweep time) drops when the gate is
-closed, and the leg's form -- the literal list, its mirror with
-the stable init, the trailing timing stamp -- is unchanged.
+fabricated sysfs and a logging modprobe stub. They pin: the sweep
+never loads a display driver under the running Surface (only
+ordax.nouveau=1 asks for one), the other fifteen entries load in
+order, and the leg's form -- the literal list, its mirror with the
+stable init, the trailing timing stamp -- is unchanged.
 """
 
 from __future__ import annotations
@@ -32,7 +29,6 @@ import os
 import re
 import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -53,10 +49,11 @@ FULL_LIST = (
     "hid_sony hid_microsoft hidp uinput uhid"
 ).split()
 GPU_MODULES = ["amdgpu", "radeon", "nouveau"]
-# nouveau additionally needs ordax.nouveau=1 here: the cards it runs well
-# got it before the splash (tests/test_nvidia_display.py).
-OPEN_GATE_LIST = [name for name in FULL_LIST if name != "nouveau"]
 BLIND_LIST = [name for name in FULL_LIST if name not in GPU_MODULES]
+# Too late to take the screen: the cards got their driver before the splash
+# (tests/test_display_drivers.py, tests/test_nvidia_display.py). Only an
+# explicit ordax.nouveau=1 still loads one here.
+REQUESTED_LIST = [name for name in FULL_LIST if name not in ("amdgpu", "radeon")]
 
 
 def shell_function(path: Path, name: str) -> str:
@@ -145,12 +142,12 @@ class PciGpuGateTest(unittest.TestCase):
         )
         return self.calls()
 
-    def test_amd_display_gpu_unbound_attempts_everything(self):
+    def test_amd_display_gpu_is_never_loaded_under_the_surface(self):
         self.add_pci_device(
             "0000:01:00.0", "0x030000",
             "pci:v00001002d000067DFsv00001043sd000005CDbc03sc00i00",
         )
-        self.assertEqual(self.run_sweep(), OPEN_GATE_LIST)
+        self.assertEqual(self.run_sweep(), BLIND_LIST)
 
     def test_nvidia_keeps_simpledrm_unless_nouveau_is_requested(self):
         self.add_pci_device(
@@ -159,12 +156,12 @@ class PciGpuGateTest(unittest.TestCase):
         )
         # The 3D-controller subclass (0x0302xx) is display class
         # too: discrete NVIDIA parts report it, not VGA.
-        self.assertEqual(self.run_sweep(), OPEN_GATE_LIST)
+        self.assertEqual(self.run_sweep(), BLIND_LIST)
         self.seq.unlink()
         self.stamps.unlink()
         cmdline = Path(self._tmp.name) / "cmdline"
         cmdline.write_text("quiet ordax.nouveau=1\n", encoding="utf-8")
-        self.assertEqual(self.run_sweep(), FULL_LIST)
+        self.assertEqual(self.run_sweep(), REQUESTED_LIST)
 
     def test_no_pci_devices_skips_gpus_keeps_blind_sweep(self):
         calls = self.run_sweep()
@@ -211,31 +208,6 @@ class PciGpuGateTest(unittest.TestCase):
         result = self.run_sh(
             "pci_display_gpu_present\nprintf 'rc=%s\\n' \"$?\"\n")
         self.assertIn("rc=0", result.stdout)
-
-    def test_closed_gate_drops_attempts_and_time(self):
-        # Attempts are the provable half: 17 modprobes with the
-        # gate open, 15 with it closed. With a stub that sleeps
-        # per call the sweep time falls with them (coarse margin:
-        # the expected saving is 2 x 0.3s).
-        open_start = time.monotonic()
-        self.add_pci_device(
-            "0000:01:00.0", "0x030000",
-            "pci:v00001002d000067DFsv00001043sd000005CDbc03sc00i00",
-        )
-        self.assertEqual(
-            self.run_sweep({"MODPROBE_STUB_SLEEP": "0.3"}), OPEN_GATE_LIST)
-        open_elapsed = time.monotonic() - open_start
-        self.seq.unlink()
-        self.stamps.unlink()
-        for child in self.devices.iterdir():
-            for entry in child.iterdir():
-                entry.unlink() if entry.is_file() else entry.rmdir()
-            child.rmdir()
-        closed_start = time.monotonic()
-        self.assertEqual(
-            self.run_sweep({"MODPROBE_STUB_SLEEP": "0.3"}), BLIND_LIST)
-        closed_elapsed = time.monotonic() - closed_start
-        self.assertGreater(open_elapsed - closed_elapsed, 0.4)
 
 
 class PciGpuGateSourceTest(unittest.TestCase):
