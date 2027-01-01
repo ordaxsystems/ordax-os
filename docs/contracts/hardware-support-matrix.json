@@ -69,7 +69,7 @@
       "kernel_requirements": [
         "CONFIG_DRM=y",
         "CONFIG_DRM_SIMPLEDRM=y",
-        "CONFIG_DRM_I915=y"
+        "CONFIG_DRM_I915=m"
       ],
       "claim_limit": "No generic Intel GPU family support is claimed until additional physical models are tested."
     },
@@ -407,7 +407,7 @@
       "source_status": "implemented-userspace-physical-pending",
       "physical_status": "pending",
       "kernel_requirements": [
-        "CONFIG_DRM_I915=y",
+        "CONFIG_DRM_I915=m",
         "CONFIG_DRM_AMDGPU=m"
       ],
       "claim_limit": "Mesa RADV/lavapipe selected; ANV (Intel Vulkan) needs glibc in pinned Buildroot and is not in the musl runtime, so Intel Vulkan is lavapipe software only. Physical proof pending. NVIDIA Vulkan (NVK) has no pinned Buildroot symbol."

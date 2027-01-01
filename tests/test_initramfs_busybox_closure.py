@@ -273,7 +273,7 @@ DEV_INIT_S2_FUNCTIONS = (
     "initialize_hardware", "local_checkout_bootable",
     "launch_hardware_init", "await_hardware_ready",
     "pci_display_gpu_present",
-    "nvidia_card", "initialize_nvidia_display",
+    "initialize_intel_display", "nvidia_card", "initialize_nvidia_display",
     "start_local_surface",
 )
 # Per-function fail-soft exemptions for the S2 command audit: same
@@ -299,6 +299,7 @@ DEV_INIT_S2_EXEMPTIONS = {
     # read builtin; no external command.
     "pci_display_gpu_present": {},
     # Same sysfs scan, builtins only.
+    "initialize_intel_display": {},
     "nvidia_card": {},
     # modprobe is a path call in the background, waited with a limit.
     "initialize_nvidia_display": {
@@ -348,6 +349,9 @@ DEV_INIT_S2_EXEMPTIONS = {
 # justification for timeout's entry in DEV_INIT_BASE_CONTEXT_BB,
 # which the file-level invoked-applets test subtracts.)
 DEV_INIT_S2_BB_EXEMPTIONS = {
+    "initialize_intel_display": {
+        "timeout": "`|| say_err` on the same call: the display of the firmware stays",
+    },
     "load_optional_module": {
         # timeout is a Base-context applet (the Base pins
         # CONFIG_TIMEOUT in its portable-handoff fragment); this

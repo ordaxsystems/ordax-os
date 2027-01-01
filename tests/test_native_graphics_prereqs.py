@@ -44,8 +44,8 @@ class NativeGraphicsPrereqTests(unittest.TestCase):
         self.assertTrue(any("CONFIG_INPUT_EVDEV=y" in item for item in violations))
 
     def test_current_laptop_baseline_is_explicit_but_extensible(self):
-        self.assertIn("CONFIG_DRM_I915=y", MODULE.BASELINE_LAPTOP_PATHS)
-        self.assertNotIn("CONFIG_DRM_I915=y", MODULE.REQUIRED_GRAPHICS)
+        self.assertIn("CONFIG_DRM_I915=m", MODULE.BASELINE_LAPTOP_PATHS)
+        self.assertNotIn("CONFIG_DRM_I915=m", MODULE.REQUIRED_GRAPHICS)
         self.assertIn("CONFIG_I2C_HID=y", MODULE.BASELINE_LAPTOP_PATHS)
 
     def test_virtual_graphics_path_is_explicit_and_separate_from_physical_baseline(self):
