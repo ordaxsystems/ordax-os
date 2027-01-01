@@ -109,18 +109,18 @@ class IndependentPortableBootIntegrationTest(unittest.TestCase):
         self.assertIn('"$receipt_root/kernel-module-selection.json"', experiment)
         self.assertIn('"$receipt_root/firmware-coverage.json"', experiment)
         self.assertEqual(official.count("--base-profile"), 2)
-        self.assertEqual(official.count('--reuse-receipt "$work/metadata/independent-stable-component-reuse.json"'), 2)
+        self.assertEqual(official.count('--reuse-receipt "$work/metadata/independent-base-component-reuse.json"'), 2)
         self.assertEqual(official.count('proof_extra+=(--kernel-modules "$work/kernel/kernel-modules-$ORDAX_KERNEL_VERSION.tar")'), 2)
         portable_proof = (BASE / "portable_boot_proof.py").read_text()
         self.assertIn('source = ROOT / "bootstrap/independent-base/module_parity.py"', portable_proof)
         self.assertIn("module_policy.verify(", portable_proof)
         self.assertIn("module_policy.bind_base_provenance(", portable_proof)
         self.assertIn('"boot_kernel_modules_bound": kernel_binding is not None', (BASE / "portable_boot_proof.py").read_text())
-        self.assertIn("Restore verified Stable Buildroot component for official signed boot", official)
-        self.assertIn("Save verified Stable Buildroot component for signed Portable boot", official)
+        self.assertIn("Restore verified Buildroot component for official signed boot", official)
+        self.assertIn("Save verified Buildroot component for signed Portable boot", official)
         producer = (ROOT / ".github/workflows/independent-base-experiment.yml").read_text()
-        self.assertIn("Reuse canonical Buildroot sources and package downloads for Stable", official)
-        self.assertIn("Save canonical Buildroot downloads after Stable cache miss", official)
+        self.assertIn("Reuse canonical Buildroot sources and package downloads", official)
+        self.assertIn("Save canonical Buildroot downloads after cache miss", official)
         self.assertEqual(sum(line.strip() == 'path: ${{ runner.temp }}/ordax-independent-cache' for line in official.splitlines()), 2)
         self.assertEqual(sum(line.strip() == 'path: ${{ runner.temp }}/ordax-independent-cache' for line in producer.splitlines()), 2)
         self.assertIn('buildroot_cache="$RUNNER_TEMP/ordax-independent-cache"', official)
@@ -129,10 +129,16 @@ class IndependentPortableBootIntegrationTest(unittest.TestCase):
         source_key = "key: ordax-buildroot-download-v1-${{ runner.os }}-${{ hashFiles('bootstrap/independent-base/source.json', 'bootstrap/independent-base/configs/**', 'bootstrap/independent-base/patches/**') }}"
         stable_key_official = "key: ordax-portable-component-v2-${{ runner.os }}-${{ runner.arch }}-independent-base-stable-${{ steps.component-fingerprints.outputs.independent_base_stable }}-${{ steps.component-fingerprints.outputs.kernel }}-${{ hashFiles('bootstrap/kernel/module_archive.py', 'bootstrap/independent-base/module_parity.py', 'docs/contracts/hardware-support-matrix.json') }}"
         stable_key_producer = stable_key_official
+        minimal_key_producer = stable_key_producer.replace("-stable-", "-", 1).replace("independent_base_stable", "independent_base")
+        # One key for whichever profile runs: exactly the one its producer saves.
+        either_key_official = stable_key_producer.replace(
+            "-independent-base-stable-${{ steps.component-fingerprints.outputs.independent_base_stable }}-",
+            "-${{ inputs.independent_base_profile == 'stable-mvp' && format('independent-base-stable-{0}', steps.component-fingerprints.outputs.independent_base_stable) || format('independent-base-{0}', steps.component-fingerprints.outputs.independent_base) }}-")
         self.assertEqual(sum(line.strip() == source_key for line in official.splitlines()), 2)
         self.assertEqual(sum(line.strip() == source_key for line in producer.splitlines()), 2)
-        self.assertEqual(sum(line.strip() == stable_key_official for line in official.splitlines()), 2)
+        self.assertEqual(sum(line.strip() == either_key_official for line in official.splitlines()), 2)
         self.assertEqual(sum(line.strip() == stable_key_producer for line in producer.splitlines()), 2)
+        self.assertEqual(sum(line.strip() == minimal_key_producer for line in producer.splitlines()), 2)
         # Cache key AND archive path must match the independent Buildroot producer.
         cache_path = 'path: ${{ runner.temp }}/ordax-independent'
         self.assertEqual(sum(line.strip() == cache_path for line in official.splitlines()), 2)
@@ -142,10 +148,10 @@ class IndependentPortableBootIntegrationTest(unittest.TestCase):
         self.assertIn('printf \'ORDAX_INDEPENDENT_BASE_OUT=%s\\n\' "$base_out" >> "$GITHUB_ENV"', official)
         self.assertEqual(official.count('--base-out "${ORDAX_INDEPENDENT_BASE_OUT:?}"'), 2)
         self.assertNotIn('--base-out "$work/independent-base"', official)
-        self.assertIn("independent-base-stable-${{ steps.component-fingerprints.outputs.independent_base_stable }}", official)
-        self.assertIn("--component independent-base-stable", official)
-        self.assertIn("--receipt \"$work/metadata/independent-stable-component-reuse.json\"", official)
-        self.assertIn('if [ "$ORDAX_INDEPENDENT_BASE_PROFILE" != stable-mvp ] || [ "$ORDAX_STABLE_BASE_CACHE_HIT" != true ]; then', official)
+        self.assertIn('minimal) component=independent-base ;;', official)
+        self.assertIn('stable-mvp) component=independent-base-stable ;;', official)
+        self.assertIn("--receipt \"$work/metadata/independent-base-component-reuse.json\"", official)
+        self.assertIn('if [ "$ORDAX_BASE_CACHE_HIT" != true ]; then', official)
         # Caller may not elevate permissions required by the canonical
         # reusable workflow; without actions:read, startup creates no jobs.
         self.assertIn("permissions:\n  contents: read\n  actions: read", experimental)
@@ -161,7 +167,7 @@ class IndependentPortableBootIntegrationTest(unittest.TestCase):
         self.assertIn('INDEPENDENT_PORTABLE_PROFILES = ("minimal", "stable-mvp")', adapter)
         self.assertIn('if args.base_profile not in INDEPENDENT_PORTABLE_PROFILES:', adapter)
         self.assertIn('"base_profile": args.base_profile', adapter)
-        self.assertIn('if args.base_profile == "stable-mvp" and args.reuse_receipt is None:', adapter)
+        self.assertIn('if args.reuse_receipt is None:', adapter)
         self.assertIn('cache.verify_component(', adapter)
         self.assertIn('provided != confirmed', adapter)
         self.assertIn('"base_cache_reuse_verified": stable_binding is not None', adapter)
@@ -329,7 +335,8 @@ class IndependentPortableBootIntegrationTest(unittest.TestCase):
                 cache_hit=True, root=ROOT,
             )
             evidence_path = root / "independently-verified.json"
-            validated = bridge.verify_stable_cache_binding(
+            validated = bridge.verify_cache_binding(
+                    "independent-base-stable",
                 output, current, provenance, binding_path, evidence_path,
             )
             self.assertTrue(validated["reused"])
@@ -348,14 +355,16 @@ class IndependentPortableBootIntegrationTest(unittest.TestCase):
             forged["integration_source_commit"] = "3" * 40
             binding_path.write_text(json.dumps(forged) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(bridge.BaseError, "receipt differs"):
-                bridge.verify_stable_cache_binding(
+                bridge.verify_cache_binding(
+                    "independent-base-stable",
                     output, current, provenance, binding_path, root / "forgery.json")
             binding_path.write_text(original, encoding="utf-8")
 
             # A single mutated cached byte also invalidates the whole binding.
             (output / "rootfs.tar").write_bytes(b"tampered")
             with self.assertRaisesRegex(bridge.BaseError, "does not validate"):
-                bridge.verify_stable_cache_binding(
+                bridge.verify_cache_binding(
+                    "independent-base-stable",
                     output, current, provenance, binding_path, root / "tampered.json")
 
     def test_canonical_contract_and_physical_gate(self):

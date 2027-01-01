@@ -282,7 +282,6 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
         )[0]
         for marker in (
             'module_archive="$work/kernel/kernel-modules-$ORDAX_KERNEL_VERSION.tar"',
-            'base_out="$work/independent-base"',
             'base_out="$RUNNER_TEMP/ordax-independent"',
             'test -f "$module_archive"',
             'test ! -L "$module_archive"',
