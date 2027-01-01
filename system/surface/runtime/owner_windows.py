@@ -23,7 +23,7 @@ import sys
 import threading
 
 from owner_forge import RUNTIME_ROOT, URL_START, ForgePanel, Parts, engine_name
-from windows_programs import Program, Refused, check_installer, check_program, installed
+from windows_programs import Program, Refused, check_installer, check_program, installed, opens
 
 PIN = Path(__file__).with_name("windows-engine.json")
 LAUNCHER = Path(__file__).with_name("windows_launch.py")
@@ -92,6 +92,7 @@ class OwnerWindows:
         self.preparing = None  # C: being made ready for the engine
         self.stopped = threading.Event()
         self.programs: list[Program] = []
+        self.opens: dict[str, Program] = {}  # by the ending of the file
 
     def start(self) -> None:
         if self.engine is not None:
@@ -125,10 +126,12 @@ class OwnerWindows:
 
     def _look(self) -> None:
         """What is installed; read from the disk away from the desktop's own thread."""
-        programs = installed(self.engine.state / "home", self.files / SHARED)
+        home = self.engine.state / "home"
+        programs = installed(home, self.files / SHARED)
+        openers = opens(home, programs)
 
         def finish() -> None:
-            self.programs = programs
+            self.programs, self.opens = programs, openers
             self.announce()
         self.later(finish)
 
@@ -137,18 +140,19 @@ class OwnerWindows:
         the answer about one file, for Files, or about an installed program (no path)."""
         self.tell({"open": self.title if self.is_open() else None, "path": path, "text": text, "action": action,
                    "programs": [{"id": program.id, "name": program.name, "removes": program.removes}
-                                for program in self.programs]})
+                                for program in self.programs], "opens": sorted(self.opens)})
 
     def is_open(self) -> bool:
         return self.process is not None and self.process.poll() is None
 
     def find(self, path: object) -> Path:
         """A real file among the owner's; never through a link."""
-        if not isinstance(path, str) or not path.startswith("/") or "\0" in path or not path.lower().endswith((".exe", ".msi")):
+        if not isinstance(path, str) or not path.startswith("/") or "\0" in path \
+                or not path.lower().endswith((".exe", ".msi", *self.opens)):
             raise ValueError("the path of the Windows program is invalid")
         place = self.files / path[1:]
         if place.resolve() != place or not place.is_relative_to(self.files) or not place.is_file():
-            raise Refused("O OrdaX só abre programas que estão nas suas pastas. Copie este para Downloads e abra de lá.")
+            raise Refused("Os programas do Windows só alcançam as suas pastas. Copie este arquivo para Downloads e abra de lá.")
         return place
 
     def request(self, path: object, agreed: bool) -> None:
@@ -156,7 +160,8 @@ class OwnerWindows:
         a download is asked about."""
         def answer() -> tuple[str, str | None]:
             place = self.find(path)
-            (check_installer if place.suffix.lower() == ".msi" else check_program)(place)
+            if place.suffix.lower() not in self.opens:
+                (check_installer if place.suffix.lower() == ".msi" else check_program)(place)
             question = self.offer()
             return question if question and not agreed else (self.accept(place, path), None)
         self.answer(path, answer)
@@ -208,7 +213,12 @@ class OwnerWindows:
         """After the owner agreed: fetches what is missing or starts the program."""
         if not self.engine.has_engine():
             return self.fetch(path)
-        self._launch(place.stem, path, f"{HOST_FILES}/{place.relative_to(self.files)}")
+        seen = f"{HOST_FILES}/{place.relative_to(self.files)}"
+        program = self.opens.get(place.suffix.lower())
+        if program is not None:
+            self._launch(program.name, path, program.target, f"--document={seen}", *program.arguments)
+            return f"Abrindo no {program.name}… Ele só lê este arquivo; o que você salvar fica em “{SHARED}”."
+        self._launch(place.stem, path, seen)
         return ("Abrindo… O OrdaX não verifica programas do Windows: se você não confia em quem fez este, feche-o. "
                 f"Ele pode usar a internet e só grava em “{SHARED}”.")
 

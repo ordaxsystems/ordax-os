@@ -1,4 +1,5 @@
-"""What a Windows program is, and which ones are installed in the Windows disk.
+"""What a Windows program is, which ones are installed in the Windows disk and
+which files each one opens.
 
 Installers say where a program is with shortcuts (.lnk) in the Start Menu and on
 the Desktop. They are read here without Wine. Untrusted programs wrote them and
@@ -30,6 +31,16 @@ UNICODE = 1 << 7
 ANSI = "cp1252"  # what Wine writes with Portuguese
 _MACHINES = {0x014C: "32", 0x8664: "64"}
 _REMOVES = re.compile(r"unins|desinstal", re.IGNORECASE)
+# The registry, as Wine keeps it: text, with the kinds of file under Classes.
+REGISTRIES = ("system.reg", "user.reg")  # the second one is the person's and wins
+MOST_REGISTRY = 64 << 20
+_CLASS = re.compile(r"\[Software\\\\Classes\\\\(.+?)\]")
+_OPEN = "\\shell\\open\\command"
+_ESCAPE = re.compile(r"\\(x[0-9a-f]{1,4}|.)")
+_ENDING = re.compile(r"\.[a-z0-9_-]{1,16}")
+# Opening one of these is running it: never as a document.
+_RUNS = {".exe", ".msi", ".com", ".bat", ".cmd", ".scr", ".pif", ".lnk", ".url", ".reg", ".js", ".jse", ".vbs", ".vbe", ".wsf", ".hta",
+         ".cpl", ".dll", ".inf", ".ps1", ".jar"}
 _PIECES = re.compile(r'\\*"|\\+|[ \t]+|[^\\" \t]+')
 
 
@@ -259,3 +270,56 @@ def installed(home: Path, shared: Path) -> list[Program]:
         for folder in opened:
             os.close(folder)
     return sorted(found.values(), key=lambda program: program.name.lower())[:MOST_PROGRAMS]
+
+
+def _classes(lines: Iterator[str]) -> Iterator[tuple[str, str]]:
+    """Each class of files with its unnamed value."""
+    name = None
+    for line in lines:
+        if line.startswith("["):
+            found = _CLASS.match(line)
+            name = _plain(found[1]) if found else None
+        elif name is not None and line.startswith('@="'):
+            yield name, _plain(line.rstrip()[3:-1])
+
+
+def _plain(text: str) -> str:
+    return _ESCAPE.sub(lambda found: chr(int(found[1][1:], 16)) if len(found[1]) > 1 else found[1], text)
+
+
+def opens(home: Path, programs: list[Program]) -> dict[str, Program]:
+    """For each ending (".stl") the installed program that said it opens it, with
+    "%1" among its arguments for the file."""
+    kinds: dict[str, str] = {}
+    commands: dict[str, str] = {}
+    for registry in REGISTRIES:
+        try:
+            top = os.open(home, FOLDER | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                file, _names = _reach(top, [DISK[0], registry], FILE)
+            finally:
+                os.close(top)
+            with open(file, encoding="utf-8", errors="replace") as lines:
+                about = os.fstat(file)
+                if not stat.S_ISREG(about.st_mode) or about.st_size > MOST_REGISTRY:
+                    continue
+                for name, value in _classes(lines):
+                    name = name.lower()
+                    if name.endswith(_OPEN):
+                        commands[name[:-len(_OPEN)]] = value
+                    elif _ENDING.fullmatch(name) and name not in _RUNS:
+                        kinds[name] = value.lower()
+        except (OSError, ValueError):
+            continue  # nothing was installed yet
+    known = {program.target.lower(): program for program in programs if not program.removes}
+    found = {}
+    for ending, kind in kinds.items():
+        target, *arguments = split_arguments(commands.get(kind, "")) or ("",)
+        program = known.get(target.lower())
+        if program is None:
+            continue
+        arguments = [re.sub("%[lLvV]", "%1", one) for one in arguments if one != "%*"]
+        if not any("%1" in one for one in arguments):
+            arguments.append("%1")
+        found[ending] = program._replace(arguments=tuple(arguments))
+    return found

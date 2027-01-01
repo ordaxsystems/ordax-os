@@ -108,6 +108,12 @@ Prova|Prova|--menu "um dois"
 Prova na mesa|Prova|--mesa
 Prova MSI|Prova MSI|--msi
 NAMES
+# A file of the owner's for an installed program: seen alone, and only to be read.
+echo 1 >"$W/files/Downloads/Uma peca.stl"; chmod 600 "$W/files/Downloads/Uma peca.stl"
+found=$(listed Prova); mapfile -t program <<<"$found"
+rm "$shared/prova.txt"; launch document "${program[0]}" "--document=$W/files/Downloads/Uma peca.stl" "%1"
+cat "$shared/prova.txt"
+grep -qF 'line="Z:\app\Uma peca.stl"' "$shared/prova.txt"
 # Asked to stop, it takes everything of Wine with it.
 python3 -I "$LAUNCH" "$IMAGE" "$W/state/home" "$shared" "$W/run" /usr/share/fonts "$W/files/Downloads/prova64.exe" \
     >"$W/stopped.log" 2>&1 & APP=$!

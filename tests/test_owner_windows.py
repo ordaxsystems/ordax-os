@@ -202,7 +202,7 @@ class OwnerWindowsTests(unittest.TestCase):
         outside.write_bytes(program())
         (self.files / "Downloads/link.exe").symlink_to(outside)
         for path in ("/Downloads/link.exe", "/../fora.exe", "/Downloads/nada.exe"):
-            self.assertIn("nas suas pastas", self.ask(windows, path, True)[0])
+            self.assertIn("as suas pastas", self.ask(windows, path, True)[0])
         for path in ("/etc/passwd", "Downloads/jogo.exe", None, 3):
             with self.assertRaises(ValueError):
                 windows.request(path, True)
@@ -254,6 +254,22 @@ class OwnerWindowsTests(unittest.TestCase):
         self.turn()
         self.assertEqual((self.told[-1]["open"], self.told[-1]["text"]), (None, ""))
         self.assertEqual(len(self.commands), 2)
+
+    def test_a_file_opens_in_the_program_that_says_it_does(self):
+        Disk(self.folder / "state/home").install("Prova")
+        (self.folder / "state/home/windows/system.reg").write_text(REGISTRY, encoding="ascii")
+        (self.files / "Downloads/obra.PECA").write_text("x")
+        windows = self.windows()
+        windows.engine.engine.write_bytes(DATA)
+        with self.assertRaises(ValueError):
+            windows.find("/Downloads/obra.PECA")
+        windows._look()
+        self.turn()
+        self.assertEqual(self.told[-1]["opens"], [".outra", ".peca"])
+        self.assertIn("Abrindo no Prova", self.ask(windows, "/Downloads/obra.PECA")[0])
+        self.assertEqual(self.commands[0][-3:], ["C:\\Program Files\\Prova\\prova.exe",
+                                                 "--document=/state/ordax/home/Downloads/obra.PECA", "%1"])
+        self.assertEqual(self.told[-1]["open"], "Prova")
 
     def test_what_is_not_on_the_list_never_starts(self):
         windows = self.ready()
@@ -319,6 +335,24 @@ class InstalledTests(unittest.TestCase):
         self.shared = self.folder / "shared"
         self.shared.mkdir()
         self.disk = Disk(self.folder / "home")
+
+    def found(self) -> dict:
+        home = self.folder / "home"
+        return {ending: program.arguments for ending, program in
+                windows_programs.opens(home, windows_programs.installed(home, self.shared)).items()}
+
+    def test_what_an_installed_program_says_it_opens(self):
+        self.assertEqual(self.found(), {})
+        self.disk.install("Prova")
+        self.assertEqual(self.found(), {})
+        registry = self.folder / "home/windows/system.reg"
+        registry.write_text(REGISTRY, encoding="ascii")
+        self.assertEqual(self.found(), {".peca": ("%1",), ".outra": ("-abre", "%1")})
+        (self.folder / "home/windows/user.reg").write_text(REGISTRY.replace('\\.outra] 1798755948\n@="outra.file"', '\\.outra] 1\n@="txtfile"'))
+        self.assertEqual(self.found(), {".peca": ("%1",)})
+        registry.unlink()
+        os.mkfifo(registry)  # never waited for
+        self.assertEqual(self.found(), {".peca": ("%1",)})
 
     def names(self) -> list[str]:
         return [one.name for one in windows_programs.installed(self.folder / "home", self.shared)]
@@ -401,7 +435,40 @@ class InstalledTests(unittest.TestCase):
             self.assertEqual(windows_programs.split_arguments(line), expected)
 
 
+REGISTRY = r'''WINE REGISTRY Version 2
+;; All keys relative to \\Machine
+
+[Software\\Classes\\.peca] 1798755948
+#time=1dd9975e3008bde
+@="peca.file"
+
+[Software\\Classes\\.bat] 1798755948
+@="peca.file"
+
+[Software\\Classes\\.txt] 1798755948
+@="txtfile"
+
+[Software\\Classes\\.outra] 1798755948
+@="outra.file"
+
+[Software\\Classes\\outra.file\\shell\\open\\command] 1798755948
+@="\"C:\\Program Files\\Prova\\prova.exe\" -abre"
+
+[Software\\Classes\\peca.file\\shell\\open\\command] 1798755948
+@="\"c:\\program files\\prova\\PROVA.exe\" \"%1\""
+
+[Software\\Classes\\txtfile\\shell\\open\\command] 1798755948
+@="C:\\windows\\system32\\notepad.exe %1"
+'''
+
+
 class LaunchTests(unittest.TestCase):
+    def test_a_document_has_its_place_in_the_room(self):
+        shared = "/state/ordax/home/Documentos/Programas do Windows"
+        for path, place in (("/state/ordax/home/Downloads/Peça 1.stl", "Z:\\app\\Peça 1.stl"),
+                            (f"{shared}/obra/a.stl", "Z:\\home\\ordax\\Downloads\\obra\\a.stl")):
+            self.assertEqual(windows_launch.place_of(path, shared), place)
+
     def test_a_loose_program_does_not_bring_its_neighbours(self):
         self.assertTrue(windows_launch.is_loose("/state/ordax/home/Downloads/jogo.exe"))
         self.assertFalse(windows_launch.is_loose("/state/ordax/home/Downloads/Jogo/jogo.exe"))

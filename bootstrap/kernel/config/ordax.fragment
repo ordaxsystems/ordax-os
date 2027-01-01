@@ -61,6 +61,12 @@ CONFIG_POWER_SUPPLY_HWMON=y
 # HIBERNATION depends on SWAP (Linux 6.6 kernel/power/Kconfig).
 CONFIG_SWAP=y
 CONFIG_HIBERNATION=y
+# Compressed swap in memory (storage-architecture.json: "default": "zram").
+# Built in: dev-init sets it up before any desktop starts. LZ4 is the one a
+# slow processor hardly notices.
+CONFIG_CRYPTO_LZ4=y
+CONFIG_ZRAM=y
+CONFIG_ZRAM_DEF_COMP_LZ4=y
 CONFIG_X86_LOCAL_APIC=y
 CONFIG_X86_IO_APIC=y
 CONFIG_HPET=y
