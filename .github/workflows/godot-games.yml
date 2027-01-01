@@ -24,11 +24,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: | # TEMPORARY
-          cd /tmp; apt-get download libwayland-cursor0; sha256sum libwayland-cursor0*; stat -c '%n %s' libwayland-cursor0*
-          python3 -c "
-          import urllib.request,hashlib
-          d=urllib.request.urlopen('https://snapshot.debian.org/archive/debian/20261215T000000Z/pool/main/w/wayland/libwayland-cursor0_1.23.1-3_amd64.deb').read();print('snapshot',len(d),hashlib.sha256(d).hexdigest())"
       - run: bash bootstrap/godot-games/smoke/prove_game.sh out/pictures
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
