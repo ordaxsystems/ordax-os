@@ -145,7 +145,7 @@ from owner_calendar_contacts import (
     apply_action as apply_calendar_contacts_action,
 )
 from owner_apps import OwnerApps, OwnerAppsError
-from owner_devtools import OwnerDevtoolsError, dispatch_owner_devtools
+from owner_devtools import OwnerDevtoolsError, dispatch_owner_devtools, resume_owner_ssh_server
 from secure_boot_status import secure_boot_status
 from owner_devices import (installer_plan, owner_devices, print_file, print_text, printer_add,
                            printer_cancel, printer_discover, printer_jobs,
@@ -929,6 +929,15 @@ def start_owner_routines_thread(server, *, interval_seconds=30):
     thread = threading.Thread(target=loop, name="ordax-routines", daemon=True)
     thread.start()
     return thread
+
+
+def start_owner_ssh_server(server):
+    """Back on if the owner left it on; for every host that serves the desktop."""
+    threading.Thread(target=resume_owner_ssh_server, kwargs={
+        "checkout_roots": OWNER_CHECKOUT_ROOTS, "state_roots": OWNER_STATE_ROOTS,
+        "local_install_root": server.component_slot_root}, name="ordax-ssh", daemon=True).start()
+
+
 def _terminal_env(cwd, install_root):
     """Session environment for the owner's shell, not the host's raw env.
 
@@ -9374,6 +9383,7 @@ def main() -> int:
         account_gateway_origin=args.account_gateway_origin,
     )
     start_owner_routines_thread(server)
+    start_owner_ssh_server(server)
     telemetry_started = start_telemetry_heartbeat(args.telemetry_config)
     print(
         "ordax-native-host: serving %s on %s:%d; user root=%s; power actions=%s; recovery-generation=%d; telemetry=%s"

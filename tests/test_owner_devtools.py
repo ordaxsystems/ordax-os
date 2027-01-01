@@ -578,6 +578,49 @@ class OwnerDevtoolsTest(unittest.TestCase):
         self.assertFalse(
             tools.dispatch("ssh.status", {})["server"]["running"])
 
+    def test_ssh_server_comes_back_only_if_it_was_left_on(self):
+        server = {"sshd": (
+            'cfg=""; prev=""\n'
+            'for a in "$@"; do [ "$prev" = "-f" ] && cfg="$a"; prev="$a"; done\n'
+            'sed -n "s/^Port //p" "$cfg" > "$(dirname "$cfg")/port"\n'
+            'echo $$ > "$(sed -n "s/^PidFile //p" "$cfg")"; exec sleep 30\n'
+        )}
+        tools = self._fake_tools(server)
+        self.assertIsNone(tools.ssh_server_resume())
+        started = tools.dispatch("ssh.server.start", {})
+        # Reachable: a port the inbound firewall lets through.
+        firewall = (ROOT / "bootstrap/dev-base/ordax-network").read_text(encoding="utf-8")
+        self.assertIn("--dport 17642:17661 -j ACCEPT", firewall)
+        self.assertIn(started["port"], range(17642, 17662))
+        # Still there when only the host restarted: one server.
+        self.assertEqual(tools.ssh_server_resume()["reason"], "ssh-server-already-running")
+        # The computer went off.
+        os.kill(started["pid"], 9)
+        os.waitpid(started["pid"], 0)
+        # The number the server had belongs to another program now.
+        other = subprocess.run(["sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!"], capture_output=True, text=True).stdout.strip()
+        self.addCleanup(os.kill, int(other), 9)
+        (tools.ssh_dir / "server.pid").write_text(other)
+        back = self._fake_tools(server).ssh_server_resume()
+        self.assertTrue(back["running"])
+        self.assertEqual(back["port"], started["port"])
+        self.assertTrue(tools.dispatch("ssh.server.stop", {})["stopped"])
+        self.assertIsNone(tools.ssh_server_resume())
+
+    def test_every_host_that_serves_the_desktop_brings_it_back(self):
+        # The notebook runs the second one: started only by the first, the
+        # server never came back.
+        for host in ("native_host_server.py", "native_app_data_runtime.py"):
+            text = (ROOT / "system/surface/runtime" / host).read_text(encoding="utf-8")
+            self.assertLess(text.index("\n    start_owner_ssh_server(server)\n"), text.rindex("serve_forever("), host)
+
+    def test_ssh_server_resume_ignores_what_it_cannot_read(self):
+        tools = self._fake_tools({"sshd": "exit 1\n"})
+        tools.ssh_dir.mkdir(parents=True)
+        for text in ("", "[]", "{}", '{"port": "x", "bind": "0.0.0.0"}'):
+            (tools.ssh_dir / "server.json").write_text(text)
+            self.assertIsNone(tools.ssh_server_resume())
+
     def test_vm_image_format_real_and_stop_honest(self):
         tools = self._fake_tools({"qemu-system-x86_64": (
             'echo "$@" > "$QEMU_ARGS"\n'

@@ -60,6 +60,9 @@ _PACKAGE_RE = re.compile(
     r"^(@[a-z0-9][a-z0-9._-]*/)?[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
     r"(\[[A-Za-z0-9,._-]+\])?(==[A-Za-z0-9.!+*_-]+)?$")
 _PORT_MAP_RE = re.compile(r"^\d{1,5}:\d{1,5}(/(tcp|udp))?$")
+# One of the doors the inbound firewall leaves open (ordax-network: 17642 to
+# 17661). Sharing takes them from the other end.
+SSH_PORT = 17659
 _PUBKEY_RE = re.compile(
     r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|"
     r"ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh\.com|"
@@ -1324,6 +1327,20 @@ class OwnerDevtools:
     def _ssh_pidfile(self) -> Path:
         return self.ssh_dir / "server.pid"
 
+    @property
+    def _ssh_wanted(self) -> Path:
+        """Where the owner's last word is kept: there while the server is
+        turned on, with the port and address it was turned on with."""
+        return self.ssh_dir / "server.json"
+
+    def ssh_server_resume(self):
+        """At the start of the system: back on when the owner left it on."""
+        try:
+            wanted = json.loads(self._ssh_wanted.read_text("utf-8"))
+            return self.ssh_server_start({"port": wanted["port"], "bind": wanted["bind"]})
+        except (OSError, ValueError, KeyError, TypeError, OwnerDevtoolsError):
+            return None
+
     def _authorized_keys_path(self) -> Path:
         return self.ssh_dir / "authorized_keys"
 
@@ -1435,7 +1452,7 @@ class OwnerDevtools:
             }
         name = self._str(payload, "name", max_len=128)
         if not _NAME_RE.fullmatch(name) or name in {
-            "hostkey", "authorized_keys", "known_hosts", "server",
+            "hostkey", "authorized_keys", "known_hosts", "server", "server.json",
             "sshd_config", "sshd.log", "server.log", "server.pid",
         } or name.endswith(".pub"):
             _fail("ssh-key-name-invalid")
@@ -1538,10 +1555,11 @@ class OwnerDevtools:
                 "detail": "dropbear/sshd não encontrado no PATH",
                 "passwordAuth": "off",
             }
-        if self._pid_alive(self._ssh_pidfile):
+        # Not just any process with that number: after a restart it may be another.
+        if self._ssh_pid() is not None:
             return {"ok": False, "reason": "ssh-server-already-running",
                     "binary": server_name, "passwordAuth": "off"}
-        port = payload.get("port", 2222)
+        port = payload.get("port", SSH_PORT)
         if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
             _fail("ssh-port-invalid")
         bind = payload.get("bind", "0.0.0.0")
@@ -1610,6 +1628,7 @@ class OwnerDevtools:
                     "passwordAuth": "off"}
         if server_name == "dropbear":
             self._ssh_pidfile.write_text(str(proc.pid))
+        self._atomic_write(self._ssh_wanted, json.dumps({"port": port, "bind": bind}).encode(), 0o600)
         authorized = len(self._read_authorized_keys())
         result = {"binary": server_name, "running": True, "pid": proc.pid,
                   "bind": bind, "port": port, "passwordAuth": "off",
@@ -1621,6 +1640,7 @@ class OwnerDevtools:
         return result
 
     def ssh_server_stop(self, payload):
+        self._ssh_wanted.unlink(missing_ok=True)
         pid = self._ssh_pid()
         if pid is None:
             return {"ok": False, "reason": "ssh-server-not-running",
@@ -2073,3 +2093,15 @@ def dispatch_owner_devtools(action, payload, *, checkout_roots, state_roots,
         local_install_root=local_install_root,
     )
     return tools.dispatch(action, payload)
+
+
+def resume_owner_ssh_server(*, checkout_roots, state_roots,
+                            local_install_root=DEFAULT_LOCAL_INSTALL_ROOT):
+    """Called once by the host as it starts; off unless the owner left it on."""
+    result = OwnerDevtools(
+        checkout_roots=checkout_roots, state_roots=state_roots,
+        local_install_root=local_install_root,
+    ).ssh_server_resume()
+    if result is not None and not result.get("running"):
+        print(f"ordax-native-host: ssh: {result.get('reason')}", flush=True)
+    return result

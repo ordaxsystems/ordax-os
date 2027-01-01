@@ -35,6 +35,9 @@ _REMOVES = re.compile(r"unins|desinstal", re.IGNORECASE)
 REGISTRIES = ("system.reg", "user.reg")  # the second one is the person's and wins
 MOST_REGISTRY = 64 << 20
 _CLASS = re.compile(r"\[Software\\\\Classes\\\\(.+?)\]")
+# Where newer programs say it, instead of taking the ending for themselves.
+_OFFERED = re.compile(r"\[Software\\\\.+\\\\Capabilities\\\\FileAssociations\]", re.IGNORECASE)
+_OFFER = re.compile(r'"(\.[^"\\]+)"="([^"]+)"')
 _OPEN = "\\shell\\open\\command"
 _ESCAPE = re.compile(r"\\(x[0-9a-f]{1,4}|.)")
 _ENDING = re.compile(r"\.[a-z0-9_-]{1,16}")
@@ -272,15 +275,19 @@ def installed(home: Path, shared: Path) -> list[Program]:
     return sorted(found.values(), key=lambda program: program.name.lower())[:MOST_PROGRAMS]
 
 
-def _classes(lines: Iterator[str]) -> Iterator[tuple[str, str]]:
-    """Each class of files with its unnamed value."""
-    name = None
+def _classes(lines: Iterator[str]) -> Iterator[tuple[str, str, bool]]:
+    """Each class of files with its unnamed value, and each offer to open an
+    ending with the class it names."""
+    name, offering = None, False
     for line in lines:
         if line.startswith("["):
             found = _CLASS.match(line)
             name = _plain(found[1]) if found else None
+            offering = bool(_OFFERED.match(line))
         elif name is not None and line.startswith('@="'):
-            yield name, _plain(line.rstrip()[3:-1])
+            yield name, _plain(line.rstrip()[3:-1]), False
+        elif offering and (offer := _OFFER.match(line)):
+            yield offer[1], _plain(offer[2]), True
 
 
 def _plain(text: str) -> str:
@@ -291,6 +298,7 @@ def opens(home: Path, programs: list[Program]) -> dict[str, Program]:
     """For each ending (".stl") the installed program that said it opens it, with
     "%1" among its arguments for the file."""
     kinds: dict[str, str] = {}
+    offers: dict[str, str] = {}
     commands: dict[str, str] = {}
     for registry in REGISTRIES:
         try:
@@ -303,17 +311,18 @@ def opens(home: Path, programs: list[Program]) -> dict[str, Program]:
                 about = os.fstat(file)
                 if not stat.S_ISREG(about.st_mode) or about.st_size > MOST_REGISTRY:
                     continue
-                for name, value in _classes(lines):
+                for name, value, offered in _classes(lines):
                     name = name.lower()
                     if name.endswith(_OPEN):
                         commands[name[:-len(_OPEN)]] = value
                     elif _ENDING.fullmatch(name) and name not in _RUNS:
-                        kinds[name] = value.lower()
+                        (offers if offered else kinds)[name] = value.lower()
         except (OSError, ValueError):
             continue  # nothing was installed yet
     known = {program.target.lower(): program for program in programs if not program.removes}
     found = {}
-    for ending, kind in kinds.items():
+    # Who took the ending comes last and wins over who only offered to open it.
+    for ending, kind in [*offers.items(), *kinds.items()]:
         target, *arguments = split_arguments(commands.get(kind, "")) or ("",)
         program = known.get(target.lower())
         if program is None:
