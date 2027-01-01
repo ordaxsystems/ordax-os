@@ -1165,6 +1165,9 @@ bind_runtime_ordax_tree() {
         # Mount points live in the volatile overlay, never in the slot.
         ordax_target=$RUNTIME_ROOT/ordax/${ordax_entry##*/}
         mkdir -p "$ordax_target" || return 1
+        # Still there when something held it as the last Surface ended. Another
+        # one on top would hide it from whoever closes the disk at power-off.
+        [ "$(/bin/busybox stat -L -c %d:%i "$ordax_target")" != "$(/bin/busybox stat -L -c %d:%i "$ordax_entry")" ] || continue
         /bin/busybox mount -o bind "$ordax_entry" "$ordax_target" >>"$HOST_LOG" 2>&1 || return 1
     done
 }

@@ -16,6 +16,7 @@ downloaded, called ready, and never booted. This is that layout's own path.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -29,6 +30,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 CURRENT = Path("loader/entries/ordax-dev.conf")
 NEXT = Path("loader/entries/ordax-dev-next.conf")
+FS_IOC_GETFLAGS, FS_IOC_SETFLAGS, FS_IMMUTABLE_FL = 0x80086601, 0x40086602, 0x10
 ONE_SHOT = "LoaderEntryOneShot-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"
 SHA40 = re.compile(r"[0-9a-f]{40}")
 SPARE_BYTES = 8 * 1024 * 1024
@@ -109,8 +111,24 @@ def stage(esp: Path, candidate: Path, manifest: dict, sha: str) -> str:
     return slot
 
 
+def let_change(variable: Path) -> None:
+    """Linux keeps a firmware variable that already exists from being written by
+    accident: a second request before the restart has to say that it means it."""
+    try:
+        descriptor = os.open(variable, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return
+    try:
+        flags = struct.unpack("i", fcntl.ioctl(descriptor, FS_IOC_GETFLAGS, bytes(4)))[0]
+        if flags & FS_IMMUTABLE_FL:
+            fcntl.ioctl(descriptor, FS_IOC_SETFLAGS, struct.pack("i", flags & ~FS_IMMUTABLE_FL))
+    finally:
+        os.close(descriptor)
+
+
 def ask_once(efivars: Path) -> None:
     payload = struct.pack("<I", 7) + (NEXT.name + "\0").encode("utf-16-le")
+    let_change(efivars / ONE_SHOT)
     descriptor = os.open(efivars / ONE_SHOT, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     try:
         if os.write(descriptor, payload) != len(payload):

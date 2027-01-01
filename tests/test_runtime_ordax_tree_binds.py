@@ -77,6 +77,10 @@ class RuntimeOrdaxTreeTests(unittest.TestCase):
         # Mount points never dirty the slot's own /ordax.
         self.assertEqual([p.name for p in (self.root / "ordax").iterdir()], ["bootstrap"])
 
+    def test_what_a_busy_surface_left_mounted_is_not_covered_by_another(self):
+        self.surface("bind_runtime_ordax_tree\nbind_runtime_ordax_tree\n")
+        self.assertEqual(len(self.log.read_text().splitlines()), 3)
+
     def test_unpivoted_and_stable_keep_the_single_bind(self):
         self.surface("bind_runtime_ordax_tree\n", profile="stable-mvp")
         self.assertEqual(len(self.log.read_text().splitlines()), 1)
