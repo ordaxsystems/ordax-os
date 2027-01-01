@@ -66,6 +66,12 @@
       "ci_status": "kernel-prereqs-proven",
       "development_physical_status": "proven-target-notebook",
       "stable_mvp_physical_status": "pending",
+      "module_basenames": [
+        "i915"
+      ],
+      "coldplug_entrypoints": [
+        "i915"
+      ],
       "kernel_requirements": [
         "CONFIG_DRM=y",
         "CONFIG_DRM_SIMPLEDRM=y",

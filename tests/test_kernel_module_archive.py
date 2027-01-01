@@ -71,6 +71,7 @@ class KernelModuleArchiveTests(unittest.TestCase):
             "kernel/snd_usb_audio.ko": [],
             "kernel/btusb.ko": [],
             "kernel/uvcvideo.ko": [],
+            "kernel/i915.ko": [],
             "kernel/amdgpu.ko": [],
             "kernel/radeon.ko": [],
             "kernel/nouveau.ko": [],
@@ -155,7 +156,7 @@ class KernelModuleArchiveTests(unittest.TestCase):
         policy = MODULE.load_wifi_policy()
         self.assertEqual(
             set(policy["module_basenames"]),
-            {"iwlwifi", "iwlmvm", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "mt76x2e", "ath9k", "ath11k_pci", "rtl8192ce", "rtl8192se", "rtl8192de", "rtl8188ee", "rtl8723be", "rtl8821ae", "rtw88_8822be", "rtw88_8822cu", "rtw88_8723de", "snd_hda_intel", "snd_hda_codec_hdmi", "snd_hda_codec_realtek", "snd_hda_codec_generic", "snd_usb_audio", "btusb", "uvcvideo", "amdgpu", "radeon", "nouveau", "joydev", "xpad", "hid_playstation", "hid_nintendo", "hid_steam", "uinput", "uhid", "hid_sony", "hid_microsoft", "hidp", "usblp", "coretemp", "x86_pkg_temp_thermal"},
+            {"iwlwifi", "iwlmvm", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "mt76x2e", "ath9k", "ath11k_pci", "rtl8192ce", "rtl8192se", "rtl8192de", "rtl8188ee", "rtl8723be", "rtl8821ae", "rtw88_8822be", "rtw88_8822cu", "rtw88_8723de", "snd_hda_intel", "snd_hda_codec_hdmi", "snd_hda_codec_realtek", "snd_hda_codec_generic", "snd_usb_audio", "btusb", "uvcvideo", "i915", "amdgpu", "radeon", "nouveau", "joydev", "xpad", "hid_playstation", "hid_nintendo", "hid_steam", "uinput", "uhid", "hid_sony", "hid_microsoft", "hidp", "usblp", "coretemp", "x86_pkg_temp_thermal"},
         )
         self.assertEqual(
             set(policy["coldplug_entrypoints"]),

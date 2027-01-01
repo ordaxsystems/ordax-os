@@ -1,8 +1,11 @@
 """The Intel display driver finds its firmware: it is loaded from the Base, before anyone draws."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
+import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -10,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 INIT = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text(encoding="utf-8")
 FUNCTION = INIT[INIT.index("initialize_intel_display() {"):]
 FUNCTION = FUNCTION[:FUNCTION.index("\n}\n") + 3]
+sys.path.insert(0, str(ROOT / "bootstrap/kernel"))
+import module_archive as archive  # noqa: E402
 
 
 class IntelDisplayTests(unittest.TestCase):
@@ -48,6 +53,18 @@ class IntelDisplayTests(unittest.TestCase):
             self.assertLess(call, INIT.index(later))
         stable = (ROOT / "bootstrap/stable-base/ordax-stable-init").read_text(encoding="utf-8")
         self.assertLess(stable.index("modprobe i915"), stable.index("for module in snd_hda_intel"))
+
+    def test_every_driver_the_start_loads_is_taken_to_the_base(self):
+        # A module the matrix does not name is built and then left behind.
+        matrix = json.loads((ROOT / "docs/contracts/hardware-support-matrix.json").read_text(encoding="utf-8"))
+        families = matrix["required_mvp_capabilities"] + matrix["optional_observed_capabilities"]
+        taken = set(archive.load_wifi_policy()["module_basenames"])
+        stable = (ROOT / "bootstrap/stable-base/ordax-stable-init").read_text(encoding="utf-8")
+        loaded = {"i915", *(name for text in (INIT, stable) for name in re.search(r"for module in (snd_[^;]+);", text)[1].split())}
+        self.assertEqual(loaded - taken, set())
+        for family in families:
+            if family.get("requirement", "").startswith("required") and any(line.endswith("=m") for line in family.get("kernel_requirements", ())):
+                self.assertTrue(family.get("module_basenames"), family["id"])
 
 
 if __name__ == "__main__":
