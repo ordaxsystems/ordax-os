@@ -117,6 +117,9 @@ class WindowsDiskTests(unittest.TestCase):
                 ("3,1,2;critical medium error, dev sdb, sector 9", {"sdb"}),
                 ("3,1,2;critical target error, dev sdc, sector 9", {"sdc"}),
                 ("3,1,2;ntfs3: sda2: Mark volume as dirty due to NTFS errors", {"sda"}),
+                ("3,1,2;ata3.00: exception Emask 0x0 SAct 0x0 SErr 0x0 action 0x6 frozen", {"ata3"}),
+                ("3,1,2;ata3.00: failed command: READ DMA EXT", {"ata3"}),
+                ("6,1,2;ata3: SATA link up 6.0 Gbps (SStatus 133 SControl 300)", set()),
                 ("3,1,2;I/O error, dev loop0, sector 9", set()), ("6,1,2;sd 0:0:0:0: [sda] Attached", set())):
             self.assertEqual(windows.Failures.named(text), names)
         with tempfile.NamedTemporaryFile("w+") as messages:

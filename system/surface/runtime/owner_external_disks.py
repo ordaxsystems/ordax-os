@@ -7,12 +7,14 @@ A disk is listed only when it is on USB, sits in a port that is not internal
 and holds nothing the running system uses. There is no formatting, repair or
 partitioning, and nothing on the disk can run.
 
-The Windows (NTFS) disk inside the computer opens by itself as one more folder,
-read-only. Writing is the owner's decision, kept for that disk, and nobody can
-decide it while Windows is paused on the volume or left it to be checked
-(owner_windows_disk). On a worn disk the owner is told so first. The first
-failure of the disk while writable takes it back to read-only and forgets the
-decision. NTFS is the only kind listed from an internal disk.
+The Windows (NTFS) disk inside the computer may be old. Nothing waits for it:
+what touches it runs beside the page, with a limit, and the kernel is told to
+give up early on it. A healthy one opens by itself, read-only. One with any sign
+of trouble opens only when the owner asks, and is only ever read: to rescue what
+is on it. On a healthy disk writing is the owner's decision, kept for that disk,
+never offered while Windows is paused on the volume or left it to be checked
+(owner_windows_disk). The first failure takes it back to read-only and forgets
+the decision. NTFS is the only kind listed from an internal disk.
 """
 from __future__ import annotations
 
@@ -40,6 +42,7 @@ OPTIONS = {"vfat": "utf8=1,umask=0077,errors=remount-ro", "exfat": "iocharset=ut
            "ext4": "errors=remount-ro", "ntfs": "iocharset=utf8,umask=0077"}
 WRITABLE_NTFS = ",windows_names"
 DRIVERS = {"ntfs": "ntfs3"}
+CLOSED = ("bitlocker", "broken")  # said by name, never opened
 BLKROSET = 0x125D
 MS_RDONLY, MS_NOSUID, MS_NODEV, MS_NOEXEC, MS_REMOUNT, MS_NOATIME = 1, 2, 4, 8, 32, 1024
 MNT_DETACH, UMOUNT_NOFOLLOW = 2, 8
@@ -48,11 +51,15 @@ MIN_SIZE = 1024 * 1024
 # Below this an internal Windows volume is its own recovery area.
 MIN_WINDOWS = 2 * 1024 ** 3
 LOOK_SECONDS = 5
+# How long a page waits for a disk, and how long the kernel waits for one inside
+# the computer: enough to start spinning, far less than its own 30 s and 5 tries.
+PATIENCE = 8
+DISK_SECONDS = 15
 _DISK = re.compile(r"sd[a-z]{1,2}")
 
 
 class ExternalDiskError(Exception):
-    """The reason is one of: gone, format, busy, failed, copying, windows, dirty, worn."""
+    """The reason is one of: gone, format, busy, failed, copying, windows, dirty, worn, slow."""
 
 
 def folder(name: str) -> str | None:
@@ -136,9 +143,48 @@ class ExternalDisks:
         self.writable: set[str] = set()
         self.failures = owner_windows_disk.Failures(messages)
         self.failed: set[str] = set()  # whole disks that failed since this computer started
-        self.failing: set[str] = set()  # the same, since the owner last allowed writing
         self.spots: dict[str, int | None] = {}
+        self.turns: dict[str, threading.Lock] = {}
+        self.calmed: set[str] = set()
+        self.naming: set[str] = set()
         self.stopped: set[str] = set()
+
+    def _beside(self, disk: str, work, patience: float | None = None):
+        """One thing at a time on each disk, and nobody waits longer than the limit for it."""
+        patience = PATIENCE if patience is None else patience
+        turn = self.turns.setdefault(disk, threading.Lock())
+        if not turn.acquire(timeout=patience):
+            raise ExternalDiskError("slow")
+        outcome: list = []
+
+        def run() -> None:
+            try:
+                outcome.append((work(), None))
+            except Exception as error:  # noqa: BLE001 - handed to whoever asked
+                outcome.append((None, error))
+            finally:
+                turn.release()
+        helper = threading.Thread(target=run, name="ordax-disk", daemon=True)
+        helper.start()
+        helper.join(patience)
+        if not outcome:
+            raise ExternalDiskError("slow")
+        value, error = outcome[0]
+        if error:
+            raise error
+        return value
+
+    def _calm(self, disk: Path) -> None:
+        """The kernel gives up early on a disk inside; a bad spot is not insisted on."""
+        if disk.name in self.calmed:
+            return
+        self.calmed.add(disk.name)
+        for place, value in [(disk / "device/timeout", DISK_SECONDS),
+                             *((item / "max_retries", 1) for item in (disk / "device/scsi_disk").glob("*"))]:
+            try:
+                place.write_text(str(value))
+            except OSError as error:
+                print(f"ordax-disks: {place}: {error}", flush=True)
 
     def _disks_behind(self, place: Path) -> set[str]:
         """The whole disk under a partition, or every disk under a mapped one."""
@@ -174,18 +220,29 @@ class ExternalDisks:
         """NTFS only exists in a kernel newer than the first sticks."""
         return kind in OPTIONS and (kind not in DRIVERS or DRIVERS[kind] in _read(self.formats).split())
 
-    def _format(self, name: str, key: str) -> tuple[str, str]:
+    def _look_at(self, name: str, key: str, disk: str) -> None:
+        try:
+            with open(self.dev / name, "rb") as device:
+                kind = format_of(device.read(4096))
+            text = self.run(["/sbin/blkid", str(self.dev / name)], capture_output=True, timeout=20,
+                            check=False).stdout.decode("utf-8", "replace")
+        except (OSError, subprocess.SubprocessError):
+            if not on_outside_usb(self.sys / "block" / disk):
+                self.known[key] = ("broken", "")  # a disk inside is not asked over and over
+            return
+        label = re.search(r'\sLABEL="([^"]*)"', text)
+        self.known[key] = (kind, clean_name(label[1]) if label else "")
+
+    def _format(self, name: str, key: str, disk: str) -> tuple[str, str]:
         if key not in self.known:
             try:
-                with open(self.dev / name, "rb") as device:
-                    kind = format_of(device.read(4096))
-                text = self.run(["/sbin/blkid", str(self.dev / name)], capture_output=True, timeout=20,
-                                check=False).stdout.decode("utf-8", "replace")
-            except (OSError, subprocess.SubprocessError):
-                return "", ""
-            label = re.search(r'\sLABEL="([^"]*)"', text)
-            self.known[key] = (kind, clean_name(label[1]) if label else "")
-        return self.known[key]
+                # A disk that is still busy with an earlier question is not asked again.
+                busy = self.turns.get(disk)
+                if busy is None or not busy.locked():
+                    self._beside(disk, lambda: self._look_at(name, key, disk), 2)
+            except ExternalDiskError:
+                pass
+        return self.known.get(key, ("", ""))
 
     def _volumes(self) -> list[dict]:
         system, opened = self._mounted()
@@ -194,6 +251,8 @@ class ExternalDisks:
             if not _DISK.fullmatch(disk.name) or disk.name in system:
                 continue
             outside = on_outside_usb(disk)
+            if not outside:
+                self._calm(disk)
             parts = sorted(item for item in disk.iterdir() if (item / "partition").is_file()) or [disk]
             model = clean_name(f"{_read(disk / 'device/vendor')} {_read(disk / 'device/model')}")
             rows = []
@@ -202,16 +261,17 @@ class ExternalDisks:
                 if size < (MIN_SIZE if outside else MIN_WINDOWS):
                     continue
                 key = f"{part.name}-{_read(disk / 'diskseq')}"
-                kind, label = self._format(part.name, key)
-                if not outside and kind not in ("ntfs", "bitlocker"):
+                kind, label = self._format(part.name, key, disk.name)
+                if not outside and kind not in ("ntfs", *CLOSED) and key in self.known:
                     continue
                 device = _read(part / "dev")
                 rows.append({"id": key, "outside": outside, "name": label or model or "sem nome", "size": size, "kind": kind,
                              "device": device, "node": part.name, "disk": disk.name, "folder": opened.get(device),
                              "readOnly": _read(part / "ro") == "1" if kind != "ntfs" else device not in self.writable})
             # A reserved strip beside the real volume would only confuse.
-            found += [row for row in rows if row["kind"] in (*OPTIONS, "bitlocker")] or rows[:1]
-        self.known = {row["id"]: self.known[row["id"]] for row in found if row["id"] in self.known}
+            found += [row for row in rows if row["kind"] in (*OPTIONS, *CLOSED)] or rows[:1]
+        for key in self.known.keys() - {row["id"] for row in found}:
+            self.known.pop(key, None)
         return found
 
     def _forget_unplugged(self) -> None:
@@ -226,57 +286,56 @@ class ExternalDisks:
         with open(self.dev / row["node"], "rb") as device:
             return device.read(512)[72:80].hex()
 
-    def _allowed(self) -> dict[str, int]:
-        """The volumes the owner allowed writing to, and how worn the disk was then."""
+    def _allowed(self) -> list[str]:
+        """The volumes the owner allowed writing to."""
         try:
             answers = json.loads(self.answers.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {}
+            return []
         # An earlier version kept a plain list, for a decision that is no longer offered.
-        return {key: spots for key, spots in answers.items() if type(spots) is int} if isinstance(answers, dict) else {}
+        allowed = answers.get("allowed") if isinstance(answers, dict) else None
+        return [item for item in allowed if isinstance(item, str)] if isinstance(allowed, list) else []
 
-    def _answer(self, row: dict, spots: int | None) -> None:
-        """Keeps the owner's decision for this volume; None forgets it."""
+    def _answer(self, serial: str, allowed: bool) -> None:
+        """Keeps or forgets the owner's decision for one volume."""
+        answers = set(self._allowed())
+        if (serial in answers) == allowed:
+            return
+        answers ^= {serial}
         try:
-            answers = self._allowed()
-            serial = self._serial(row)
-            if spots is None and serial not in answers:
-                return
-            answers.pop(serial, None)
-            if spots is not None:
-                answers[serial] = spots
             fresh = self.answers.with_suffix(".new")
-            fresh.write_text(json.dumps(answers), encoding="utf-8")
+            fresh.write_text(json.dumps({"allowed": sorted(answers)}), encoding="utf-8")
             os.replace(fresh, self.answers)
         except OSError:
             pass  # it only means asking again next time
 
-    def _worn(self, row: dict) -> int:
-        """Bad spots the disk itself admits to. A disk on USB is not asked: its adapter may hang."""
-        if not row["outside"] and row["disk"] not in self.spots:
-            self.spots[row["disk"]] = owner_windows_disk.bad_spots(str(self.dev / row["disk"]))
-        return self.spots.get(row["disk"]) or 0
-
     def _look_for_failures(self) -> None:
         names = self.failures.new()
-        self.failed |= names
-        self.failing |= names
+        if names:
+            self.failed |= {disk.name for disk in (self.sys / "block").iterdir()
+                            if disk.name in names or names & set(disk.resolve().parts)}
+
+    def _worn(self, row: dict, again: bool = False) -> bool:
+        """Any sign of trouble: what the disk itself admits to, or what it did since this computer started.
+
+        A disk on USB is not asked: its adapter may hang."""
+        self._look_for_failures()
+        if row["disk"] not in self.failed and not row["outside"] and (again or row["disk"] not in self.spots):
+            self.spots[row["disk"]] = owner_windows_disk.bad_spots(str(self.dev / row["disk"]))
+            self._look_for_failures()
+        return row["disk"] in self.failed or bool(self.spots.get(row["disk"]))
 
     def open_windows(self) -> None:
-        """The disk inside the computer, already there when the owner opens Files."""
+        """A healthy disk inside the computer is already there when the owner opens Files."""
         with self.lock:
             rows = [row for row in self._volumes() if not row["outside"] and not row["folder"] and self._opens(row["kind"])]
         for row in rows:
             try:
+                if self._beside(row["disk"], lambda row=row: self._worn(row)):
+                    continue
                 self.open(row["id"])
-                with self.lock:
-                    self._look_for_failures()
-                    spots = self._worn(row)
-                    allowed = self._allowed().get(self._serial(row), -1)
-                    # What the owner accepted was the disk as it was that day.
-                    ready = allowed >= spots and (allowed > 0 or row["disk"] not in self.failed)
-                if ready:
-                    self.write(row["id"], True)
+                if self._beside(row["disk"], lambda row=row: self._serial(row)) in self._allowed():
+                    self.write(row["id"])
             except (ExternalDiskError, OSError) as error:
                 print(f"ordax-disks: {row['node']}: {error}", flush=True)
 
@@ -299,29 +358,35 @@ class ExternalDisks:
             time.sleep(LOOK_SECONDS)
 
     def step_back(self) -> None:
-        """A Windows disk that failed goes back to read-only, and the owner is asked again."""
+        """A Windows disk that failed goes back to read-only, for good."""
+        self._look_for_failures()
+        if not self.failed:
+            return
         with self.lock:
-            self._look_for_failures()
-            if not self.failing:
-                return
             rows = [row for row in self._volumes() if row["kind"] == "ntfs" and row["folder"] and not row["readOnly"]
-                    and row["disk"] in self.failing]
-            self.failing &= {row["disk"] for row in rows}
-            for row in rows:
-                self._answer(row, None)
-                self.stopped.add(row["id"])
-                node = str(self.dev / row["node"])
-                stop_writes(node, os.path.join(MOUNT_ROOT, row["folder"]))
-                held = os.open(node, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
-                try:
-                    lock_writes(held)
-                finally:
-                    os.close(held)
+                    and row["disk"] in self.failed]
+        for row in rows:
+            self.stopped.add(row["id"])
+            self._beside(row["disk"], lambda row=row: self._stop(row))
+
+    def _stop(self, row: dict) -> None:
+        try:
+            self._answer(self._serial(row), False)
+        except OSError:
+            pass  # a disk this bad also fails the questions asked before writing
+        node = str(self.dev / row["node"])
+        stop_writes(node, os.path.join(MOUNT_ROOT, row["folder"]))
+        held = os.open(node, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+        try:
+            lock_writes(held)
+        finally:
+            os.close(held)
 
     def _find(self, identifier: object) -> dict:
-        for row in self._volumes():
-            if row["id"] == identifier:
-                return row
+        with self.lock:
+            for row in self._volumes():
+                if row["id"] == identifier:
+                    return row
         raise ExternalDiskError("gone")
 
     def read(self) -> dict:
@@ -329,44 +394,42 @@ class ExternalDisks:
             self._forget_unplugged()
             return {"schema": SCHEMA, "disks": [{
                 "id": row["id"], "name": row["name"], "size": row["size"], "readOnly": row["readOnly"],
-                "state": "open" if row["folder"] else "ready" if self._opens(row["kind"])
-                else row["kind"] if row["kind"] in ("ntfs", "bitlocker") else "unknown",
+                "state": "open" if row["folder"] else "slow" if row["id"] not in self.known else "ready" if self._opens(row["kind"])
+                else row["kind"] if row["kind"] in ("ntfs", *CLOSED) else "unknown",
                 "folder": row["folder"], "windows": row["kind"] == "ntfs",
                 "worn": bool(self.spots.get(row["disk"])) or row["disk"] in self.failed,
                 "stopped": row["id"] in self.stopped and row["readOnly"],
             } for row in self._volumes()]}
 
     def opened(self, identifier: object) -> str:
-        with self.lock:
-            folder_name = self._find(identifier)["folder"]
+        folder_name = self._find(identifier)["folder"]
         if not folder_name:
             raise ExternalDiskError("gone")
         return folder_name
 
     def open(self, identifier: object) -> str:
-        with self.lock:
-            row = self._find(identifier)
-            if row["folder"]:
-                return row["folder"]
-            if not self._opens(row["kind"]):
-                raise ExternalDiskError("format")
-            node = str(self.dev / row["node"])
+        return self._beside(self._find(identifier)["disk"], lambda: self._open(identifier))
+
+    def _open(self, identifier: object) -> str:
+        row = self._find(identifier)
+        if row["folder"]:
+            return row["folder"]
+        if not self._opens(row["kind"]):
+            raise ExternalDiskError("format")
+        node = str(self.dev / row["node"])
+        try:
+            # While this is held the name cannot pass to another disk.
+            held = os.open(node, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+        except OSError as error:
+            raise ExternalDiskError("gone") from error
+        try:
+            number = os.fstat(held)
+            if not stat.S_ISBLK(number.st_mode) or self._find(identifier)["device"] != \
+                    f"{os.major(number.st_rdev)}:{os.minor(number.st_rdev)}":
+                raise ExternalDiskError("gone")
+            name = self._new_name(f"{PREFIX}{row['name']}" if row["outside"] else WINDOWS_PREFIX)
+            target = os.path.join(MOUNT_ROOT, name)
             try:
-                # While this is held the name cannot pass to another disk.
-                held = os.open(node, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
-            except OSError as error:
-                raise ExternalDiskError("gone") from error
-            try:
-                number = os.fstat(held)
-                if not stat.S_ISBLK(number.st_mode) or self._find(identifier)["device"] != \
-                        f"{os.major(number.st_rdev)}:{os.minor(number.st_rdev)}":
-                    raise ExternalDiskError("gone")
-                title = f"{PREFIX}{row['name']}" if row["outside"] else WINDOWS_PREFIX
-                name, count = title, 1
-                while os.path.lexists(os.path.join(self.user_root, name)) or folder(name):
-                    count += 1
-                    name = f"{title} {count}"
-                target = os.path.join(MOUNT_ROOT, name)
                 os.makedirs(MOUNT_ROOT, mode=0o700, exist_ok=True)
                 os.makedirs(target, mode=0o700, exist_ok=True)
                 try:
@@ -376,73 +439,83 @@ class ExternalDisks:
                 except OSError as error:
                     os.rmdir(target)
                     raise ExternalDiskError("failed") from error
-                return name
             finally:
-                os.close(held)
+                self.naming.discard(name)
+            return name
+        finally:
+            os.close(held)
 
-    def write(self, identifier: object, anyway: bool) -> str:
-        """Lets the owner write to an open Windows volume. Any doubt keeps it read-only.
-
-        ``anyway`` answers only for a worn disk. Nothing answers for Windows."""
+    def _new_name(self, title: str) -> str:
+        """Two disks may open at the same time, with the same label."""
         with self.lock:
-            row = self._find(identifier)
-            if row["kind"] != "ntfs" or not row["folder"]:
-                raise ExternalDiskError("gone")
-            if not row["readOnly"]:
-                return row["folder"]
-            node, target = str(self.dev / row["node"]), os.path.join(MOUNT_ROOT, row["folder"])
-            held = os.open(node, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+            name, count = title, 1
+            while os.path.lexists(os.path.join(self.user_root, name)) or folder(name) or name in self.naming:
+                count += 1
+                name = f"{title} {count}"
+            self.naming.add(name)
+            return name
+
+    def write(self, identifier: object) -> str:
+        """Lets the owner write to an open Windows volume. Any doubt keeps it read-only."""
+        return self._beside(self._find(identifier)["disk"], lambda: self._write(identifier))
+
+    def _write(self, identifier: object) -> str:
+        row = self._find(identifier)
+        if row["kind"] != "ntfs" or not row["folder"]:
+            raise ExternalDiskError("gone")
+        if not row["readOnly"]:
+            return row["folder"]
+        node, target = str(self.dev / row["node"]), os.path.join(MOUNT_ROOT, row["folder"])
+        held = os.open(node, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+        try:
+            if self._worn(row, again=True):
+                raise ExternalDiskError("worn")
+            if self.failures.messages is None:
+                raise ExternalDiskError("failed")  # nobody would notice the disk failing
+            reason = owner_windows_disk.PAUSED if owner_windows_disk.paused_in(target) \
+                else owner_windows_disk.left_whole(held)
+            if reason:
+                raise ExternalDiskError(reason)
             try:
-                reason = owner_windows_disk.PAUSED if owner_windows_disk.paused_in(target) \
-                    else owner_windows_disk.left_whole(held)
-                if reason:
-                    raise ExternalDiskError(reason)
-                self._look_for_failures()
-                if self.failures.held is None:
-                    raise ExternalDiskError("failed")  # nobody would notice the disk failing
-                self.spots.pop(row["disk"], None)
-                spots = self._worn(row)
-                if (spots or row["disk"] in self.failed) and not anyway:
-                    raise ExternalDiskError("worn")
-                try:
-                    unmount(target)
-                except OSError as error:
-                    raise ExternalDiskError("busy" if error.errno == errno.EBUSY else "failed") from error
-                try:
-                    lock_writes(held, False)
-                    mount(node, target, "ntfs", False, WRITABLE_NTFS)
-                except OSError as error:
-                    # The driver found something after all: back to how it was.
-                    lock_writes(held)
-                    mount(node, target, "ntfs", True)
-                    raise ExternalDiskError("dirty") from error
-                self.failing.discard(row["disk"])
-                self.stopped.discard(row["id"])
-                self._answer(row, max(spots, int(row["disk"] in self.failed)))
-                return row["folder"]
-            finally:
-                os.close(held)
+                unmount(target)
+            except OSError as error:
+                raise ExternalDiskError("busy" if error.errno == errno.EBUSY else "failed") from error
+            try:
+                lock_writes(held, False)
+                mount(node, target, "ntfs", False, WRITABLE_NTFS)
+            except OSError as error:
+                # The driver found something after all: back to how it was.
+                lock_writes(held)
+                mount(node, target, "ntfs", True)
+                raise ExternalDiskError("dirty") from error
+            self.stopped.discard(row["id"])
+            self._answer(self._serial(row), True)
+            return row["folder"]
+        finally:
+            os.close(held)
 
     def remove(self, identifier: object) -> None:
         """Everything reaches the disk first; a disk in use stays open."""
-        with self.lock:
-            row = self._find(identifier)
-            if not row["folder"]:
-                return
-            target = os.path.join(MOUNT_ROOT, row["folder"])
-            held = os.open(self.dev / row["node"], os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+        return self._beside(self._find(identifier)["disk"], lambda: self._remove(identifier))
+
+    def _remove(self, identifier: object) -> None:
+        row = self._find(identifier)
+        if not row["folder"]:
+            return
+        target = os.path.join(MOUNT_ROOT, row["folder"])
+        held = os.open(self.dev / row["node"], os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+        try:
+            inside = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
             try:
-                inside = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
-                try:
-                    _call("syncfs", inside)
-                finally:
-                    os.close(inside)
-                unmount(target)
-                os.fsync(held)
-                if row["kind"] == "ntfs":
-                    lock_writes(held)
-            except OSError as error:
-                raise ExternalDiskError("busy" if error.errno == errno.EBUSY else "failed") from error
+                _call("syncfs", inside)
             finally:
-                os.close(held)
-            os.rmdir(target)
+                os.close(inside)
+            unmount(target)
+            os.fsync(held)
+            if row["kind"] == "ntfs":
+                lock_writes(held)
+        except OSError as error:
+            raise ExternalDiskError("busy" if error.errno == errno.EBUSY else "failed") from error
+        finally:
+            os.close(held)
+        os.rmdir(target)

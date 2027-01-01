@@ -173,25 +173,30 @@ hooks de script na config são recusados na importação.
 
 ## Disco do Windows (NTFS) dentro do OrdaX
 
-O disco interno aparece em Arquivos como `Disco do Windows`, sempre só para
-copiar no começo. Dono do comportamento: `owner_external_disks.py` (montar e
-desmontar) e `owner_windows_disk.py` (o que conferir antes de gravar).
+Dono do comportamento: `owner_external_disks.py` (abrir, gravar, soltar),
+`owner_windows_disk.py` (o que conferir antes) e `owner_disk_copy.py` (cópia e
+resgate). Os dados do OrdaX continuam no pendrive: não há imagem de disco nem
+partição do OrdaX dentro do NTFS, porque um trecho ruim estragaria tudo.
 
-- **Gravar** só depois de `Permitir gravar`; a decisão fica guardada por disco.
-- **Recusado sempre**, sem opção de forçar: Windows em pausa (Inicialização
-  Rápida ou hibernação) ou disco marcado para conferência. Saída: ligar o
-  Windows e escolher **Reiniciar**, não Desligar.
-- **Disco com defeito** (contagem do próprio disco, ou erro visto pelo kernel
-  desde que o computador ligou): avisa e pede uma segunda confirmação; se a
-  contagem aumentar, pergunta de novo.
-- **Primeiro erro do disco enquanto grava**: volta a só leitura e esquece a
-  decisão. Se um arquivo estiver sendo gravado, tenta de novo a cada 5 segundos.
+- **Nada espera pelo disco interno.** O initramfs só lê o meio de onde iniciou;
+  o resto corre ao lado, com limite de 8 segundos para a tela e de 15 segundos,
+  com uma nova tentativa, para o kernel. Antes disso o kernel ainda lê a tabela
+  de partições de todo disco ligado: esse trecho não tem como ser limitado aqui.
+- **Disco saudável** abre sozinho, só para copiar. Gravar só depois de
+  `Permitir gravar`; a decisão fica guardada por disco.
+- **Gravar é recusado**, sem opção de forçar: Windows em pausa (Inicialização
+  Rápida ou hibernação), disco marcado para conferência ou qualquer sinal de
+  defeito (contagem do próprio disco, erro ou travamento visto pelo kernel desde
+  que o computador ligou). Para os dois primeiros, a saída é ligar o Windows e
+  escolher **Reiniciar**, não Desligar.
+- **Disco com defeito** não abre sozinho e só é lido. Copiar uma pasta dele para
+  outro lugar vira **Resgatar**: pula o que não lê, anota em `Não copiados.txt`,
+  para depois de 25 falhas seguidas e, repetido na mesma pasta, continua.
+- **Primeiro erro enquanto grava**: volta a só leitura e esquece a decisão. Se um
+  arquivo estiver sendo gravado, tenta de novo a cada 5 segundos.
 - **Ao desligar, reiniciar ou hibernar** o OrdaX solta o disco. Com o disco em
   uso, desligar o deixa só leitura, e hibernar não acontece.
 - BitLocker é reconhecido e não é aberto. NVMe interno ainda não é listado.
-
-Os dados do OrdaX continuam no pendrive. Não há imagem de disco (loop) nem
-partição do OrdaX dentro do NTFS: um trecho ruim estragaria tudo de uma vez.
 
 ## Secure Boot
 

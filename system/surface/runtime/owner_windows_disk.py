@@ -23,7 +23,9 @@ PAUSED, DIRTY = "windows", "dirty"
 SG_IO = 0x2285
 # Reallocated, waiting to be reallocated, and unreadable spots.
 BAD_SPOTS = (5, 197, 198)
-_FAILED = re.compile(r"(?:I/O|critical [a-z ]+) error, dev (sd[a-z]+)\b|ntfs3: (sd[a-z]+)\d*: Mark volume as dirty")
+# The last one is the port of a disk that froze until the kernel reset it.
+_FAILED = re.compile(r"(?:I/O|critical [a-z ]+) error, dev (sd[a-z]+)\b|ntfs3: (sd[a-z]+)\d*: Mark volume as dirty"
+                     r"|\b(ata\d+)(?:\.\d+)?: (?:exception Emask|failed command)")
 
 
 class NotReadable(ValueError):
@@ -180,21 +182,21 @@ def bad_spots(node: str) -> int | None:
 
 
 class Failures:
-    """Disks the kernel complained about since the last look; the first look goes back to the start."""
+    """Disks (or their ports) the kernel complained about since the last look.
+
+    The first look goes back to the start of this computer."""
 
     def __init__(self, path: str = "/dev/kmsg") -> None:
         self.path = path
-        self.held: int | None = None
+        self.messages = None
 
     def new(self) -> set[str]:
         found: set[str] = set()
         try:
-            if self.held is None:
-                self.held = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
-            while line := os.read(self.held, 8192):
+            if self.messages is None:
+                self.messages = open(self.path, "rb", buffering=0, opener=lambda path, flags: os.open(path, flags | os.O_NONBLOCK))
+            while line := self.messages.read(8192):  # one message at a time; None when there are no more
                 found |= self.named(line.decode("utf-8", "replace"))
-        except BlockingIOError:
-            pass
         except OSError as error:
             if error.errno == errno.EPIPE:  # older lines were dropped; what is left still counts
                 return found | self.new()
@@ -202,4 +204,4 @@ class Failures:
 
     @staticmethod
     def named(text: str) -> set[str]:
-        return {first or second for first, second in _FAILED.findall(text)}
+        return {name for names in _FAILED.findall(text) for name in names if name}

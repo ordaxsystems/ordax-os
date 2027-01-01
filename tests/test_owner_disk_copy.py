@@ -76,6 +76,51 @@ class DiskCopyTests(unittest.TestCase):
             self.assertEqual(self.run_copy("/Imagens/férias/b.txt")["state"], "full")
         self.assertEqual(os.listdir(self.disk), [])
 
+    def test_a_rescue_leaves_behind_what_does_not_read_and_goes_on_from_there(self):
+        users = self.disk / "Users"
+        (users / "podre").mkdir(parents=True)
+        for index in range(40):
+            (users / f"{index:02}.txt").write_text(f"velho {index}")
+            os.utime(users / f"{index:02}.txt", (1_600_000_000, 1_600_000_000))
+        bad = {f"{index:02}.txt" for index in range(5, 35)}
+        opened, read, real_open, real_list = [], [], os.open, os.listdir
+
+        def open_(name, flags, *more, **where):
+            if not flags & os.O_WRONLY and not flags & os.O_DIRECTORY and str(name).endswith(".txt"):
+                opened.append(name)
+                if name in bad:
+                    raise OSError(errno.EIO, "bad spot")
+            return real_open(name, flags, *more, **where)
+
+        def list_(place):
+            if isinstance(place, int) and os.readlink(f"/proc/self/fd/{place}").endswith("disk/Users/podre"):
+                raise OSError(errno.EIO, "bad spot")
+            return real_list(place)
+
+        def rescue():
+            opened.clear()
+            self.copy.rescue(f"/{DISK}/Users", "/Downloads")
+            end = time.monotonic() + 20
+            while self.copy.state["state"] == "running" and time.monotonic() < end:
+                time.sleep(0.01)
+            return self.copy.state
+        there = self.home / "Downloads/Users"
+        with mock.patch.object(owner_disk_copy.os, "open", open_), mock.patch.object(owner_disk_copy.os, "listdir", list_):
+            self.assertEqual(rescue()["state"], "failed", "a disk that stops reading is left to rest")
+            self.assertEqual(len(real_list(there)), 5)
+            state = rescue()
+            self.assertEqual((state["state"], state["skipped"]), ("done", 31))
+            self.assertEqual(opened, [f"{index:02}.txt" for index in range(30, 40)], "nothing is read twice")
+            self.assertEqual(rescue()["bytes"], 0)
+        self.assertEqual((there / "39.txt").read_text(), "velho 39")
+        self.assertEqual((there / "39.txt").stat().st_mtime, 1_600_000_000)
+        notes = sorted(real_list(self.home / "Downloads"))
+        self.assertEqual(notes[:3], ["Não copiados (2).txt", "Não copiados (3).txt", "Não copiados.txt"])
+        text = (self.home / "Downloads/Não copiados (2).txt").read_text()
+        self.assertIn("Users/05.txt\n", text)
+        self.assertIn("Users/podre\n", text)
+        self.assertEqual(len(real_list(users)), 41, "the disk itself is never changed")
+
     def test_moving_a_folder_erases_the_original_only_when_all_of_it_arrived(self):
         self.assertEqual(self.run_copy("/Imagens/férias", "/Downloads", True)["state"], "done")
         self.assertFalse((self.home / "Imagens/férias").exists())

@@ -68,11 +68,11 @@ set -eu
 trap 'echo "TRAP-RESCUE: initramfs init exited unexpectedly"' EXIT
 {INTEGER_ONLY_SLEEP}
 {helper}
-printf '0\\n' > ./findfs_count
-findfs() {{
-    n=$(cat ./findfs_count)
+printf '0\\n' > ./asked_count
+owner_esp_device() {{
+    n=$(cat ./asked_count)
     n=$((n + 1))
-    printf '%s\\n' "$n" > ./findfs_count
+    printf '%s\\n' "$n" > ./asked_count
     if test "$n" -ge 3; then
         printf '%s\\n' "/dev/sda1"
     fi
@@ -82,14 +82,14 @@ esp_device=""
 resume_attempts=".................................................."
 while test -n "$resume_attempts"; do
     resume_attempts=${{resume_attempts#?}}
-    esp_device=$(findfs LABEL=ORDAX-ESP 2>/dev/null || true)
+    esp_device=$(owner_esp_device)
     case "$esp_device" in
         ?*) break ;;
     esac
     {pause_line}
 done
 trap - EXIT
-echo "SURVIVED: esp_device=$esp_device findfs_calls=$(cat ./findfs_count)"
+echo "SURVIVED: esp_device=$esp_device asked=$(cat ./asked_count)"
 """
 
 
@@ -151,6 +151,27 @@ class PollPauseStaticContractTests(unittest.TestCase):
         self.assertIn("*) poll_pause ;;", INIT)
         self.assertNotIn("*) sleep 0.2 ;;", INIT)
 
+    def test_start_never_asks_a_disk_of_another_kind(self) -> None:
+        # An old disk inside that no longer answers must not hold the start.
+        self.assertNotIn("findfs LABEL=ORDAX-ESP", INIT)
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, part, removable in (("sda", "1", "0"), ("sdb", "1", "1"), ("sdb", "2", "1")):
+                place = Path(tmp, "block", name, f"{name}{part}")
+                place.mkdir(parents=True)
+                (place / "partition").write_text(part + "\n")
+                (place.parent / "removable").write_text(removable + "\n")
+                Path(tmp, "class").mkdir(exist_ok=True)
+                Path(tmp, "class", place.name).symlink_to(place)
+            body = _function_body(INIT, "owner_esp_device").replace("/sys/class/block", f"{tmp}/class")
+            for wanted, asked in (("1", "/dev/sdb1"), ("0", "/dev/sda1")):
+                result = _run_harness(f"""set -eu
+OWNER_ROOT_REMOVABLE={wanted}
+blkid() {{ echo "$1" >> ./asked; echo "$1: LABEL=\\"ORDAX-ESP\\" TYPE=\\"vfat\\""; }}
+{body}
+echo "found=$(owner_esp_device) asked=$(cat ./asked)"
+""")
+                self.assertEqual(result.stdout.strip(), f"found={asked} asked={asked}", result.stderr)
+
     def test_init_still_parses(self) -> None:
         init_path = ROOT / "bootstrap/initramfs/root/init"
         subprocess.run([SHELL, "-n", str(init_path)], check=True)
@@ -161,7 +182,7 @@ class PollPauseBehaviorTests(unittest.TestCase):
     def test_resume_loop_survives_and_finds_the_device(self) -> None:
         result = _run_harness(_resume_harness("poll_pause", with_helper=True))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("SURVIVED: esp_device=/dev/sda1 findfs_calls=3", result.stdout)
+        self.assertIn("SURVIVED: esp_device=/dev/sda1 asked=3", result.stdout)
         self.assertNotIn("TRAP-RESCUE", result.stdout)
 
     def test_resume_loop_pristine_shape_dies_on_first_pause(self) -> None:
