@@ -144,6 +144,11 @@ Do not flash an image from a failed workflow or without its receipt and QEMU pro
 
 ## Swap, hibernação e WireGuard (boot stock)
 
+Antes de tudo, `provision_compressed_swap` liga a memória comprimida (zram com
+LZ4): metade da RAM em páginas paradas, ocupando no máximo um quarto dela
+(`zram_max_memory_ratio`), sem nada gravado em disco. Sem ela no kernel, o boot
+segue igual.
+
 Sem digitar nada: no boot normal o `ordax-dev-init` provisiona um
 swapfile em `state/ordax/swapfile` (metade da RAM, entre 1–16 GiB,
 limitado ao espaço livre menos 512 MiB de reserva; um swapfile

@@ -162,7 +162,7 @@ DEV_INIT_STAGE1_FUNCTIONS = (
     # recovery paths), so they resolve commands against this BusyBox
     # too. The first version of this list stopped at
     # select_development_rootfs and missed all three.
-    "provision_swap_resume", "enable_crash_core_dumps",
+    "provision_compressed_swap", "provision_swap_resume", "enable_crash_core_dumps",
     "record_boot_handoff",
 )
 # bb forms used only by dev-init's post-selection main flow (hardware
@@ -180,6 +180,12 @@ DEV_INIT_BASE_CONTEXT_BB = {"timeout"}
 # without such a guard is a defect: request the applet in build.py
 # instead of extending this table.
 DEV_INIT_STAGE1_EXEMPTIONS = {
+    "provision_compressed_swap": {
+        # Links of one `if` condition: without them the area is given back
+        # and the start goes on without it.
+        "mkswap": "in the `if` condition",
+        "swapon": "in the `if` condition",
+    },
     "provision_swap_resume": {
         # The function gates on `command -v` for exactly these tools
         # (plus blkid, an applet) before any use and returns 0 when
@@ -724,6 +730,8 @@ class InitramfsBusyboxClosureTests(unittest.TestCase):
             swap.index("fallocate -l"),
             "the command -v gate must precede the first gated use",
         )
+        compressed = function_body(dev_init, "provision_compressed_swap")
+        self.assertRegex(compressed, r"(?s)if printf [^;]*&&\s*mkswap [^;]*&&\s*swapon [^;]*; then")
         # df's cited shape: a pipeline whose last stage is awk.
         self.assertIn('df -Pk "$STATE_DIR" 2>/dev/null | awk', swap)
         # Every bare rm call site in the exempting functions carries

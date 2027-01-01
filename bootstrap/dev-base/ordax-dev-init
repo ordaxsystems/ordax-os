@@ -471,6 +471,33 @@ await_hardware_ready() {
 }
 
 
+# A computer with 4 GB had nowhere to put memory that programs do not use: the
+# first heavy one ended another. What is idle is kept compressed in memory, half
+# as much as there is memory, in a quarter of it at most
+# (docs/contracts/portable-runtime-policy.json). Nothing is written to the disk.
+# Started before the swapfile of hibernation, it is the one used first.
+provision_compressed_swap() {
+    zram=${ORDAX_ZRAM_SYS:-/sys/block/zram0}
+    zram_vm=${ORDAX_VM_SYS:-/proc/sys/vm}
+    [ -w "$zram/disksize" ] || return 0
+    zram_size=""
+    read -r zram_size <"$zram/disksize" || true
+    [ "$zram_size" = 0 ] || return 0
+    zram_memory=$(awk '$1 == "MemTotal:" { print $2; exit }' "${ORDAX_MEMINFO:-/proc/meminfo}" 2>/dev/null || true)
+    case "$zram_memory" in ''|*[!0-9]*) return 0 ;; esac
+    if printf '%s\n' "$((zram_memory * 256))" >"$zram/mem_limit" &&
+       printf '%s\n' "$((zram_memory * 512))" >"$zram/disksize" &&
+       mkswap "${ORDAX_ZRAM_DEVICE:-/dev/zram0}" >/dev/null 2>&1 &&
+       swapon "${ORDAX_ZRAM_DEVICE:-/dev/zram0}" 2>/dev/null; then
+        # Memory is as near as it gets: no reading ahead, and no reluctance.
+        printf '100\n' >"$zram_vm/swappiness" 2>/dev/null || true
+        printf '0\n' >"$zram_vm/page-cluster" 2>/dev/null || true
+        return 0
+    fi
+    printf '1\n' >"$zram/reset" 2>/dev/null || true
+    say_err 'OrdaX: memoria comprimida indisponivel; seguindo sem.'
+}
+
 # Stock hibernate: provision a swapfile in state, persist its resume
 # target on the ESP (the only place readable before the ext4 root is
 # mounted), activate swap and point the kernel at it. Every step is
@@ -1085,6 +1112,7 @@ fi
 # Stock swap+resume for hibernate, before any Surface starts. Only
 # the real boot PID 1 provisions; CLI/CI invocations never touch swap.
 if [ "$boot_pid" -eq 1 ]; then
+    provision_compressed_swap || true
     provision_swap_resume || true
 fi
 
