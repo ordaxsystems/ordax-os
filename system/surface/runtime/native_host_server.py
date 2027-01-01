@@ -1851,13 +1851,19 @@ def start_suspend_thread(network_paths: dict[str, str] | None = None) -> bool:
 def start_hibernate_thread(
     network_paths: dict[str, str] | None = None,
     power_paths: dict | None = None,
+    disks: owner_external_disks.ExternalDisks | None = None,
 ) -> bool:
-    """Start hibernate in a thread; False when a transition is in flight."""
+    """Start hibernate in a thread; False when a transition is in flight.
+
+    Windows may be started while OrdaX sleeps, so its disk is let go first;
+    a disk that is still in use keeps the computer awake."""
     if not _POWER_TRANSITION_LOCK.acquire(blocking=False):
         return False
 
     def run() -> None:
         try:
+            if disks is not None:
+                disks.leave_windows()
             # Blocks until resume, like suspend; recovery is the same.
             owner_request_hibernate(**(power_paths or {}))
             recover_after_resume(network_paths)
@@ -1867,6 +1873,8 @@ def start_hibernate_thread(
                 file=sys.stderr, flush=True,
             )
         finally:
+            if disks is not None:
+                threading.Thread(target=disks.open_windows, name="ordax-windows-disk", daemon=True).start()
             _POWER_TRANSITION_LOCK.release()
 
     threading.Thread(target=run, name="ordax-hibernate", daemon=True).start()
@@ -9220,7 +9228,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 )
                 self._empty(503)
                 return
-            if not start_hibernate_thread(self.server.network_paths, power_paths):
+            if not start_hibernate_thread(self.server.network_paths, power_paths, self.server.external_disks):
                 self._write_json(409, {
                     "accepted": False, "action": "hibernate",
                     "reason": "power-transition-in-progress",

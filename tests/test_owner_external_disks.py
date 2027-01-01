@@ -1,10 +1,12 @@
 import errno
+import json
 import os
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,6 +15,7 @@ RUNTIME = Path(__file__).resolve().parents[1] / "system/surface/runtime"
 sys.path.insert(0, str(RUNTIME))
 import native_host_server as host  # noqa: E402
 import owner_external_disks as disks  # noqa: E402
+import owner_windows_disk as windows_disk  # noqa: E402
 
 FAT32 = b"\0" * 82 + b"FAT32   "
 EXT4 = b"\0" * 1080 + b"\x53\xef"
@@ -56,6 +59,7 @@ class Machine:
 
     def ask(self, kernel="nodev\ttmpfs\n\tvfat\n\tntfs3\n"):
         (self.root / "filesystems").write_text(kernel)
+        (self.root / "kmsg").touch()
         (self.root / "mountinfo").write_text("".join(
             f"1 1 {device} / {point} rw - x x rw\n" for device, point in self.mounts))
 
@@ -65,7 +69,8 @@ class Machine:
             return subprocess.CompletedProcess(command, 0, text.encode())
         return disks.ExternalDisks(str(self.home), sys_root=str(self.root / "sys"), dev_root=str(self.root / "dev"),
                                    mounts=str(self.root / "mountinfo"),
-                                   formats=str(self.root / "filesystems"), run=blkid)
+                                   formats=str(self.root / "filesystems"), answers=str(self.root / "answers.json"),
+                                   messages=str(self.root / "kmsg"), run=blkid)
 
 
 class ExternalDisksTests(unittest.TestCase):
@@ -172,61 +177,140 @@ class ExternalDisksTests(unittest.TestCase):
             disks.mount("/dev/sda1", "/run/x", "ntfs", True)
         self.assertEqual(call.call_args.args[3], b"ntfs3")
 
-    def test_writing_to_windows_is_a_second_decision_and_any_doubt_stays_read_only(self):
-        self.machine.disk("sdb", [EXT4], home=True)
-        inside = self.machine.disk("sda", [NTFS], bus="ata1/host1")
+    def windows(self, options="ro,nosuid"):
+        """An open Windows volume inside the computer, and what was done to it."""
+        machine = self.machine
+        machine.disk("sdb", [EXT4], home=True)
+        inside = machine.disk("sda", [NTFS + b"\0" * 61 + b"serial-1"], bus="ata1/host1")
         (inside / "sda1/size").write_text(str(900 * 1024 ** 3 // 512))
         target = Path(disks.MOUNT_ROOT, "Disco do Windows")
         target.mkdir(parents=True)
-        self.machine.mounts = [("202:1", str(target).replace(" ", "\\040"))]
-        real = self.machine.ask
+        machine.mounts = [("202:1", str(target).replace(" ", "\\040"))]
+        owner, order = machine.ask(), []
 
-        def ask(options="ro,nosuid"):
-            owner = real()
-            path = self.machine.root / "mountinfo"
-            path.write_text(path.read_text().replace(" rw - x x rw", f" {options} - x x rw"))
-            return owner
-        order, refuse = [], []
+        def now(options):
+            (machine.root / "mountinfo").write_text(f"1 1 202:1 / {machine.mounts[0][1]} {options} - x x rw\n")
 
         def mount(_node, _target, _kind, read_only, extra=""):
             order.append(("ro" if read_only else "rw", extra))
-            if refuse and not read_only:
+            if owner.refuse and not read_only:
                 raise OSError(errno.EINVAL, "dirty")
-        with mock.patch.object(disks, "mount", mount), \
-                mock.patch.object(disks, "unmount", lambda _target, *_: order.append("off")), \
-                mock.patch.object(disks, "lock_writes", lambda _held, locked=True: order.append(locked)):
-            (target / "hiberfil.sys").write_bytes(b"HIBR" + b"\0" * 60)
-            with self.assertRaisesRegex(disks.ExternalDiskError, "windows"):
-                ask().write("sda1-2", False)
-            self.assertEqual(order, [])
-            self.assertEqual(ask().write("sda1-2", True), "Disco do Windows")
-            self.assertEqual(order, ["off", False, ("rw", ",windows_names,force")])
-            (target / "hiberfil.sys").write_bytes(b"\0" * 64)
-            order.clear(), refuse.append(True)
-            with self.assertRaisesRegex(disks.ExternalDiskError, "windows"):
-                ask().write("sda1-2", False)
-            self.assertEqual(order, ["off", False, ("rw", ",windows_names"), True, ("ro", "")])
-            order.clear()
-            owner = ask("rw,nosuid")
-            self.assertFalse(owner.read()["disks"][0]["readOnly"])
-            self.assertEqual(owner.write("sda1-2", False), "Disco do Windows")
-            self.assertEqual(order, [])
+            now("ro" if read_only else "rw")
+        now(options)
+        owner.refuse, owner.now, owner.target = False, now, target
+        state = {"whole": "", "spots": 0}
+        for name, fake in {"mount": mount, "unmount": lambda _target, *_: order.append("off"),
+                           "stop_writes": lambda *_: (order.append("stop"), now("ro")),
+                           "lock_writes": lambda _held, locked=True: order.append(locked)}.items():
+            patch = mock.patch.object(disks, name, fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+        for name, fake in {"left_whole": lambda _held: state["whole"], "bad_spots": lambda _node: state["spots"]}.items():
+            patch = mock.patch.object(windows_disk, name, fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+        return owner, order, state
 
-    def test_the_disk_inside_opens_by_itself_and_the_answer_about_windows_is_kept(self):
-        self.machine.disk("sdb", [EXT4], home=True)
-        inside = self.machine.disk("sda", [NTFS + b"\0" * 61 + b"serial-1"], bus="ata1/host1")
-        (inside / "sda1/size").write_text(str(900 * 1024 ** 3 // 512))
+    def test_nobody_can_write_while_windows_did_not_let_go(self):
+        owner, order, state = self.windows()
+        hiberfil = owner.target / "hiberfil.sys"
+        for anyway in (False, True):
+            hiberfil.write_bytes(b"HIBR" + b"\0" * 5000)
+            with self.assertRaisesRegex(disks.ExternalDiskError, "windows"):
+                owner.write("sda1-2", anyway)
+            hiberfil.write_bytes(b"\0" * 5000)
+            state["whole"] = "dirty"
+            with self.assertRaisesRegex(disks.ExternalDiskError, "dirty"):
+                owner.write("sda1-2", anyway)
+            state["whole"] = ""
+        self.assertEqual(order, [])
+        owner.refuse = True
+        with self.assertRaisesRegex(disks.ExternalDiskError, "dirty"):
+            owner.write("sda1-2", False)
+        self.assertEqual(order, ["off", False, ("rw", ",windows_names"), True, ("ro", "")])
+        self.assertEqual(owner._allowed(), {})
+        owner.refuse = False
+        order.clear()
+        self.assertEqual(owner.write("sda1-2", False), "Disco do Windows")
+        self.assertEqual(order, ["off", False, ("rw", ",windows_names")])
+        self.assertFalse(owner.read()["disks"][0]["readOnly"])
+        order.clear()
+        owner.write("sda1-2", False)
+        self.assertEqual(order, [])
+
+    def test_a_worn_disk_warns_first_and_its_first_failure_ends_the_writing(self):
+        owner, order, state = self.windows()
+        state["spots"] = 30
+        with self.assertRaisesRegex(disks.ExternalDiskError, "worn"):
+            owner.write("sda1-2", False)
+        self.assertEqual(order, [])
+        self.assertTrue(owner.read()["disks"][0]["worn"])
+        owner.write("sda1-2", True)
+        self.assertEqual(owner._allowed(), {b"serial-1".hex(): 30})
+        owner.step_back()
+        self.assertFalse(owner.read()["disks"][0]["readOnly"])
+        order.clear()
+        with open(self.machine.root / "kmsg", "a") as messages:
+            messages.write("3,901,77;critical medium error, dev sda, sector 7 op 0x0:(READ) flags 0x0\n")
+        with mock.patch.object(disks, "stop_writes", side_effect=OSError(errno.EBUSY, "busy")):
+            with self.assertRaises(OSError):
+                owner.step_back()
+        owner.step_back()
+        self.assertEqual(order, ["stop", True], "a file being written only delays it")
+        row = owner.read()["disks"][0]
+        self.assertEqual((row["readOnly"], row["stopped"], row["worn"]), (True, True, True))
+        self.assertEqual(owner._allowed(), {})
+        owner.step_back()
+        self.assertEqual(order, ["stop", True])
+
+    def test_without_the_messages_of_the_kernel_nothing_is_written(self):
+        owner, order, _state = self.windows()
+        (self.machine.root / "kmsg").unlink()
+        with self.assertRaisesRegex(disks.ExternalDiskError, "failed"):
+            owner.write("sda1-2", True)
+        self.assertEqual(order, [])
+
+    def test_the_disk_inside_opens_read_only_until_the_owner_decides(self):
+        owner, _order, state = self.windows()
         self.machine.disk("sdc", [NTFS], bus="usb1/1-3/host3")
-        answers = self.machine.root / "answers.json"
-        did = []
-        with mock.patch.object(disks.ExternalDisks, "open", lambda _self, key: did.append(("open", key))), \
-                mock.patch.object(disks.ExternalDisks, "write", lambda _self, key, anyway: did.append(("write", anyway))):
-            for _ in range(2):
-                owner = self.machine.ask()
-                owner.answers = answers
-                owner.open_windows()
-                owner._remember({"node": "sda1"})
-        self.assertEqual(did, [("open", "sda1-2"), ("write", False), ("open", "sda1-2"), ("write", True)])
+        (self.machine.root / "mountinfo").write_text("")
+        serial, did = b"serial-1".hex(), []
+        with mock.patch.object(disks.ExternalDisks, "open", lambda _self, key: did.append("open")), \
+                mock.patch.object(disks.ExternalDisks, "write", lambda _self, key, anyway: did.append("write")):
+            for answers, spots, expected in (
+                    (None, 0, ["open"]), ([serial], 0, ["open"]), ({serial: 0}, 0, ["open", "write"]),
+                    ({serial: 0}, 1, ["open"]), ({serial: 30}, 30, ["open", "write"]), ({serial: 30}, 31, ["open"])):
+                with self.subTest(answers=answers, spots=spots):
+                    did.clear(), owner.spots.clear()
+                    state["spots"] = spots
+                    owner.answers.write_text(json.dumps(answers))
+                    owner.open_windows()
+                    self.assertEqual(did, expected)
+
+    def test_the_windows_disk_is_let_go_before_hibernating(self):
+        owner, _order, _state = self.windows("rw,nosuid")
+        with mock.patch.object(disks.ExternalDisks, "remove", autospec=True) as remove:
+            owner.leave_windows()
+        remove.assert_called_once_with(owner, "sda1-2")
+        entered = []
+        with mock.patch.object(host, "owner_request_hibernate", lambda **_: entered.append(1)), \
+                mock.patch.object(host, "recover_after_resume", lambda *_: None):
+            for failure, expected in ((disks.ExternalDiskError("busy"), []), (None, [1])):
+                back = threading.Event()
+                fake = mock.Mock(leave_windows=mock.Mock(side_effect=failure), open_windows=back.set)
+                self.assertTrue(host.start_hibernate_thread(None, None, fake))
+                self.assertTrue(back.wait(5))
+                with host._POWER_TRANSITION_LOCK:
+                    self.assertEqual(entered, expected)
+
+    def test_bitlocker_is_named_and_never_opened(self):
+        self.machine.disk("sdb", [EXT4], home=True)
+        inside = self.machine.disk("sda", [b"\xebX\x90-FVE-FS-"], bus="ata1/host1")
+        (inside / "sda1/size").write_text(str(900 * 1024 ** 3 // 512))
+        owner = self.machine.ask()
+        self.assertEqual([row["state"] for row in owner.read()["disks"]], ["bitlocker"])
+        with self.assertRaisesRegex(disks.ExternalDiskError, "format"):
+            owner.open("sda1-2")
 
     def test_a_disk_in_use_stays_open(self):
         self.machine.disk("sda", [EXT4], home=True)

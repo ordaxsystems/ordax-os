@@ -2,14 +2,18 @@ const DISKS_URL = "/__ordax/native/external-disks";
 const LOOK_MS = 3000;
 const NOTES = Object.freeze({
   ntfs: "Este disco usa o formato NTFS, do Windows, e este OrdaX só o abre depois de reiniciar com a atualização. Nada nele foi alterado.",
+  bitlocker: "Este disco está trancado pelo BitLocker, do Windows, e o OrdaX não o abre. Nada nele foi alterado.",
   unknown: "O OrdaX não reconhece o formato deste disco. Nada nele foi alterado.",
 });
 const FAILURES = Object.freeze({
   gone: "Este disco não está mais ligado.",
   busy: "O disco ainda está em uso. Feche os arquivos abertos dele e tente de novo.",
-  windows: "O Windows ficou em pausa neste disco. Se você gravar assim mesmo, ele pode perder o que estava aberto e vai conferir o disco quando ligar. Seus arquivos salvos ficam como estão.",
+  windows: "O Windows não desligou por completo: ele só ficou em pausa, e gravar agora poderia estragar o disco. Ligue o Windows e escolha Reiniciar (não Desligar). Depois volte ao OrdaX. Até lá, dá para abrir e copiar.",
+  dirty: "O Windows marcou este disco para ser conferido. Copie antes o que for importante, ligue o Windows, deixe ele conferir e escolha Reiniciar. Até lá, dá para abrir e copiar.",
+  worn: "Este disco está com defeito e pode perder arquivos, os que já estão nele também. Copie o que importa para outro lugar e não deixe nada só nele. Se quiser gravar mesmo sabendo disso, aperte de novo.",
   copying: "Já existe uma cópia em andamento. Espere ela terminar.",
 });
+const STOPPED = "O disco deu erro, e o OrdaX parou de gravar nele para não piorar. Ainda dá para abrir e copiar. Confira o último arquivo que você gravou.";
 const COPY_ENDS = Object.freeze({
   stopped: "Cópia parada. O que já tinha sido copiado ficou lá.",
   full: "Acabou o espaço no destino. A cópia ficou incompleta.",
@@ -29,8 +33,9 @@ const sizeOf = (bytes) => {
 };
 
 /**
- * The disks plugged into USB and the Windows disk, above the owner's files. Nothing opens by itself:
- * the owner presses "Abrir", and "Remover com segurança" before unplugging.
+ * The disks plugged into USB and the Windows disk, above the owner's files. A USB disk never opens by itself:
+ * the owner presses "Abrir", and "Remover com segurança" before unplugging. The Windows disk is
+ * read-only until the owner presses "Permitir gravar".
  */
 export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem, goTo, refresh }) {
   const documentObject = panel.ownerDocument;
@@ -61,7 +66,7 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
   let turn = 0;
   let busy = false;
   let held = null; // what "Copiar" or "Recortar" took, waiting for "Colar"
-  let paused = "";
+  let warned = "";
   let destroyed = false;
 
   const say = (text) => {
@@ -84,12 +89,13 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
     list.replaceChildren(...disks.map((disk) => {
       const row = make("div");
       row.append(make("strong", disk.name), make("span", sizeOf(disk.size) + (disk.windows ? ` · Windows${disk.readOnly ? ", só para copiar" : ""}` : disk.readOnly ? " · somente leitura" : "")));
+      if (disk.worn) row.append(make("span", "Disco com defeito: copie o que importa para outro lugar."));
       if (disk.state === "ready" || disk.state === "open") row.append(button("Abrir", disk, "open", "Abrindo o disco…"));
       else row.append(make("span", NOTES[disk.state]));
       if (disk.state === "open") {
         row.append(button("Remover com segurança", disk, "remove", "Terminando de gravar. Não tire o disco ainda…"));
         if (disk.windows && disk.readOnly) {
-          row.append(button(paused === disk.id ? "Gravar assim mesmo" : "Permitir gravar", disk, "write", "Preparando o disco para gravar…"));
+          row.append(button(warned === disk.id ? "Gravar mesmo com defeito" : "Permitir gravar", disk, "write", "Preparando o disco para gravar…"));
         }
         if (!disk.readOnly) row.append(button("Guardar cópia dos meus arquivos", disk, "save-mine", ""));
       }
@@ -190,6 +196,7 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
     if (JSON.stringify(next) === shown) return;
     const before = open();
     if (next.length > disks.length) message.textContent = "";
+    if (next.some((disk) => disk.stopped && disks.some((old) => old.id === disk.id && !old.readOnly))) message.textContent = STOPPED;
     disks = next;
     shown = JSON.stringify(next);
     draw();
@@ -210,16 +217,16 @@ export function mountExternalDisks(windowRef, panel, { currentFolder, chosenItem
     let outcome = "";
     let folder = null;
     try {
-      const response = await send({ action, id: disk.id, ...(action === "write" ? { anyway: paused === disk.id } : {}) });
+      const response = await send({ action, id: disk.id, ...(action === "write" ? { anyway: warned === disk.id } : {}) });
       const answer = await response.json().catch(() => ({}));
       if (response.ok) {
         folder = answer.folder;
         copying ||= action === "save-mine";
         if (action === "write") outcome = `Agora você pode gravar em “${disk.name}”.`;
-        if (action === "write" || action === "remove") paused = "";
+        if (action === "write" || action === "remove") warned = "";
         if (action === "remove") outcome = `Pronto. Já pode tirar “${disk.name}”.`;
       } else {
-        if (action === "write") paused = answer.reason === "windows" ? disk.id : "";
+        if (action === "write") warned = answer.reason === "worn" ? disk.id : "";
         outcome = FAILURES[answer.reason] ?? {
           write: "Não consegui liberar a gravação. O disco continua só para copiar.",
           open: "Não consegui abrir este disco. Ele pode estar com defeito.",
