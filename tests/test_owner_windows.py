@@ -168,14 +168,16 @@ class OwnerWindowsTests(unittest.TestCase):
         windows = self.windows()
         self.assertEqual(self.ask(windows)[1], "Baixar")
         self.ask(windows, agreed=True)
-        self.assertIn("ainda está baixando", self.ask(windows, agreed=True)[0])
+        self.assertIn("ainda está sendo preparado", self.ask(windows, agreed=True)[0])
+        self.process.closed.set()  # C: is ready
         self.turn()
         self.assertIn("está pronto", self.told[-1]["text"])
-        self.assertEqual(self.commands, [])
-        text, action = self.ask(windows)
-        self.assertIn("não verifica programas", text)
-        self.assertEqual(action, "Abrir")
-        self.assertIn("Abrindo", self.ask(windows, agreed=True)[0])
+        self.assertEqual([command[-1] for command in self.commands], [""])
+        self.commands.clear()
+        self.process.closed.clear()
+        text, action = self.ask(windows)  # one "Abrir" is enough
+        self.assertRegex(text, "Abrindo.*não verifica programas")
+        self.assertIsNone(action)
         self.assertEqual(self.told[-1]["open"], "jogo")
         self.assertEqual(self.commands[0][-1], "/state/ordax/home/Downloads/jogo.exe")
         self.assertEqual(self.commands[0][-4], "/state/ordax/home/Documentos/Programas do Windows")
@@ -222,16 +224,13 @@ class OwnerWindowsTests(unittest.TestCase):
                 self.turn()
             self.assertEqual("com um erro" in self.told[-1]["text"], not owner_closes)
 
-    def test_an_msi_opens_with_the_same_question_when_it_is_one(self):
+    def test_an_msi_opens_the_same_way_when_it_is_one(self):
         windows = self.ready()
         package = self.files / "Downloads/Meu app.MSI"
         package.write_bytes(program())
         self.assertIn("não é um instalador", self.ask(windows, "/Downloads/Meu app.MSI", True)[0])
         package.write_bytes(OLE + bytes(504))
-        text, action = self.ask(windows, "/Downloads/Meu app.MSI")
-        self.assertEqual((action, self.commands), ("Abrir", []))
-        self.assertIn("não verifica programas", text)
-        self.ask(windows, "/Downloads/Meu app.MSI", True)
+        self.assertIn("Abrindo", self.ask(windows, "/Downloads/Meu app.MSI")[0])
         self.assertEqual(self.commands[0][-1], "/state/ordax/home/Downloads/Meu app.MSI")
         self.assertEqual(self.told[-1]["open"], "Meu app")
 
@@ -271,9 +270,25 @@ class OwnerWindowsTests(unittest.TestCase):
         self.assertEqual([one["name"] for one in self.told[-1]["programs"]], ["Prova"])
         windows.open_installed(self.told[-1]["programs"][0]["id"])
         self.assertIn("Baixando", self.told[-1]["text"])
+        self.process.closed.set()
         self.turn()
         self.assertIn("está pronto", self.told[-1]["text"])
-        self.assertEqual(self.commands, [])
+        self.assertEqual([command[-1] for command in self.commands], [""])
+
+    def test_the_disk_is_made_ready_before_anyone_asks_and_never_beside_a_program(self):
+        windows = self.ready()
+        with mock.patch.object(owner_windows, "SETTLED", 0):
+            windows.start()
+            self.turn(), self.turn()
+            self.assertIn("sendo preparado", self.ask(windows, agreed=True)[0])
+            self.process.closed.set()
+            self.turn()
+            self.assertEqual([command[-1] for command in self.commands], [""])
+            self.process.closed.clear()
+            self.assertIn("Abrindo", self.ask(windows, agreed=True)[0])
+            windows.start()
+            self.turn(), self.turn()
+            self.assertEqual(len(self.commands), 2)
 
 
 class Disk:
@@ -410,7 +425,8 @@ class LaunchTests(unittest.TestCase):
                                      (1603, windows_launch.MSI_FINE, 67), (3010, set(), 125)):
             with mock.patch.object(windows_launch, "run"), mock.patch("signal.signal"), \
                     mock.patch.object(windows_launch, "direct3d", return_value=""), \
-                    mock.patch.object(windows_launch, "wait_for", return_value=code & 0xFF):
+                    mock.patch.object(windows_launch, "wait_for", return_value=code & 0xFF), \
+                    mock.patch.object(windows_launch, "prepare", return_value=0):
                 self.assertEqual(windows_launch.live(["wine"], fine), expected)
 
     def test_the_program_can_be_read_and_what_leads_elsewhere_stays_closed(self):
@@ -441,6 +457,32 @@ class LaunchTests(unittest.TestCase):
             values = windows_launch.environment()
         self.assertEqual((values["WINEPREFIX"], values["LANG"]), ("/home/ordax/windows", "pt_BR.UTF-8"))
         self.assertNotIn("FORGE_HOME", values)
+
+    def test_the_disk_is_prepared_once_for_each_engine(self):
+        with tempfile.TemporaryDirectory() as folder:
+            inf = Path(folder, "wine.inf")
+            inf.touch()
+            os.utime(inf, (3, 3))
+            ran: list[tuple] = []
+            codes = [1, 0, 0, 0]
+
+            def run(command: list[str], values: dict[str, str]) -> int:
+                ran.append(command[-1])
+                Path(folder, ".update-timestamp").write_text("3\r\n")  # Wine writes it when it begins
+                return len(ran)
+
+            with mock.patch.multiple(windows_launch, PREFIX=folder, WINE_INF=str(inf), run=run,
+                                     wait_for=lambda _child: codes.pop(0) if codes else 0):
+                self.assertEqual(windows_launch.prepare({}), 1)
+                self.assertEqual(windows_launch.prepare({}), 0)
+                self.assertEqual(windows_launch.prepare({}), 0)
+                self.assertEqual(ran, ["--init", "-w", "-u", "-w"])
+                os.utime(inf, (4, 4))
+                windows_launch.prepare({})
+                self.assertEqual(ran[4], "--init")
+                os.unlink(f"{folder}/.ordax-ready")
+                os.mkfifo(f"{folder}/.ordax-ready")
+                self.assertEqual(windows_launch.note(".ordax-ready"), "")
 
     def test_each_start_asks_which_direct3d_this_card_can_run(self):
         for card, code, asked, expected in (("", 0, [], "vulkan"), ("", 1, [], "opengl"), ("", -11, [], "opengl"),

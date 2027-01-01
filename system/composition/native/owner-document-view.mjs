@@ -46,7 +46,7 @@ export function createDocumentDesk({ appActivation, surface, programs = null }) 
   });
 }
 
-/** Word, Excel, PowerPoint, LibreOffice and .zip, to read, and the question before a Windows program. What they say only ever becomes text. */
+/** Word, Excel, PowerPoint, LibreOffice and .zip, to read, and what a Windows program answers. What they say only ever becomes text. */
 export function mountDocumentView(windowRef, panel, { unpack, programs = null }) {
   const documentObject = panel.ownerDocument;
   const make = (tag, text = "", ...inside) => {
@@ -177,7 +177,7 @@ export function mountDocumentView(windowRef, panel, { unpack, programs = null })
     stage.scrollTop = 0;
     stage.scrollLeft = 0;
   };
-  // The host says what may be done with the program; nothing starts without the button.
+  // It opened, or the host says why not and what the owner may agree to (a download).
   const program = ({ text, action }) => {
     const answer = [note(text)];
     if (action) {

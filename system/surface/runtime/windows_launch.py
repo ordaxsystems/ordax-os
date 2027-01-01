@@ -4,6 +4,7 @@
 windows_launch.py ENGINE.erofs HOME_DIR SHARED_DIR RUNTIME_DIR FONTS_DIR PROGRAM [ARGUMENT...]
 
 PROGRAM is a file of the owner's (.exe or .msi) or, once installed, its path in C:.
+Without one ("") it only gets C: ready for this engine.
 
 The room is the one forge_launch.py builds: a private mount namespace, the
 read-only engine as root, an ordinary user and no way back to root. Wine is not
@@ -37,9 +38,11 @@ MAIN_FOLDERS = ("Documentos", "Imagens", "Downloads", "Projetos", "home")
 # could name it after one of the owner's.
 DATA_FILES = (".bin", ".cab", ".cfg", ".dat", ".dll", ".exe.config", ".ini", ".mst", ".pak", ".pck")
 DATA_FOLDER = "_data"
-DISK = f"{room.HOME}/windows/drive_c"
+PREFIX = f"{room.HOME}/windows"
+DISK = f"{PREFIX}/drive_c"
 WINE = "/opt/wine/bin/wine"
 WINESERVER = "/opt/wine/bin/wineserver"
+WINE_INF = "/opt/wine/share/wine/wine.inf"  # its date is the engine's release
 # Two Direct3D in the engine: DXVK, on Vulkan, for a graphics card whose driver
 # can run it, and Wine's own, on OpenGL, for all the others.
 DIRECT3D = "/opt/direct3d"
@@ -120,7 +123,7 @@ def environment() -> dict[str, str]:
     for name in ("ORDAX_FORGE", "FORGE_HOME", "GDK_BACKEND"):
         kept.pop(name, None)
     # No menus or file types written, and none of the questions about Mono and Gecko.
-    return {**kept, "LANG": "pt_BR.UTF-8", "PATH": "/opt/wine/bin:/usr/bin:/bin", "WINEPREFIX": f"{room.HOME}/windows",
+    return {**kept, "LANG": "pt_BR.UTF-8", "PATH": "/opt/wine/bin:/usr/bin:/bin", "WINEPREFIX": PREFIX,
             "WINEDLLOVERRIDES": "winemenubuilder.exe=d;mscoree=d;mshtml=d", "WINEDEBUG": "-all,err+all",
             "DXVK_LOG_LEVEL": "warn", "DXVK_LOG_PATH": "none",  # no log files beside the program
             # Windows' own drivers take old and new OpenGL words in one shader, and programs count on it.
@@ -146,18 +149,42 @@ def wait_for(child: int) -> int:
             return os.waitstatus_to_exitcode(status)
 
 
+def note(name: str) -> str:
+    """One line of a file of C:'s folder, whatever a program left under its name."""
+    with contextlib.suppress(OSError, ValueError):
+        with open(os.open(f"{PREFIX}/{name}", os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as file:
+            return file.read(32).decode("ascii").strip()
+    return ""
+
+
+def prepare(values: dict[str, str]) -> int:
+    """C: made, or brought up to date after a new engine: a minute or more, unseen
+    (the engine's Wine has no window for it). Wine notes the release when it
+    begins; the last note is ours, so that one cut short starts again."""
+    release = str(int(os.stat(WINE_INF).st_mtime))
+    updated = note(".update-timestamp") == release
+    if updated and note(".ordax-ready") == release:
+        return 0
+    code = wait_for(run([WINE, "wineboot", "-u" if updated else "--init"], values))
+    wait_for(run([WINESERVER, "-w"], values))
+    if code == 0:
+        with contextlib.suppress(OSError):
+            os.unlink(f"{PREFIX}/.ordax-ready")
+        # Without the note, the next start only does it once more.
+        with contextlib.suppress(OSError), open(f"{PREFIX}/.ordax-ready", "xb") as file:
+            file.write(release.encode())  # no alphabet can be imported here
+    return code
+
+
 def direct3d(values: dict[str, str], card: str) -> str:
     """Asked at every start: the disk may be in another computer, or the card may have changed."""
     asked = [f"{DIRECT3D}/has-vulkan", *(["any"] if card == "any" else [])]
     return f"{DIRECT3D}/{'vulkan' if wait_for(run(asked, values)) == 0 else 'opengl'}"
 
 
-def live(command: list[str], fine: set[int]) -> int:
+def live(command: list[str] | None, fine: set[int]) -> int:
     """The program from start to end; asked to stop, Wine closes everything first."""
     values = environment()
-    # "any" is for the proof (smoke/prove_program.sh): the processor counts as a card.
-    values["WINEDLLPATH"] = direct3d(values, os.environ.get("ORDAX_WINDOWS_CARD", ""))
-
     def stop(*_arguments: object) -> None:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         signal.signal(signal.SIGALRM, lambda *_ignored: os._exit(143))
@@ -167,6 +194,11 @@ def live(command: list[str], fine: set[int]) -> int:
         os._exit(143)
 
     signal.signal(signal.SIGTERM, stop)
+    # "any" is for the proof (smoke/prove_program.sh): the processor counts as a card.
+    values["WINEDLLPATH"] = direct3d(values, os.environ.get("ORDAX_WINDOWS_CARD", ""))
+    ready = prepare(values)  # C: gets a place for each library that is found now
+    if command is None:
+        return min(abs(ready), 125)
     code = wait_for(run(command, values))
     # An installer starts the real program and leaves: the room stays for it.
     wait_for(run([WINESERVER, "-w"], values))
@@ -189,7 +221,7 @@ def alone() -> str:
 def furnish(program: str, *places: str) -> None:
     """The room with the program in it: the very file and folder that were checked,
     whatever another room puts under their names meanwhile."""
-    if is_installed(program):
+    if not program or is_installed(program):
         room.furnish(alone(), *places)
         return
     # No room can replace the shared folder or what is above it; the rest of the way it might.
@@ -236,7 +268,7 @@ def main(arguments: list[str]) -> None:
     room.leave_root()
     share_user_folders()
     os.chdir(folder_of(program))
-    os._exit(live(wine_command(program, extra), MSI_FINE if is_msi(program) else set()))
+    os._exit(live(wine_command(program, extra) if program else None, MSI_FINE if is_msi(program) else set()))
 
 
 if __name__ == "__main__":

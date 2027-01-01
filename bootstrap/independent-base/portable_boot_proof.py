@@ -19,7 +19,8 @@ from build import ROOT, BaseError, CANONICAL_HANDOFF, contracts, digest, verify
 
 SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 INDEPENDENT_PORTABLE_PROFILE = "minimal"
-INDEPENDENT_PORTABLE_PROFILES = ("minimal", "stable-mvp")
+# profile: its name in tools/ci/portable_component_cache.py
+INDEPENDENT_PORTABLE_PROFILES = {"minimal": "independent-base", "stable-mvp": "independent-base-stable"}
 
 
 def regular_file(path: Path, label: str) -> Path:
@@ -68,18 +69,18 @@ def command(argv: list[str]) -> None:
                         + result.stdout[-6000:])
 
 
-def verify_stable_cache_binding(
-    base_dir: Path, source_commit: str, provenance: dict, original_receipt: Path, evidence: Path
+def verify_cache_binding(
+    component: str, base_dir: Path, source_commit: str, provenance: dict, original_receipt: Path, evidence: Path
 ) -> dict:
     """Re-verify exact source graph and artifact bytes without rewriting producer provenance."""
-    provided_path = regular_file(original_receipt, "Stable Buildroot cache reuse receipt")
+    provided_path = regular_file(original_receipt, "Buildroot cache reuse receipt")
     outside_source(provided_path)
     try:
         provided = json.loads(provided_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise BaseError(f"Stable cache reuse receipt is unreadable: {exc}") from exc
+        raise BaseError(f"Base cache reuse receipt is unreadable: {exc}") from exc
     if not isinstance(provided, dict) or type(provided.get("reused")) is not bool:
-        raise BaseError("Stable cache reuse receipt must contain an exact reuse boolean")
+        raise BaseError("Base cache reuse receipt must contain an exact reuse boolean")
     cache_path = ROOT / "tools/ci/portable_component_cache.py"
     if cache_path.is_symlink() or not cache_path.is_file():
         raise BaseError("canonical component cache verifier is missing or unsafe")
@@ -90,17 +91,17 @@ def verify_stable_cache_binding(
     spec.loader.exec_module(cache)
     try:
         confirmed = cache.verify_component(
-            "independent-base-stable", base_dir, source_commit, evidence,
+            component, base_dir, source_commit, evidence,
             cache_hit=provided["reused"], root=ROOT,
         )
     except (cache.CacheError, OSError, ValueError) as exc:
-        raise BaseError(f"Stable cache binding does not validate: {exc}") from exc
+        raise BaseError(f"Base cache binding does not validate: {exc}") from exc
     if provided != confirmed:
-        raise BaseError("Stable cache receipt differs from reverified artifact binding")
+        raise BaseError("Base cache receipt differs from reverified artifact binding")
     if provenance.get("source_commit") != confirmed["build_source_commit"]:
-        raise BaseError("Stable producer provenance differs from immutable cache origin")
+        raise BaseError("Base producer provenance differs from immutable cache origin")
     if confirmed["integration_source_commit"] != source_commit:
-        raise BaseError("Stable cache binding does not match integration source commit")
+        raise BaseError("Base cache binding does not match integration source commit")
     return confirmed
 
 
@@ -126,12 +127,8 @@ def prove(args: argparse.Namespace) -> dict:
         raise BaseError("candidate portable proof profile drift")
     if receipt.get("canonical_portable_handoff_sha256") != digest(CANONICAL_HANDOFF):
         raise BaseError("candidate handoff is not the canonical owner")
-    if args.base_profile != "stable-mvp" and receipt.get("source_commit") != args.source_commit:
-        raise BaseError("candidate was compiled from a different source commit")
-    if args.base_profile == "stable-mvp" and args.reuse_receipt is None:
-        raise BaseError("Stable portable proof requires a verified hardware-base reuse receipt")
-    if args.base_profile != "stable-mvp" and args.reuse_receipt is not None:
-        raise BaseError("cache reuse receipt is only supported for the Stable candidate")
+    if args.reuse_receipt is None:
+        raise BaseError("portable proof requires a verified base reuse receipt")
     if args.base_profile == "stable-mvp" and args.kernel_modules is None:
         raise BaseError("Stable portable proof requires canonical kernel modules archive binding")
     if args.base_profile != "stable-mvp" and args.kernel_modules is not None:
@@ -150,13 +147,12 @@ def prove(args: argparse.Namespace) -> dict:
             raise BaseError("QEMU candidate inputs must be staged outside source repository")
 
     out.mkdir(parents=True, exist_ok=True)
-    stable_binding = None
+    cache_binding = verify_cache_binding(
+        INDEPENDENT_PORTABLE_PROFILES[args.base_profile], base_dir, args.source_commit, receipt,
+        args.reuse_receipt, out / "base-cache-revalidated.json",
+    )
     kernel_binding = None
     if args.base_profile == "stable-mvp":
-        stable_binding = verify_stable_cache_binding(
-            base_dir, args.source_commit, receipt, args.reuse_receipt,
-            out / "stable-cache-revalidated.json",
-        )
         source = ROOT / "bootstrap/independent-base/module_parity.py"
         if source.is_symlink() or not source.is_file():
             raise BaseError("canonical Independent Base module parity verifier is missing or unsafe")
@@ -248,8 +244,8 @@ def prove(args: argparse.Namespace) -> dict:
     result = {
         "status": "pass",
         "base_profile": args.base_profile,
-        "base_cache_reuse_verified": stable_binding is not None,
-        "base_cache_reused": stable_binding["reused"] if stable_binding else False,
+        "base_cache_reuse_verified": True,
+        "base_cache_reused": cache_binding["reused"],
         "base_build_source_commit": receipt.get("source_commit"),
         "boot_kernel_modules_bound": kernel_binding is not None,
         "boot_kernel_module_archive_sha256": (
@@ -273,7 +269,7 @@ def main() -> int:
     parser.add_argument("--base-profile", choices=INDEPENDENT_PORTABLE_PROFILES,
                         default=INDEPENDENT_PORTABLE_PROFILE)
     parser.add_argument("--reuse-receipt", type=Path,
-                        help="Verified immutable Stable component binding for signed boot")
+                        help="Verified binding of the built or reused base to this commit")
     parser.add_argument("--kernel-modules", type=Path,
                         help="Same verified canonical kernel module archive used by Stable Buildroot")
     parser.add_argument("--stable-base", type=Path)

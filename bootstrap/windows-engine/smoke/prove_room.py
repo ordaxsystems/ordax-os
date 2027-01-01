@@ -58,11 +58,12 @@ class Computer:
         self.root, self.runtime = root, runtime
         self.engine, self.files, self.outside = root / "engine", root / "files", root / "outside"
         self.shared, self.downloads = self.files / SHARED, self.files / "Downloads"
-        for name in ("app", "dev", "proc", "sys", "tmp", "run", "home/ordax", "usr", "etc", "opt/wine/bin", "opt/electron"):
+        for name in ("app", "dev", "proc", "sys", "tmp", "run", "home/ordax", "usr", "etc", "opt/wine/bin", "opt/wine/share/wine", "opt/electron"):
             (self.engine / name).mkdir(parents=True)
         for name in ("bin", "lib", "lib64"):
             (self.engine / name).symlink_to(f"usr/{name}")
         (self.engine / "etc/resolv.conf").touch()
+        (self.engine / "opt/wine/share/wine/wine.inf").touch()
         for name in ("opt/wine/bin/wine", "opt/electron/electron"):
             self.script(self.engine / name, REPORT)
         self.script(self.engine / "opt/wine/bin/wineserver", "#!/bin/sh\n")
