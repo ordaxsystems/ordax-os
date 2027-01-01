@@ -607,6 +607,13 @@ class OwnerDevtoolsTest(unittest.TestCase):
         self.assertTrue(tools.dispatch("ssh.server.stop", {})["stopped"])
         self.assertIsNone(tools.ssh_server_resume())
 
+    def test_every_host_that_serves_the_desktop_brings_it_back(self):
+        # The notebook runs the second one: started only by the first, the
+        # server never came back.
+        for host in ("native_host_server.py", "native_app_data_runtime.py"):
+            text = (ROOT / "system/surface/runtime" / host).read_text(encoding="utf-8")
+            self.assertLess(text.index("\n    start_owner_ssh_server(server)\n"), text.rindex("serve_forever("), host)
+
     def test_ssh_server_resume_ignores_what_it_cannot_read(self):
         tools = self._fake_tools({"sshd": "exit 1\n"})
         tools.ssh_dir.mkdir(parents=True)

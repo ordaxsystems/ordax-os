@@ -40,6 +40,7 @@ from native_host_server import (
     parse_args,
     read_device_profile,
     remove_state_temporaries,
+    start_owner_ssh_server,
     start_telemetry_heartbeat,
 )
 from on_demand_services import resume_paired_bluetooth
@@ -257,6 +258,7 @@ def _serve_native_host(args) -> int:
         return 3
 
     resume_paired_bluetooth()
+    start_owner_ssh_server(server)
     telemetry_started = start_telemetry_heartbeat(args.telemetry_config)
     print(
         "ordax-native-host: serving %s on %s:%d; user root=%s; power actions=%s; recovery-generation=%d; telemetry=%s; private-app-data-bindings=%d"
