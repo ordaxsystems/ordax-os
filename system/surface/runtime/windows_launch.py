@@ -54,7 +54,10 @@ WINE_INF = "/opt/wine/share/wine/wine.inf"  # its date is the engine's release
 # can run it, and Wine's own, on OpenGL, for all the others.
 DIRECT3D = "/opt/direct3d"
 LINKS = "/run/ordax"
-OPENER = b"""#!/bin/sh
+# The engine has no shell. This one is the base's, whole in one file, and bound
+# where nothing of the program's looks for it.
+SHELL = "/bin/busybox"
+OPENER = b"""#!/run/ordax/busybox sh
 LC_ALL=C
 case $1 in http://*|https://*) ;; *) exit 1 ;; esac
 [ ${#1} -lt 2048 ] && printf '%s\\n' "$1" >/run/ordax/links
@@ -283,7 +286,9 @@ def let_open_links(links: str) -> None:
     with open(f"{folder}/xdg-open", "xb") as opener:
         opener.write(OPENER)
     os.chmod(f"{folder}/xdg-open", 0o755)
-    open(f"{folder}/links", "xb").close()
+    for name in ("busybox", "links"):
+        open(f"{folder}/{name}", "xb").close()
+    room.bind(SHELL, f"{folder}/busybox", room.MS_RDONLY | room.MS_NOSUID | room.MS_NODEV)
     room.bind(links, f"{folder}/links", room.MS_NOSUID | room.MS_NODEV | room.MS_NOEXEC)
 
 
