@@ -12,6 +12,8 @@ const REASONS = Object.freeze({
 });
 const LOOKS = [["b", "strong"], ["i", "em"], ["u", "u"], ["s", "s"]];
 
+// A program, or a file that only an installed program opens.
+const forWindows = (path, programs) => programs !== null && !OPENS.test(path) && (PROGRAM.test(path) || programs.opens?.(path) === true);
 const nameOf = (path) => path.split("/").at(-1);
 const sizeOf = (bytes) => {
   const [size, unit] = bytes >= 1e9 ? [bytes / 1e9, "GB"] : bytes >= 1e6 ? [bytes / 1e6, "MB"] : [bytes / 1e3, "KB"];
@@ -29,7 +31,7 @@ export function createDocumentDesk({ appActivation, surface, programs = null }) 
   });
   return Object.freeze({
     programs,
-    accepts: (path) => OPENS.test(path) || (programs !== null && PROGRAM.test(path)),
+    accepts: (path) => OPENS.test(path) || forWindows(path, programs),
     open(path) {
       if (!view || surface.getActiveAppId() !== "files") {
         appActivation.publish({ appId: "files", target: path.slice(0, path.lastIndexOf("/")) || "/" });
@@ -209,10 +211,10 @@ export function mountDocumentView(windowRef, panel, { unpack, programs = null })
       tabs.replaceChildren();
       panel.append(section);
       section.focus?.();
-      if (!PROGRAM.test(next)) return load(0);
+      if (!forWindows(next, programs)) return load(0);
       turn += 1;
       extract.hidden = true;
-      stage.replaceChildren(note("Conferindo o programa…"));
+      stage.replaceChildren(note(PROGRAM.test(next) ? "Conferindo o programa…" : "Abrindo…"));
       return programs.ask(next);
     },
     close,

@@ -111,7 +111,7 @@ test("a Windows program asks first, and only the button opens it", async () => {
   panel.ownerDocument.createElement("x");
   const sent = [];
   let answer;
-  const programs = { ask: (path) => sent.push(["ask", path]), open: (path) => sent.push(["open", path]),
+  const programs = { opens: (path) => /\.(stl|docx)$/i.test(path), ask: (path) => sent.push(["ask", path]), open: (path) => sent.push(["open", path]),
     subscribe: (listener) => { answer = listener; return () => { answer = null; }; } };
   const view = mountDocumentView({}, panel, { unpack() {}, programs });
   await view.show("/Downloads/jogo.exe");
@@ -128,5 +128,5 @@ test("a Windows program asks first, and only the button opens it", async () => {
   view.destroy();
   assert.equal(answer, null);
   const desk = createDocumentDesk({ appActivation: createAppActivationChannel(), surface: {}, programs });
-  assert.deepEqual(["/a.exe", "/a.MSI", "/a.dll"].map(desk.accepts), [true, true, false]);
+  assert.deepEqual(["/a.exe", "/a.MSI", "/a.dll", "/a.STL"].map(desk.accepts), [true, true, false, true]);
 });

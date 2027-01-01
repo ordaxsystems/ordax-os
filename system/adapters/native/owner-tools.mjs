@@ -57,7 +57,13 @@ export function createWindowsPrograms(windowRef) {
     placeOwnerPanels(windowRef, windowRef.document);
     postNativeHostMessage(windowRef, { type, path });
   };
+  // Installers say which files their programs open; the host passes it on.
+  let endings = new Set();
+  windowRef.addEventListener("ordax-browser-host", ({ detail }) => {
+    if (detail?.type === "owner-windows.state" && Array.isArray(detail.opens)) endings = new Set(detail.opens);
+  });
   return Object.freeze({
+    opens: (path) => endings.has(/\.[^./]+$/.exec(path)?.[0].toLowerCase()),
     ask: send("owner-windows.ask"),
     open: send("owner-windows.open"),
     subscribe(listener) {

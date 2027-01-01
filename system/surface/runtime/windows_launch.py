@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Starts one Windows program in a room of its own.
 
-windows_launch.py ENGINE.erofs HOME_DIR SHARED_DIR RUNTIME_DIR FONTS_DIR PROGRAM [ARGUMENT...]
+windows_launch.py ENGINE.erofs HOME_DIR SHARED_DIR RUNTIME_DIR FONTS_DIR PROGRAM [--document=FILE] [ARGUMENT...]
 
 PROGRAM is a file of the owner's (.exe or .msi) or, once installed, its path in C:.
 Without one ("") it only gets C: ready for this engine.
+FILE is one of the owner's for an installed program: %1 in the arguments is its
+place in the room, where it can only be read unless it is in the shared folder.
 
 The room is the one forge_launch.py builds: a private mount namespace, the
 read-only engine as root, an ordinary user and no way back to root. Wine is not
@@ -38,6 +40,7 @@ MAIN_FOLDERS = ("Documentos", "Imagens", "Downloads", "Projetos", "home")
 # could name it after one of the owner's.
 DATA_FILES = (".bin", ".cab", ".cfg", ".dat", ".dll", ".exe.config", ".ini", ".mst", ".pak", ".pck")
 DATA_FOLDER = "_data"
+DOCUMENT = "--document="
 PREFIX = f"{room.HOME}/windows"
 DISK = f"{PREFIX}/drive_c"
 WINE = "/opt/wine/bin/wine"
@@ -83,6 +86,13 @@ def wine_command(program: str, arguments: list[str]) -> list[str]:
         return [WINE, program, *arguments]
     place = f"Z:\\app\\{os.path.basename(program)}"
     return [WINE, "msiexec", "/i", place] if is_msi(program) else [WINE, place]
+
+
+def place_of(document: str, shared: str) -> str:
+    """The document as the program sees it."""
+    inside = os.path.relpath(document, shared)
+    place = f"/app/{os.path.basename(document)}" if inside.startswith("../") else f"{room.HOME}/Downloads/{inside}"
+    return "Z:" + place.replace("/", "\\")
 
 
 def let_read(place: int) -> None:
@@ -218,24 +228,26 @@ def alone() -> str:
     return LOOSE
 
 
-def furnish(program: str, *places: str) -> None:
+def furnish(program: str, document: str | None, *places: str) -> None:
     """The room with the program in it: the very file and folder that were checked,
     whatever another room puts under their names meanwhile."""
-    if not program or is_installed(program):
-        room.furnish(alone(), *places)
-        return
-    # No room can replace the shared folder or what is above it; the rest of the way it might.
     _home, shared, *_others = places
+    if not program or is_installed(program):
+        if document is None or not os.path.relpath(document, shared).startswith("../"):
+            room.furnish(alone(), *places)
+            return
+        program = document  # alone in /app, as a program that lies loose
+    # No room can replace the shared folder or what is above it; the rest of the way it might.
     top = os.path.commonpath([shared, program])
     *steps, name = os.path.relpath(program, top).split("/")
     with room.reach(top, *steps) as folder, room.reach(folder, name, kind=os.O_RDONLY) as file:
-        if not is_loose(program):
+        if document is None and not is_loose(program):
             let_read_all(folder)
             room.furnish(room.opened(folder), *places)
             return
         with contextlib.ExitStack() as held:
             parts = {name: file}
-            for data in its_data(name, os.listdir(folder)):
+            for data in its_data(name, os.listdir(folder)) if document is None else ():
                 with contextlib.suppress(OSError):  # a link, or gone meanwhile
                     parts[data] = held.enter_context(room.reach(folder, data, kind=os.O_RDONLY))
             app = alone()
@@ -253,6 +265,9 @@ def furnish(program: str, *places: str) -> None:
 
 def main(arguments: list[str]) -> None:
     engine, home, shared, runtime, fonts, program, *extra = arguments
+    document = extra.pop(0)[len(DOCUMENT):] if extra and extra[0].startswith(DOCUMENT) else None
+    if document:
+        extra = [one.replace("%1", place_of(document, shared)) for one in extra]
     os.umask(0o027)
     os.chdir(room.HOST_ROOT)
     os.chroot(".")
@@ -263,7 +278,7 @@ def main(arguments: list[str]) -> None:
     room.mount("none", "/", None, room.MS_REC | room.MS_PRIVATE)
     os.makedirs(room.ROOM, 0o755, exist_ok=True)
     room.attach_engine(engine)
-    furnish(program, home, shared, runtime, fonts)
+    furnish(program, document, home, shared, runtime, fonts)
     room.enter("/app")
     room.leave_root()
     share_user_folders()
