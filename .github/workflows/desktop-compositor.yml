@@ -31,6 +31,7 @@ jobs:
       - run: python3 bootstrap/desktop-compositor/smoke/keys.py out/keys
       - run: bash bootstrap/desktop-compositor/smoke/floating.sh out/test out/floating
       - run: python3 bootstrap/desktop-compositor/smoke/floating.py out/floating
+      - run: bash bootstrap/desktop-compositor/smoke/hold.sh out/test
       - if: failure()
         run: python3 bootstrap/desktop-compositor/smoke/floating.py out/floating map
       - run: sha256sum out/cage; stat -c %s out/cage
