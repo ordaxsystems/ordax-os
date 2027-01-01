@@ -291,6 +291,29 @@ poll_pause() {
     sleep 0.2 2>/dev/null || sleep 1 || true
 }
 
+# A copy installed on the machine's own disk says so in its boot entry. Each
+# medium only ever finds itself: the stick stays usable as a spare next to it.
+case "$CMDLINE" in
+    *" ordax.root=internal "*) OWNER_ROOT_REMOVABLE=0; OWNER_ROOT_MEDIUM="internal disk" ;;
+    *) OWNER_ROOT_REMOVABLE=1; OWNER_ROOT_MEDIUM="removable" ;;
+esac
+
+# The ESP of the medium this system started from. findfs would read every disk
+# of the computer, and an old disk inside that no longer answers would hold the
+# start for minutes: only a disk of the expected kind is asked.
+owner_esp_device() {
+    for sys in /sys/class/block/*; do
+        case "$(cat "$sys/partition" 2>/dev/null || true):$(cat "$sys/../removable" 2>/dev/null || true)" in
+            "1:$OWNER_ROOT_REMOVABLE") ;;
+            *) continue ;;
+        esac
+        case "$(blkid "/dev/${sys##*/}" 2>/dev/null || true)" in
+            *'LABEL="ORDAX-ESP"'*) printf '%s\n' "/dev/${sys##*/}"; return 0 ;;
+        esac
+    done
+    return 0
+}
+
 # Hibernate resume, before anything mounts the ORDAX ext4: a
 # hibernated filesystem must never be mounted read-write (or probed)
 # by the fresh kernel, or the restored image and the disk diverge.
@@ -317,7 +340,7 @@ attempt_hibernate_resume() {
     resume_attempts=".................................................."
     while test -n "$resume_attempts"; do
         resume_attempts=${resume_attempts#?}
-        esp_device=$(findfs LABEL=ORDAX-ESP 2>/dev/null || true)
+        esp_device=$(owner_esp_device)
         case "$esp_device" in
             ?*) break ;;
         esac
@@ -425,13 +448,6 @@ attempt_hibernate_resume() {
 }
 attempt_hibernate_resume
 TIMING_RESUME_CHECKED=$(boot_uptime)
-
-# A copy installed on the machine's own disk says so in its boot entry. Each
-# medium only ever finds itself: the stick stays usable as a spare next to it.
-case "$CMDLINE" in
-    *" ordax.root=internal "*) OWNER_ROOT_REMOVABLE=0; OWNER_ROOT_MEDIUM="internal disk" ;;
-    *) OWNER_ROOT_REMOVABLE=1; OWNER_ROOT_MEDIUM="removable" ;;
-esac
 
 discover_owner_development_device() {
     ORDAX_DEVICE=""

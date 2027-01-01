@@ -7,6 +7,10 @@ with the original erased at the end, and only if nothing was left behind.
 The Files app copies one file of up to 64 MiB. This has no size limit, runs in
 the background and says how far it is. Nothing is ever replaced, links are not
 followed, and a file only gets its name once all of it is on the disk.
+
+A rescue is for a disk that is dying. What does not read is left behind and
+written down, never insisted on, and doing it again goes on from where it was:
+a file that is already there, with the same size and date, is not read again.
 """
 from __future__ import annotations
 
@@ -25,6 +29,9 @@ import owner_documents
 import owner_external_disks
 
 TEMPORARY = ".ordax-copiando"
+LEFT_BEHIND = "Não copiados.txt"
+# FAT keeps the seconds of a date in pairs.
+SAME_DATE = 2
 # The browser's own data, cookies included, and the sound's: not the owner's files.
 NOT_MINE = ("audio-state", "browser")
 STEP = 1024 * 1024
@@ -55,6 +62,10 @@ class DiskCopy:
         self.at_home = True
         self.state: dict | None = None
         self.unreadable = 0
+        self.rescuing = False
+        self.left: list[str] = []
+        self.origin = ""
+        self.bad: set[str] = set()  # did not read in an earlier rescue, so the next one gets past them
         self.notes_root = owner_dev_apps.DATA_ROOT
 
     def paste(self, path: object, target: object, move: object) -> None:
@@ -68,6 +79,32 @@ class DiskCopy:
         if move and (parent or "/") == target:
             return
         self._begin(parent or "/", name, target, self._moved if move else self._one)
+
+    def rescue(self, path: object, target: object) -> None:
+        """Copies a file or a folder out of a disk that is failing, going on from an earlier try."""
+        from native_host_server import valid_logical_file_path
+        if not valid_logical_file_path(path) or not valid_logical_file_path(target) or path == "/":
+            raise ValueError("invalid rescue")
+        if target == path or target.startswith(f"{path}/"):
+            raise ValueError("a folder cannot go into itself")
+        parent, _slash, name = path.rpartition("/")
+        self._begin(parent or "/", name, target, self._rescued, rescue=True)
+
+    def _rescued(self, source: int, name: str, place: int) -> None:
+        try:
+            self._items(source, place, [name])
+        finally:
+            self._write_left_behind(place, name)
+
+    def _write_left_behind(self, place: int, name: str) -> None:
+        if not self.left:
+            return
+        new = os.open(self._free_name(place, LEFT_BEHIND), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                      0o600, dir_fd=place)
+        with open(new, "w", encoding="utf-8", errors="replace") as handle:
+            handle.write(f"O disco não conseguiu ler estes itens de “{name}”:\n\n" + "\n".join(self.left) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
 
     def _moved(self, source: int, name: str, place: int) -> None:
         """The original leaves only after every byte of it is on the other side."""
@@ -124,6 +161,8 @@ class DiskCopy:
                 raise
             self.stop.clear()
             self.unreadable = 0
+            self.rescuing, self.left = bool(more.get("rescue")), []
+            self.origin = parent.rstrip("/")
             self.at_home = owner_external_disks.folder(target.split("/")[1]) is None
             self.state = {"name": name, "to": target, "bytes": 0, "skipped": 0, "state": "running", **more}
             threading.Thread(target=self._run, args=(work, source, name, place), name="ordax-disk-copy", daemon=True).start()
@@ -255,27 +294,61 @@ class DiskCopy:
             candidate = f"{stem} ({number}){dot}{ending}"
         return candidate
 
-    def _items(self, source: int, place: int, names: list[str]) -> None:
+    def _items(self, source: int, place: int, names: list[str], above: str = "") -> None:
         for name in sorted(names):
+            if self.stop.is_set():
+                raise Stopped
+            where = f"{self.origin}/{above}{name}"
+            if self.rescuing and where in self.bad:
+                self.state["skipped"] += 1
+                self.left.append(f"{above}{name}")
+                continue
+            unreadable = self.unreadable
             try:
-                self._item(source, name, place, name)
+                self._item(source, name, place, name, above)
             except OSError as error:
                 # One bad name or file does not lose the rest.
+                if self.unreadable > unreadable and not hasattr(error, "noted"):
+                    self.bad.add(where)
+                    error.noted = True  # the folders above it did read
                 if error.errno in ENDS_THE_COPY:
                     raise
                 self.state["skipped"] += 1
+                self.left.append(f"{above}{name}")
 
-    def _item(self, source: int, name: str, place: int, new_name: str) -> None:
-        kind = os.stat(name, dir_fd=source, follow_symlinks=False).st_mode
+    def _from_source(self, work, *arguments, **more):
+        """A worn disk fails here. The other side failing is something else, and ends the copy."""
+        try:
+            result = work(*arguments, **more)
+        except OSError as error:
+            if error.errno != errno.EIO:
+                raise
+            self.unreadable += 1
+            if self.unreadable < UNREADABLE:
+                raise OSError(errno.EBADMSG, "unreadable spot") from error
+            raise
+        return result
+
+    def _item(self, source: int, name: str, place: int, new_name: str, above: str = "") -> None:
+        found = self._from_source(os.stat, name, dir_fd=source, follow_symlinks=False)
+        kind = found.st_mode
         if stat.S_ISREG(kind):
-            self._file(source, name, place, new_name)
+            if self.rescuing:
+                if self._already_there(found, place, new_name):
+                    return
+                new_name = self._free_name(place, new_name)
+            self._file(source, name, place, new_name, found)
         elif stat.S_ISDIR(kind):
-            inside = os.open(name, _FOLDER, dir_fd=source)
+            inside = self._from_source(os.open, name, _FOLDER, dir_fd=source)
             try:
-                os.mkdir(new_name, 0o700, dir_fd=place)
+                try:
+                    os.mkdir(new_name, 0o700, dir_fd=place)
+                except FileExistsError:
+                    if not self.rescuing:
+                        raise
                 there = os.open(new_name, _FOLDER, dir_fd=place)
                 try:
-                    self._items(inside, there, os.listdir(inside))
+                    self._items(inside, there, self._from_source(os.listdir, inside), f"{above}{name}/")
                     os.fsync(there)
                 finally:
                     os.close(there)
@@ -284,25 +357,30 @@ class DiskCopy:
         else:
             self.state["skipped"] += 1
 
-    def _read(self, reading: int) -> bytes:
+    @staticmethod
+    def _already_there(found: os.stat_result, place: int, name: str) -> bool:
         try:
-            chunk = os.read(reading, STEP)
-        except OSError as error:
-            self.unreadable += 1
-            if error.errno == errno.EIO and self.unreadable < UNREADABLE:
-                raise OSError(errno.EBADMSG, "unreadable spot") from error
-            raise
+            there = os.stat(name, dir_fd=place, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        return stat.S_ISREG(there.st_mode) and there.st_size == found.st_size and abs(there.st_mtime - found.st_mtime) <= SAME_DATE
+
+    def _read(self, reading: int) -> bytes:
+        chunk = self._from_source(os.read, reading, STEP)
         self.unreadable = 0
         return chunk
 
-    def _file(self, source: int, name: str, place: int, new_name: str) -> None:
-        reading = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=source)
+    def _file(self, source: int, name: str, place: int, new_name: str, found: os.stat_result) -> None:
+        reading = self._from_source(os.open, name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=source)
         try:
-            self._store(lambda: self._read(reading), place, new_name)
+            if self.rescuing:
+                # Reading ahead would meet the same bad spot twice.
+                os.posix_fadvise(reading, 0, 0, os.POSIX_FADV_RANDOM)
+            self._store(lambda: self._read(reading), place, new_name, found.st_mtime_ns if self.rescuing else None)
         finally:
             os.close(reading)
 
-    def _store(self, read, place: int, new_name: str) -> None:
+    def _store(self, read, place: int, new_name: str, date: int | None = None) -> None:
         """Writes what "read" gives; the file only gets its name once it is whole."""
         from native_host_server import _renameat2_noreplace
         writing = os.open(TEMPORARY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC,
@@ -325,6 +403,8 @@ class DiskCopy:
                         # Keeps the memory free and the progress honest.
                         os.fdatasync(writing)
                         owner_activity.mark_copy()
+                if date is not None:
+                    os.utime(writing, ns=(date, date))
                 os.fsync(writing)
             finally:
                 os.close(writing)

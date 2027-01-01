@@ -98,26 +98,70 @@ test("a Windows disk is explained, never offered", async () => {
   assert.doesNotMatch(state.view.textContent, /Abrir/);
 });
 
-test("a Windows disk that was paused says so, and one answer frees it", async () => {
+test("a Windows disk is written to only when Windows let go, and never when it is worn", async () => {
   const state = desk();
   state.disks = [{ ...opened, folder: "Disco do Windows", readOnly: true, windows: true }];
   await state.look();
   assert.match(state.view.textContent, /Windows, só para copiar/);
-  assert.doesNotMatch(state.view.textContent, /Guardar cópia/);
-
-  state.answer = () => ({ ok: false, json: async () => ({ reason: "windows" }) });
-  await state.press("Permitir gravar");
-  await state.look();
-  assert.match(state.view.textContent, /Windows ficou em pausa/);
+  assert.doesNotMatch(state.view.textContent, /Guardar cópia|defeito/);
+  for (const [reason, said] of [["windows", /escolha Reiniciar \(não Desligar\)/], ["dirty", /deixe ele conferir/], ["worn", /não grava nele/], ["slow", /demorando/]]) {
+    state.answer = () => ({ ok: false, json: async () => ({ reason }) });
+    await state.press("Permitir gravar");
+    await state.look();
+    assert.match(state.view.textContent, said);
+  }
   state.answer = () => {
     state.disks[0].readOnly = false;
     return { ok: true, json: async () => ({ folder: "Disco do Windows" }) };
   };
-  await state.press("Gravar assim mesmo");
+  await state.press("Permitir gravar");
   await state.look();
-  assert.deepEqual(state.posts.map(({ anyway }) => anyway), [false, true]);
+  assert.deepEqual(state.posts.at(-1), { action: "write", id: "sdb1-9" });
   assert.match(state.view.textContent, /Agora você pode gravar/);
   assert.doesNotMatch(state.view.textContent, /só para copiar/);
+
+  Object.assign(state.disks[0], { readOnly: true, stopped: true, worn: true });
+  await state.look();
+  assert.match(state.view.textContent, /O disco deu erro, e o OrdaX parou de gravar/);
+  assert.ok(!state.view.buttons().some((item) => item.textContent === "Permitir gravar"));
+});
+
+test("out of a worn disk a copy is a rescue", async () => {
+  const state = desk();
+  state.disks = [{ ...opened, folder: "Disco do Windows", readOnly: true, windows: true, worn: true }, opened];
+  await state.look();
+  state.chosen = "/Disco do Windows/Users";
+  state.bar.look();
+  assert.ok(!state.view.buttons().some((item) => item.textContent === "Recortar"));
+  state.press("Copiar");
+  state.here = "/Disco USB FOTOS";
+  state.answer = () => {
+    state.copy = { name: "Users", to: state.here, bytes: 5e6, skipped: 2, state: "running", rescue: true };
+    return { ok: true, json: async () => ({}) };
+  };
+  await state.press("Resgatar “Users” aqui");
+  assert.deepEqual(state.posts, [{ action: "rescue", path: "/Disco do Windows/Users", to: "/Disco USB FOTOS" }]);
+  assert.match(state.view.textContent, /Resgatando “Users”… 5 MB, 2 sem ler/);
+  state.copy = { ...state.copy, state: "failed" };
+  await state.look();
+  assert.match(state.view.textContent, /continua de onde parou/);
+  assert.ok(state.view.buttons().some((item) => item.textContent === "Resgatar “Users” aqui"));
+});
+
+test("a disk that does not answer is only named", async () => {
+  const state = desk();
+  state.disks = [{ ...fotos, state: "slow" }, { ...fotos, id: "sda1-1", state: "broken" }];
+  await state.look();
+  assert.match(state.view.textContent, /não está respondendo.*não consegue ler este disco/);
+  assert.doesNotMatch(state.view.textContent, /Abrir/);
+});
+
+test("a disk locked by BitLocker says so", async () => {
+  const state = desk();
+  state.disks = [{ ...fotos, readOnly: true, state: "bitlocker" }];
+  await state.look();
+  assert.match(state.view.textContent, /trancado pelo BitLocker/);
+  assert.doesNotMatch(state.view.textContent, /Abrir/);
 });
 
 test("copy, cut and paste carry a file or a folder anywhere, with progress and an end", async () => {

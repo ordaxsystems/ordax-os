@@ -171,6 +171,33 @@ Importar/ativar/desativar é pela Surface
 (`POST /__ordax/native/owner-wireguard`, ações `import|up|down`);
 hooks de script na config são recusados na importação.
 
+## Disco do Windows (NTFS) dentro do OrdaX
+
+Dono do comportamento: `owner_external_disks.py` (abrir, gravar, soltar),
+`owner_windows_disk.py` (o que conferir antes) e `owner_disk_copy.py` (cópia e
+resgate). Os dados do OrdaX continuam no pendrive: não há imagem de disco nem
+partição do OrdaX dentro do NTFS, porque um trecho ruim estragaria tudo.
+
+- **Nada espera pelo disco interno.** O initramfs só lê o meio de onde iniciou;
+  o resto corre ao lado, com limite de 8 segundos para a tela e de 15 segundos,
+  com uma nova tentativa, para o kernel. Antes disso o kernel ainda lê a tabela
+  de partições de todo disco ligado: esse trecho não tem como ser limitado aqui.
+- **Disco saudável** abre sozinho, só para copiar. Gravar só depois de
+  `Permitir gravar`; a decisão fica guardada por disco.
+- **Gravar é recusado**, sem opção de forçar: Windows em pausa (Inicialização
+  Rápida ou hibernação), disco marcado para conferência ou qualquer sinal de
+  defeito (contagem do próprio disco, erro ou travamento visto pelo kernel desde
+  que o computador ligou). Para os dois primeiros, a saída é ligar o Windows e
+  escolher **Reiniciar**, não Desligar.
+- **Disco com defeito** não abre sozinho e só é lido. Copiar uma pasta dele para
+  outro lugar vira **Resgatar**: pula o que não lê, anota em `Não copiados.txt`,
+  para depois de 25 falhas seguidas e, repetido na mesma pasta, continua.
+- **Primeiro erro enquanto grava**: volta a só leitura e esquece a decisão. Se um
+  arquivo estiver sendo gravado, tenta de novo a cada 5 segundos.
+- **Ao desligar, reiniciar ou hibernar** o OrdaX solta o disco. Com o disco em
+  uso, desligar o deixa só leitura, e hibernar não acontece.
+- BitLocker é reconhecido e não é aberto. NVMe interno ainda não é listado.
+
 ## Secure Boot
 
 The current Owner Development and Portable v2 images are **not signed for Secure Boot**: the pinned systemd-boot and kernel carry no signature the firmware trusts, and no shim or MOK (Machine Owner Key) enrolment is shipped. On a machine with Secure Boot enforcing, the firmware may refuse the USB before any OrdaX code runs (a security-violation message, or the entry never appearing). For this development test, disable Secure Boot in the machine's UEFI/BIOS settings. That is the documented support policy for now; Secure Boot support is explicitly **not claimed** (`secure-boot` stays in `not_claimed_for_mvp` and in the target notebook's `does_not_prove` list in `docs/contracts/hardware-support-matrix.json`).
