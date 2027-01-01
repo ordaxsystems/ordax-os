@@ -1,7 +1,7 @@
 {
   "$schema": "ordax.compositor/1",
-  "url": "https://github.com/ordaxsystems/ordax-os/releases/download/desktop-compositor-6/ordax-compositor",
-  "sha256": "d922d7c773c0fd462c217b9b4c643cbc5b9f2ddccc56fa0ed8b6294748cadf93",
+  "url": "https://github.com/ordaxsystems/ordax-os/releases/download/desktop-compositor-7/ordax-compositor",
+  "sha256": "323872e26ef85ace4f0fedf53fc65b4b1eac248eaa706c2617fcd137528768ff",
   "bytes": 75600,
-  "older": ["dd1bdda6c254a7c940d1683f0852a361cdc0e8388c74deab742eeae096a7a738", "2892047c183ef253964a2da259428c0f3f33caef644b8fed1bf58896cd09f055", "76dbb38ddd1ad18ae671b516a6b8f37dc596c5a74a4e28befcbdf9d7f7c58a3e"]
+  "older": ["d922d7c773c0fd462c217b9b4c643cbc5b9f2ddccc56fa0ed8b6294748cadf93", "dd1bdda6c254a7c940d1683f0852a361cdc0e8388c74deab742eeae096a7a738", "2892047c183ef253964a2da259428c0f3f33caef644b8fed1bf58896cd09f055", "76dbb38ddd1ad18ae671b516a6b8f37dc596c5a74a4e28befcbdf9d7f7c58a3e"]
 }
