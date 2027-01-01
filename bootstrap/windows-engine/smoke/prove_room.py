@@ -27,6 +27,10 @@ REPORT = """#!/bin/sh
 cd /home/ordax/Downloads
 { id -u; ls /tmp /app; cat /app/*.ini /app/*.txt /app/*/*.txt /home/ordax/kept; ls "$HOME/.config/Forge/Partitions/ai/Cache"; } >report 2>/dev/null
 cat "$HOME/.config/user-dirs.dirs" >folders 2>/dev/null
+for address in "https://example.com/a?b=1&c=1;id" "file:///etc/passwd" /etc/passwd "https://example.com/$(printf %2100d 0)" "" http://example.com/fim; do
+    xdg-open "$address"
+done 2>/dev/null
+{ cat /run/ordax/links; echo x >/run/ordax/xdg-open; mv /run/ordax/links /tmp; } 2>/dev/null && echo open >>report
 exit 0
 """
 
@@ -208,6 +212,23 @@ def prove_planted_programs(computer: Computer) -> None:
         assert any(f"[Errno {number}]" in computer.log for number in (errno.ELOOP, errno.ENOTDIR)), computer.log
 
 
+def prove_links(computer: Computer) -> None:
+    """Web addresses leave the room, whole, and nothing else does; it cannot read or change the way out."""
+    name = computer.root / "links"
+    os.mkfifo(name)
+    links = os.open(name, os.O_RDWR | os.O_NONBLOCK)
+    os.environ["ORDAX_WINDOWS_LINKS"] = str(name)
+    try:
+        seen = computer.opens("windows")
+        assert "open\n" not in seen, "the room can read or change its way out"
+        out = os.read(links, 1 << 16)
+        once = b"https://example.com/a?b=1&c=1;id\nhttp://example.com/fim\n"
+        assert out in (once, once * 2), out  # the stand-in also runs as wineboot
+    finally:
+        del os.environ["ORDAX_WINDOWS_LINKS"]
+        os.close(links)
+
+
 def prove_rooms_apart(computer: Computer) -> None:
     """A Windows program that dresses up as Chrome or Forge gets nothing of theirs."""
     for place in (Path("/run/ordax-chrome/tmp/secret"), Path("/run/ordax-forge/cache/ai/Cache/secret")):
@@ -270,7 +291,7 @@ def prove_swaps(computer: Computer) -> None:
 
 def main(runtime: Path = RUNTIME) -> None:
     failed = []
-    for prove in (prove_normal, prove_planted_links, prove_planted_programs, prove_rooms_apart, prove_swaps):
+    for prove in (prove_normal, prove_planted_links, prove_planted_programs, prove_links, prove_rooms_apart, prove_swaps):
         root = Path(tempfile.mkdtemp())
         try:
             root.chmod(0o755)

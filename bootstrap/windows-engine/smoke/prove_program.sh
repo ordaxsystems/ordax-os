@@ -114,6 +114,11 @@ found=$(listed Prova); mapfile -t program <<<"$found"
 rm "$shared/prova.txt"; launch document "${program[0]}" "--document=$W/files/Downloads/Uma peca.stl" "%1"
 cat "$shared/prova.txt"
 grep -qF 'line="Z:\app\Uma peca.stl"' "$shared/prova.txt"
+# A web address it opens comes out of the room, as it was written.
+mkfifo "$W/links"; exec 9<>"$W/links"
+ORDAX_WINDOWS_LINKS=$W/links launch link "${program[0]}" --link
+read -r -t 10 address <&9 || { echo "the address did not come out" >&2; cat "$W/link.log" >&2; exit 1; }
+exec 9>&-; echo "address: $address"; [ "$address" = "https://example.com/ajuda?p=1&q=um%20dois" ]
 # Asked to stop, it takes everything of Wine with it.
 python3 -I "$LAUNCH" "$IMAGE" "$W/state/home" "$shared" "$W/run" /usr/share/fonts "$W/files/Downloads/prova64.exe" \
     >"$W/stopped.log" 2>&1 & APP=$!
