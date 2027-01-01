@@ -382,6 +382,24 @@ class InstalledTests(unittest.TestCase):
         os.mkfifo(registry)  # never waited for
         self.assertEqual(self.found(), {".peca": ("%1",)})
 
+    def test_an_offer_to_open_an_ending_counts_unless_another_took_it(self):
+        self.disk.install("Prova")
+        (self.folder / "home/windows/system.reg").write_text(REGISTRY + r'''
+[Software\\Prova\\Capabilities\\FileAssociations] 1798755948
+#time=1dd9975e3008bde
+".torrent"="Prova.File"
+".outra"="Prova.File"
+".txt"="Prova.File"
+".exe"="Prova.File"
+
+[Software\\Classes\\.torrent] 1798755948
+"Content Type"="application/x-bittorrent"
+
+[Software\\Classes\\Prova.File\\shell\\open\\command] 1798755948
+@="\"C:\\Program Files\\Prova\\prova.exe\" \"-t\" \"%1\""
+''', encoding="ascii")
+        self.assertEqual(self.found(), {".peca": ("%1",), ".outra": ("-abre", "%1"), ".torrent": ("-t", "%1"), ".txt": ("-t", "%1")})
+
     def names(self) -> list[str]:
         return [one.name for one in windows_programs.installed(self.folder / "home", self.shared)]
 
