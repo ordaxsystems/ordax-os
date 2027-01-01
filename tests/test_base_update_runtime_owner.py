@@ -1751,7 +1751,7 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
             agent.rindex("reconcile_optional_aura_worker\n    else"),
         )
         self.assertLess(
-            agent.rindex("prepare_dev_base_postboot_confirmation\n        fi"),
+            agent.rindex("prune_dev_bases\n        fi"),
             agent.rindex("reconcile_optional_aura_worker\n    else"),
         )
         orchestrator = MODULE_PATH.read_text(encoding="utf-8")

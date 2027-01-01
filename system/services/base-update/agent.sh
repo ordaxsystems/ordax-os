@@ -44,6 +44,8 @@ DEV_BASE_CONFIRMATION_RESULT_FILE=$HOST_STATE_ROOT/base-update/dev-base-confirma
 DEV_BASE_CONFIRMATION_LOG=$HOST_STATE_ROOT/base-update/dev-postboot-confirmation.log
 ESP_CONFIRMATION_MOUNT_ROOT=${ORDAX_BASE_ESP_CONFIRMATION_MOUNT_ROOT:-/run/ordax-base-owner/esp-confirmation}
 DEV_BASE_LOG=$HOST_STATE_ROOT/base-update/dev-channel.log
+DEV_VERSIONS_DIR=/versions
+ROOT_MOUNTINFO=/proc/self/mountinfo
 OWNER_BOOT_ARMED_FILE=$HOST_STATE_ROOT/base-update/owner-boot-armed-sha
 OWNER_BOOT_RETRY_FILE=$HOST_STATE_ROOT/base-update/owner-boot-retry
 OWNER_BOOT_LOG=$HOST_STATE_ROOT/base-update/owner-boot.log
@@ -930,6 +932,27 @@ prepare_dev_base_owner_boot() {
     return 0
 }
 
+# Every Base leaves its download and its files behind, 800 MB together, and the
+# next one needs the same again. What stays: the files of both start slots, of
+# the Base that is running and of each one a receipt names, and the downloads
+# the receipts name. One at a time, after the work of this round.
+prune_dev_bases() {
+    [ ! -e "$DEV_BASE_FETCHING_FILE" ] || return 0
+    prune_running=$(/bin/busybox awk '$5 == "/" { n = split($4, part, "/"); print part[n]; exit }' "$ROOT_MOUNTINFO" 2>/dev/null || true)
+    is_sha "$prune_running" && [ -d "$DEV_VERSIONS_DIR/$prune_running" ] || return 0
+    prune_receipts=" $prune_running $(/bin/busybox cat "$HOST_STATE_ROOT"/*-sha "$HOST_STATE_ROOT"/base-update/*-sha "$HOST_STATE_ROOT/boot-refresh-required" 2>/dev/null | /bin/busybox tr '\n' ' ') "
+    prune_slots=" $(/bin/busybox cat "$HOST_STATE_ROOT"/base-update/rootfs/slot-* 2>/dev/null | /bin/busybox tr '\n' ' ') "
+    for prune_base in "$HOST_STATE_ROOT"/base-update/dev-candidates/* "$DEV_VERSIONS_DIR"/*; do
+        prune_sha=${prune_base##*/}
+        is_sha "$prune_sha" && [ -d "$prune_base" ] && [ ! -L "$prune_base" ] || continue
+        case "$prune_receipts" in *" $prune_sha "*) continue ;; esac
+        case "$prune_base:$prune_slots" in "$DEV_VERSIONS_DIR"/*:*" $prune_sha "*) continue ;; esac
+        /bin/busybox rm -rf "$prune_base" && log "old development Base removed: $prune_base"
+        return 0
+    done
+    return 0
+}
+
 prepare_dev_base_postboot_promotion() {
     staged_sha=$(read_state_value "$DEV_BASE_STAGED_FILE")
     readiness_sha=$(read_state_value "$DEV_BASE_ACTIVATION_READINESS_SHA_FILE")
@@ -1248,6 +1271,7 @@ while :; do
             prepare_dev_base_owner_boot
             prepare_dev_base_postboot_promotion
             prepare_dev_base_postboot_confirmation
+            prune_dev_bases
         fi
         reconcile_optional_aura_worker
     else

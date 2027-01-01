@@ -162,6 +162,7 @@ class OwnerUsbDurablePowerTransitionTests(unittest.TestCase):
             source.rindex(
                 "prepare_dev_base_postboot_promotion\n"
                 "            prepare_dev_base_postboot_confirmation\n"
+                "            prune_dev_bases\n"
                 "        fi"),
             source.rindex("reconcile_optional_aura_worker\n    else"),
         )
