@@ -17,6 +17,10 @@ folder, only its own files when it lies loose among the owner's, or nothing when
 it is installed), /home/ordax the Windows disk C:, /home/ordax/Downloads the one
 folder shared with the owner.
 
+ORDAX_WINDOWS_LINKS is the path of a FIFO for the web addresses a program
+opens: Wine hands them to "xdg-open", which here only writes them down. Anything
+in the room can write there; whoever reads decides what an address is.
+
 Wine starts processes that outlive the program. They all live in a process
 namespace of their own, so when this process ends nothing of them is left.
 """
@@ -49,6 +53,15 @@ WINE_INF = "/opt/wine/share/wine/wine.inf"  # its date is the engine's release
 # Two Direct3D in the engine: DXVK, on Vulkan, for a graphics card whose driver
 # can run it, and Wine's own, on OpenGL, for all the others.
 DIRECT3D = "/opt/direct3d"
+LINKS = "/run/ordax"
+# The engine has no shell. This one is the base's, whole in one file, and bound
+# where nothing of the program's looks for it.
+SHELL = "/bin/busybox"
+OPENER = b"""#!/run/ordax/busybox sh
+LC_ALL=C
+case $1 in http://*|https://*) ;; *) exit 1 ;; esac
+[ ${#1} -lt 2048 ] && printf '%s\\n' "$1" >/run/ordax/links
+"""
 LAST_WORDS = 10  # seconds for Wine to write its registry
 # msiexec's codes for given up by the owner and for done, restart Windows; a
 # process keeps only their last byte.
@@ -133,7 +146,7 @@ def environment() -> dict[str, str]:
     for name in ("ORDAX_FORGE", "FORGE_HOME", "GDK_BACKEND"):
         kept.pop(name, None)
     # No menus or file types written, and none of the questions about Mono and Gecko.
-    return {**kept, "LANG": "pt_BR.UTF-8", "PATH": "/opt/wine/bin:/usr/bin:/bin", "WINEPREFIX": PREFIX,
+    return {**kept, "LANG": "pt_BR.UTF-8", "PATH": f"{LINKS}:/opt/wine/bin:/usr/bin:/bin", "WINEPREFIX": PREFIX,
             "WINEDLLOVERRIDES": "winemenubuilder.exe=d;mscoree=d;mshtml=d", "WINEDEBUG": "-all,err+all",
             "DXVK_LOG_LEVEL": "warn", "DXVK_LOG_PATH": "none",  # no log files beside the program
             # Windows' own drivers take old and new OpenGL words in one shader, and programs count on it.
@@ -263,6 +276,22 @@ def furnish(program: str, document: str | None, *places: str) -> None:
                 room.bind(room.opened(place), f"{room.ROOM}/app/{part}", room.MS_RDONLY | room.MS_NOSUID | room.MS_NODEV)
 
 
+def let_open_links(links: str) -> None:
+    """The opener is root's, and the room can only write to the other end."""
+    os.chown(links, -1, room.USER_ID)
+    os.chmod(links, 0o020)
+    folder = f"{room.ROOM}{LINKS}"
+    os.mkdir(folder)
+    os.chmod(folder, 0o755)
+    with open(f"{folder}/xdg-open", "xb") as opener:
+        opener.write(OPENER)
+    os.chmod(f"{folder}/xdg-open", 0o755)
+    for name in ("busybox", "links"):
+        open(f"{folder}/{name}", "xb").close()
+    room.bind(SHELL, f"{folder}/busybox", room.MS_RDONLY | room.MS_NOSUID | room.MS_NODEV)
+    room.bind(links, f"{folder}/links", room.MS_NOSUID | room.MS_NODEV | room.MS_NOEXEC)
+
+
 def main(arguments: list[str]) -> None:
     engine, home, shared, runtime, fonts, program, *extra = arguments
     document = extra.pop(0)[len(DOCUMENT):] if extra and extra[0].startswith(DOCUMENT) else None
@@ -279,6 +308,9 @@ def main(arguments: list[str]) -> None:
     os.makedirs(room.ROOM, 0o755, exist_ok=True)
     room.attach_engine(engine)
     furnish(program, document, home, shared, runtime, fonts)
+    links = os.environ.get("ORDAX_WINDOWS_LINKS", "")
+    if links:
+        let_open_links(links)
     room.enter("/app")
     room.leave_root()
     share_user_folders()

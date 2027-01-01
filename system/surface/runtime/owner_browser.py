@@ -41,11 +41,17 @@ class OwnerBrowserWindow:
         self.host = host
         self.window: Gtk.Window | None = None
         self.tab: BrowserTab | None = None
+        self.first = HOME_URL  # the page to begin with, once the network filter is there
 
-    def open(self) -> None:
+    def open(self, url: str | None = None) -> None:
         if self.window is not None:
+            if url is not None and self.tab.guarded:
+                self.tab.view.load_uri(url)
+            elif url is not None:
+                self.first = url
             self.window.present()
             return
+        self.first = url or HOME_URL
         view = WebKit2.WebView.new_with_context(self.host.external_context)
         view.connect("decide-policy", self.on_decide_policy)
         view.connect("load-changed", self.on_load_changed)
@@ -99,7 +105,7 @@ class OwnerBrowserWindow:
             self.status.set_text("Navegação bloqueada: filtro de rede indisponível")
             return
         self.tab.guarded = True
-        view.load_uri(HOME_URL)
+        view.load_uri(self.first)
 
     def on_destroy(self, _window: object) -> None:
         for item in list(self.host.downloads.values()):

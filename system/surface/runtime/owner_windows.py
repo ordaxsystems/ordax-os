@@ -13,6 +13,7 @@ the desktop (bootstrap/desktop-compositor).
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -37,6 +38,12 @@ SCHEMA = "ordax.windows-engine/1"
 APP_ID = "ordax-windows"
 # Beyond the download: the Windows disk C: of a first start, and room to work.
 ROOM_BYTES = 2 << 30
+# Web addresses a program opens: one a second at most, and not for ever, or it
+# could keep the browser in front of everything.
+LINKS = "links"
+LINK_BYTES = 2048
+LINK_PAUSE = 1
+MOST_LINKS = 20
 SETTLED = 60  # seconds after the desktop opened, when its own reads are over
 _SHA = re.compile(r"[0-9a-f]{64}")
 
@@ -73,13 +80,14 @@ class Engine(Parts):
 class OwnerWindows:
     NAME = "windows"
 
-    def __init__(self, panels: object, files: str, *, tell, later, engine: Engine | None = None,
+    def __init__(self, panels: object, files: str, *, tell, later, on_link=lambda _address: None, engine: Engine | None = None,
                  spawn=subprocess.Popen, environ=os.environ) -> None:
         pin = read_pin() if engine is None else None
         self.panels = panels
         self.files = Path(files).resolve()
         self.tell = tell
         self.later = later  # runs a function on the desktop's own thread
+        self.on_link = on_link  # opens a web address, when it is a public one
         self.engine = engine or (Engine(pin, STATE) if pin else None)
         self.spawn = spawn
         self.environ = environ
@@ -242,22 +250,49 @@ class OwnerWindows:
             self.announce(path, text, action)
         self.later(finish)
 
-    def _run(self, log_name: str, *program: str) -> object:
+    def _run(self, log_name: str, *program: str, **extra: str) -> object:
         runtime = self.environ.get("XDG_RUNTIME_DIR", "/run/ordax-surface")
         command = [sys.executable, "-I", str(LAUNCHER), f"{HOST_STATE}/{engine_name(self.engine.pin)}",
                    f"{HOST_STATE}/home", f"{HOST_FILES}/{SHARED}", runtime, f"{RUNTIME_ROOT}/usr/share/fonts", *program]
         with open(self.engine.state / log_name, "wb") as log:
-            return self.spawn(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+            return self.spawn(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                              env={**self.environ, **extra})
 
     def _launch(self, title: str, path: str | None, *program: str) -> None:
-        process = self._run("windows.log", *program)
+        name = self.engine.state / LINKS
+        name.unlink(missing_ok=True)
+        os.mkfifo(name, 0o600)
+        reading = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        writing = os.open(name, os.O_WRONLY | os.O_CLOEXEC)
+        os.set_blocking(reading, True)
+        threading.Thread(target=self._links, args=(reading,), name="ordax-windows-links", daemon=True).start()
+        try:
+            process = self._run("windows.log", *program, ORDAX_WINDOWS_LINKS=f"{HOST_STATE}/{LINKS}")
+        except OSError:
+            os.close(writing)
+            raise
         self.process, self.title, self.leaving = process, title, False
         self.panels.add(self.NAME, ForgePanel(self.area_file, APP_ID))
         self.panels.show(self.NAME)
-        threading.Thread(target=self._watch, args=(process, path), name="ordax-windows", daemon=True).start()
+        threading.Thread(target=self._watch, args=(process, path, writing), name="ordax-windows", daemon=True).start()
 
-    def _watch(self, process: object, path: str | None) -> None:
+    def _links(self, reading: int) -> None:
+        """Written by anything in the room: read slowly, so that a flood waits there."""
+        opened, whole = 0, True
+        with open(reading, "rb") as file:
+            while line := file.readline(LINK_BYTES):
+                began, whole = whole, line.endswith(b"\n")
+                if began and whole and opened < MOST_LINKS:  # never a piece of a longer one
+                    with contextlib.suppress(UnicodeDecodeError):
+                        address = line[:-1].decode("utf-8")
+                        opened += 1
+                        self.later(lambda address=address: self.on_link(address))
+                if self.stopped.wait(LINK_PAUSE):
+                    return
+
+    def _watch(self, process: object, path: str | None, writing: int) -> None:
         code = process.wait()
+        os.close(writing)  # nobody writes any more: the reader ends
         self.later(lambda: self.closed(process, path, code))
         self._look()  # it may have installed or removed something
 

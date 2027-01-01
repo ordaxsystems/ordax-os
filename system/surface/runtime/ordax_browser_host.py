@@ -587,7 +587,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             self.owner_windows = OwnerWindows(
                 self.owner_panels, self.download_user_root,
                 tell=lambda state: self.emit_host_event({"type": "owner-windows.state", **state}),
-                later=lambda run: GLib.idle_add(lambda: run() and False))
+                later=lambda run: GLib.idle_add(lambda: run() and False), on_link=self.open_program_link)
             self.owner_windows.start()
             self.ai_courier = AiCourier("/ordax/state", CourierPage(
                 lambda: self.external_context, lambda: self.placement, self.external_content.guard))
@@ -599,6 +599,11 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         if self.owner_chrome is None:
             raise PermissionError("Chrome is an Owner Development tool")
         self.owner_chrome.open(url)
+
+    def open_program_link(self, url: str) -> None:
+        """From a Windows program, which nobody vouches for: a public page or nothing."""
+        if allowed_external_uri(url):
+            self.open_owner_browser(url)
 
     def on_panel_shown(self, name: str | None) -> None:
         self.owner_keys.shown(name)
@@ -1334,10 +1339,10 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.owner_browser.fill_screen(self.page_tools.fullscreen_view)
         self.update_visibility()
 
-    def open_owner_browser(self) -> None:
+    def open_owner_browser(self, url: str | None = None) -> None:
         if self.distribution_profile != "owner-development":
             raise PermissionError("the plain browser is an Owner Development tool")
-        self.owner_browser.open()
+        self.owner_browser.open(url)
 
     def download_source_tab(self, view: object) -> object | None:
         tab = self.owner_browser.tab

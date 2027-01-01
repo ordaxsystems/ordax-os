@@ -271,6 +271,34 @@ class OwnerWindowsTests(unittest.TestCase):
                                                  "--document=/state/ordax/home/Downloads/obra.PECA", "%1"])
         self.assertEqual(self.told[-1]["open"], "Prova")
 
+    def test_web_addresses_leave_the_room_slowly_and_whole(self):
+        opened: list[str] = []
+        given: dict = {}
+
+        def spawn(_command, **options):
+            given.update(options, room=os.open(self.folder / "state/links", os.O_WRONLY))
+            return self.process
+        windows = self.ready()
+        others = threading.enumerate()
+        windows.on_link, windows.spawn = opened.append, spawn
+        with mock.patch.object(owner_windows, "LINK_PAUSE", 0), mock.patch.object(owner_windows, "MOST_LINKS", 3):
+            windows.accept(self.path, "/Downloads/jogo.exe")
+            self.assertEqual(given["env"], {**self.environ, "ORDAX_WINDOWS_LINKS": "/state/ordax/windows-apps/links"})
+            readers = [thread for thread in threading.enumerate() if thread.name == "ordax-windows-links" and thread not in others]
+            self.assertEqual(len(readers), 1)
+            os.write(given["room"], b"https://a.example/\n" + b"x" * 5000 + b"\n\xff\nhttps://b.example/\n"
+                     + b"https://c.example/\nhttps://d.example/\n")
+            os.close(given["room"])
+            self.process.closed.set()
+            for reader in readers:
+                reader.join(10)
+                self.assertFalse(reader.is_alive())
+        while len(opened) < 3:
+            self.turn()
+        while not self.waiting.empty():
+            self.turn()
+        self.assertEqual(opened, ["https://a.example/", "https://b.example/", "https://c.example/"])
+
     def test_what_is_not_on_the_list_never_starts(self):
         windows = self.ready()
         for chosen in ("C:\\windows\\system32\\cmd.exe", None, {"a": 1}):

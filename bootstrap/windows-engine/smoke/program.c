@@ -63,6 +63,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE before, LPSTR line, int show)
 	fprintf(file, "folder=%s line=%s\n", folder, line);
 	fclose(file);
 
+	if (strstr(line, "--link"))
+		return (INT_PTR)ShellExecuteA(NULL, "open", "https://example.com/ajuda?p=1&q=um%20dois", NULL, NULL, SW_SHOWNORMAL) > 32 ? 0 : 5;
+
 	type.lpfnWndProc = handle;
 	type.hInstance = instance;
 	type.hbrBackground = CreateSolidBrush(RGB(0, 255, 0));
