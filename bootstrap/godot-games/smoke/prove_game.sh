@@ -23,7 +23,7 @@ assert engine.has_engine() and player.is_here()
 PYTHON
 ls -l "$W/state/player/"
 export XDG_RUNTIME_DIR=$W/run WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 ORDAX_FORGE_HOST_ROOT=/
-pulseaudio -n --daemonize=no --exit-idle-time=-1 --load="module-null-sink" \
+HOME=$W/run pulseaudio -n --daemonize=no --exit-idle-time=-1 --load="module-null-sink" \
     --load="module-native-protocol-unix auth-anonymous=1 socket=$W/run/audio/pulse/native" >"$W/sound.log" 2>&1 & SOUND=$!
 cage -- foot -o colors.background=0000ff sleep 900 >"$W/cage.log" 2>&1 & CAGE=$!
 trap 'kill $CAGE $SOUND 2>/dev/null || true' EXIT
@@ -37,7 +37,7 @@ play() { # NAME CARD RENDERER HOME EXPECTED [opengl]
     WAYLAND_DISPLAY=wayland-0 grim "$PICTURES/$name.png"
     wait $APP || code=$?
     echo "$name: $(grep -m1 PROVA "$W/$name.log" || true)"
-    [ $code = 0 ] && grep -qF "$5" "$W/$name.log" || { echo "$name ended with $code" >&2; tail -60 "$W/$name.log" >&2; exit 1; }
+    [ $code = 0 ] && grep -qF "$5" "$W/$name.log" || { echo "$name ended with $code" >&2; tail -60 "$W/$name.log" "$W/sound.log" >&2; exit 1; }
     grep -q "^Project FPS: " "$W/$name.log"
     python3 - "$PICTURES/$name.png" <<'PYTHON'
 import sys
