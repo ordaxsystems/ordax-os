@@ -47,16 +47,16 @@ green = sum(count for count, color in picture.getcolors(1 << 24) if color == (0,
 sys.exit(None if green > 2000 else f"the game is not on the screen ({green})")
 PYTHON
 }
-window=$(WAYLAND_DISPLAY=wayland-0 grim -t ppm - | head -2 | tail -1 | tr ' ' '\n' | paste -sd, | sed 's/,/, /')
-play leve "" gl_compatibility home "method=gl_compatibility display=Wayland sound=PulseAudio window=($window) starts=1 editor=false writable=false choice=none"
+window="(1280, 720)" # the whole screen without one
+play leve "" gl_compatibility home "method=gl_compatibility display=Wayland sound=PulseAudio window=$window starts=1 editor=false writable=false choice=none"
 # The processor let pass for a card: Vulkan, as with a real one.
-play completo any forward_plus home "method=forward_plus display=Wayland sound=PulseAudio window=($window) starts=2"
+play completo any forward_plus home "method=forward_plus display=Wayland sound=PulseAudio window=$window starts=2"
 # Without a card for Vulkan, or after a failure with it, the same game opens on OpenGL.
 play semplaca "" forward_plus home "method=gl_compatibility"
 play falhou any forward_plus home "method=gl_compatibility" opengl
 # The owner's choices, in a file with the name of the game.
 printf '[prova]\nescolha="minha"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n[application]\nconfig/name="outro"\n' >"$W/files/escolhas.cfg"
-play escolhas any forward_plus other "method=gl_compatibility display=Wayland sound=PulseAudio window=($window) starts=1 editor=false writable=false choice=minha"
+play escolhas any forward_plus other "method=gl_compatibility display=Wayland sound=PulseAudio window=$window starts=1 editor=false writable=false choice=minha"
 # Asked to stop, nothing of it is left.
 ORDAX_GAMES_CARD="" python3 -I "$SYSTEM/godot_launch.py" "$(realpath "$W/state/engine")" "$(realpath "$W/state/player")" \
     "$W/state/home" "$W/run" /usr/share/fonts "$W/files/leve.pck" >"$W/stopped.log" 2>&1 & APP=$!
