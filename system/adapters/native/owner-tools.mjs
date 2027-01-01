@@ -17,6 +17,7 @@ const TOOLS = Object.freeze([
 
 const CHROME_ICON = '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 8h8.5M8.5 14 4.3 6.8M15.5 14l-4.3 7"/>';
 
+const GAME_ICON = '<rect x="3" y="7" width="18" height="10" rx="5"/><path d="M8 10v4M6 12h4M15 11h.01M18 13h.01"/>';
 const WINDOWS_ICON = '<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 9h18M12 9v10"/>';
 
 const FORGE_TARGET = "forge";
@@ -50,10 +51,13 @@ export function placeOwnerPanels(windowRef, root) {
   postNativeHostMessage(windowRef, { type: "owner-panel.place", x, y: 0, width: right - x, height: bottom });
 }
 
-/** Windows programs, for Files: it opens, or the host says what it needs first. */
+const GAME = /\.pck$/i;
+
+/** Windows programs, and games made with Godot, for Files: it opens, or the host says what it needs first. */
 export function createWindowsPrograms(windowRef) {
   if (!hasNativeHostBridge(windowRef)) return null;
-  const send = (type) => (path) => {
+  const send = (action) => (path) => {
+    const type = `${GAME.test(path) ? "owner-games" : "owner-windows"}.${action}`;
     placeOwnerPanels(windowRef, windowRef.document);
     postNativeHostMessage(windowRef, { type, path });
   };
@@ -63,12 +67,12 @@ export function createWindowsPrograms(windowRef) {
     if (detail?.type === "owner-windows.state" && Array.isArray(detail.opens)) endings = new Set(detail.opens);
   });
   return Object.freeze({
-    opens: (path) => endings.has(/\.[^./]+$/.exec(path)?.[0].toLowerCase()),
-    ask: send("owner-windows.ask"),
-    open: send("owner-windows.open"),
+    opens: (path) => GAME.test(path) || endings.has(/\.[^./]+$/.exec(path)?.[0].toLowerCase()),
+    ask: send("ask"),
+    open: send("open"),
     subscribe(listener) {
       const onHostEvent = ({ detail }) => {
-        if (detail?.type === "owner-windows.state" && detail.path) listener(detail);
+        if (["owner-windows.state", "owner-games.state"].includes(detail?.type) && detail.path) listener(detail);
       };
       windowRef.addEventListener("ordax-browser-host", onHostEvent);
       return () => windowRef.removeEventListener("ordax-browser-host", onHostEvent);
@@ -127,16 +131,16 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     button.setAttribute("aria-label", button.title);
   };
 
-  // A Windows program has a button only while it is open.
-  const drawWindows = (title) => {
+  // A Windows program, or a game, has a button only while it is open.
+  const drawOpen = (id, icon, title) => {
     const dock = root.querySelector(".ordax-dock-shortcuts");
-    let button = dock?.querySelector('[data-owner-tool="windows"]');
+    let button = dock?.querySelector(`[data-owner-tool="${id}"]`);
     if (!dock || (!title && !button)) return;
     if (!button) {
-      button = createButton({ id: "windows", label: title, icon: WINDOWS_ICON }, () => {
+      button = createButton({ id, label: title, icon }, () => {
         // As on any taskbar: the button of the program in front puts it away.
-        if (visible === "windows") send({ type: "owner-panel.hide" });
-        else openTool({ type: "owner-windows.show" });
+        if (visible === id) send({ type: "owner-panel.hide" });
+        else openTool({ type: `owner-${id}.show` });
       });
       dock.append(button);
     }
@@ -215,10 +219,14 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
     }
     if (event?.detail?.type === "owner-windows.state") {
       const { open, path, text, programs = [] } = event.detail;
-      drawWindows(open);
+      drawOpen("windows", WINDOWS_ICON, open);
       drawPrograms(programs);
       // Files shows what is about a file; the launcher is closed by now.
       if (text && !path) notify({ sourceId: "owner-windows", level: "info", title: "Programas do Windows", message: text });
+      return;
+    }
+    if (event?.detail?.type === "owner-games.state") {
+      drawOpen("games", GAME_ICON, event.detail.open);
       return;
     }
     if (event?.detail?.type === "owner-chrome.state") {
