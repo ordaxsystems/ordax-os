@@ -474,7 +474,7 @@ class BootProvisioningContractTests(unittest.TestCase):
         call = dev_init.index("provision_swap_resume || true")
         self.assertLess(call, dev_init.index("start_local_surface pinned-graphical"))
         # Only the real boot PID 1 provisions.
-        self.assertIn('if [ "$boot_pid" -eq 1 ]; then\n    provision_swap_resume', dev_init)
+        self.assertIn('if [ "$boot_pid" -eq 1 ]; then\n    provision_compressed_swap || true\n    provision_swap_resume', dev_init)
 
 
 if __name__ == "__main__":
