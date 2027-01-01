@@ -213,6 +213,9 @@ class NativeAppDataRuntimeWiringTest(unittest.TestCase):
                     patch.object(
                         runtime, "start_telemetry_heartbeat", return_value=False
                     ),
+                    patch.object(
+                        runtime, "start_owner_ssh_server"
+                    ),
                 ):
                     self.assertEqual(runtime._serve_native_host(args), expected)
                 clear.assert_called_once_with(
