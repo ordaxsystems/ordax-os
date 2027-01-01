@@ -202,7 +202,10 @@ start era reportado como falha com o servidor no ar; start sem
 nenhuma chave autorizada avisa `ssh-no-authorized-keys`.
 `authorized_keys` preserva linhas existentes byte a byte ao
 adicionar/remover — opções `restrict,command=...` e comentários
-nunca são descartados em silêncio.
+nunca são descartados em silêncio. O servidor SSH nasce desligado; ligado
+pelo dono, volta sozinho a cada início até ele desligar (`server.json` na
+pasta do SSH guarda a porta), sempre só por chave, e usa por padrão a porta
+17659, uma das que o firewall de entrada deixa passar.
 
 Ressalvas honestas:
 
