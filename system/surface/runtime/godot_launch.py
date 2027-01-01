@@ -37,7 +37,8 @@ OPENGL = ("--rendering-method", "gl_compatibility", "--rendering-driver", "openg
 INPUTS = "/sys/class/input"
 GAMEPAD, JOYSTICK = 0x130, 0x120  # BTN_GAMEPAD and BTN_JOYSTICK
 MAX_CHOICES = 1 << 16
-OURS = f'\n[application]\n\nconfig/name="{APP_ID}"\n'.encode()
+# The log is written line by line: how fast it ran is there also after a game is ended.
+OURS = f'\n[application]\n\nconfig/name="{APP_ID}"\nrun/flush_stdout_on_print=true\n'.encode()
 READ_ONLY = room.MS_RDONLY | room.MS_NOSUID | room.MS_NODEV
 
 
