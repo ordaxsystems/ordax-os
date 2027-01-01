@@ -1194,7 +1194,7 @@ jobs:
           proof_extra=()
           if [ "${{ inputs.base_source || 'independent' }}" = independent ]; then
             proof_runner=bootstrap/independent-base/portable_boot_proof.py
-            proof_extra=(--base-out "${ORDAX_INDEPENDENT_BASE_OUT:?}" --base-profile "${{ inputs.independent_base_profile || 'minimal' }}" --output-dir "$work/qemu-one-shot-proof/bridge")
+            proof_extra=(--base-out "${ORDAX_INDEPENDENT_BASE_OUT:?}" --base-profile "${{ inputs.independent_base_profile || 'minimal' }}" --output-dir "$work/qemu-one-shot-proof/bridge" --reuse-receipt "$work/metadata/independent-base-component-reuse.json")
             if [ "${{ inputs.independent_base_profile || 'minimal' }}" = stable-mvp ]; then
               proof_extra+=(--kernel-modules "$work/kernel/kernel-modules-$ORDAX_KERNEL_VERSION.tar")
             fi
