@@ -1429,8 +1429,16 @@ async function start() {
       }) },
     { id: "capture", load: async (place) => (await import("../../surface/ui/owner-media-controls.mjs"))
       .mountOwnerMediaControls(place, { documentObject: root.ownerDocument, translate: translateTool }) },
-    { id: "terminal", load: async (place) => (await import("../../surface/ui/terminal-controls.mjs"))
-      .mountTerminalControls(place, toolOptions(ownerSystemPorts?.terminal)) },
+    { id: "terminal", load: async (place) => (await import("../../surface/ui/terminal-tabs.mjs"))
+      .mountTerminalTabs(place, {
+        ...toolOptions(null),
+        port: ownerSystemPorts?.terminal ?? null,
+        // Cada aba ganha a sua sessão no host (cwd próprio); sem a
+        // fábrica (host antigo), as abas dividem a sessão única.
+        portFactory: typeof ownerSystemPorts?.terminalSession === "function"
+          ? (sessionId) => ownerSystemPorts.terminalSession(sessionId)
+          : null,
+      }) },
     // Without a devtools port the panel names itself unavailable.
     { id: "devtools", load: async (place) => (await import("../../surface/ui/devtools-controls.mjs"))
       .mountDevtoolsControls(place, toolOptions(typeof ownerSystemPorts?.devtools === "function"

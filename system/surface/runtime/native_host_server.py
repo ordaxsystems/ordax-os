@@ -688,6 +688,52 @@ _TERMINAL_OUTPUT_LIMIT = TERMINAL_OUTPUT_LIMIT
 _TERMINAL_PROCESSES = {}
 _TERMINAL_PROCESSES_LOCK = threading.Lock()
 _TERMINAL_INTERRUPTED = set()
+_TERMINAL_SESSION_ID_RE = re.compile(r"[\w-]{1,64}")
+
+
+def _terminal_session_cwd(server, session, state_root):
+    """Current directory of one terminal session, as a string.
+
+    The legacy session (session None) keeps its historical home: the
+    ``owner_terminal_cwd`` server attribute. Named sessions (one per
+    terminal tab) live in the ``owner_terminal_cwds`` dict, so a `cd`
+    in one tab is invisible to the others. A stored directory that
+    vanished honestly falls back to the state root."""
+    if session is None:
+        cwd = getattr(server, "owner_terminal_cwd", None)
+    else:
+        cwds = getattr(server, "owner_terminal_cwds", None)
+        cwd = cwds.get(session) if isinstance(cwds, dict) else None
+    if not cwd or not Path(cwd).is_dir():
+        return str(state_root)
+    return str(cwd)
+
+
+def _terminal_session_remember(server, session, cwd):
+    """Store where a session ended up after a command."""
+    if session is None:
+        server.owner_terminal_cwd = cwd
+        return
+    cwds = getattr(server, "owner_terminal_cwds", None)
+    if not isinstance(cwds, dict):
+        cwds = {}
+        server.owner_terminal_cwds = cwds
+    cwds[session] = cwd
+
+
+def _terminal_session_close(server, session):
+    """Forget one session's stored directory (its tab closed).
+
+    The legacy session has no stored home beyond the attribute itself;
+    deleting it resets the session to the state root, exactly like a
+    fresh host start."""
+    if session is None:
+        if hasattr(server, "owner_terminal_cwd"):
+            del server.owner_terminal_cwd
+        return
+    cwds = getattr(server, "owner_terminal_cwds", None)
+    if isinstance(cwds, dict):
+        cwds.pop(session, None)
 
 
 
@@ -7888,45 +7934,62 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     self._write_json(200, apply_calendar_contacts_action(
                         _owner_state_root(self.server), payload))
                 elif parsed_path == TERMINAL_PATH:
-                    if payload.get("action") == "cancel":
+                    # Sessions: a payload may name a terminal session
+                    # (one per terminal tab). Absent = the legacy
+                    # session, whose cwd keeps its historical home in
+                    # the server attribute. A present-but-malformed id
+                    # is a named failure, never a silent fall back to
+                    # the legacy session: isolation is the whole point.
+                    session = payload.get("session")
+                    if session is not None and (
+                            not isinstance(session, str)
+                            or not _TERMINAL_SESSION_ID_RE.fullmatch(session)):
+                        self._write_json(400, {
+                            "ok": False, "reason": "terminal-session-invalid"})
+                    elif payload.get("action") == "cancel":
                         self._write_json(200, cancel_owner_terminal(payload.get("commandId")))
+                    elif payload.get("action") == "close":
+                        # A tab closed: forget that session's stored
+                        # directory. A command still running under it
+                        # was already cancelled by the UI ("cancel").
+                        _terminal_session_close(self.server, session)
+                        self._write_json(200, {"ok": True})
                     elif payload.get("action") == "cwd":
-                        # Prompt query: report where the terminal
+                        # Prompt query: report where this terminal
                         # session currently is WITHOUT running a
                         # command, so a (re)opened terminal window can
                         # show the real session directory in its
                         # prompt. A stored directory that vanished
                         # honestly falls back to the state root.
-                        session_cwd = getattr(
-                            self.server, "owner_terminal_cwd", None)
                         self._write_json(200, {
                             "ok": True,
-                            "cwd": str(session_cwd) if session_cwd
-                            and Path(session_cwd).is_dir()
-                            else str(_owner_state_root(self.server)),
+                            "cwd": _terminal_session_cwd(
+                                self.server, session,
+                                _owner_state_root(self.server)),
                         })
                     elif payload.get("action") == "list":
                         # Tab completion lists the directory the next
                         # command would see: relative paths resolve
                         # against the session cwd.
-                        session_cwd = getattr(
-                            self.server, "owner_terminal_cwd", None)
-                        if not session_cwd or not Path(session_cwd).is_dir():
-                            session_cwd = _owner_state_root(self.server)
                         self._write_json(200, list_owner_terminal_directory(
-                            payload.get("path"), cwd=session_cwd))
+                            payload.get("path"),
+                            cwd=_terminal_session_cwd(
+                                self.server, session,
+                                _owner_state_root(self.server))))
                     else:
-                        # Session cwd persists across commands (cd sticks),
-                        # starting at the owner state root.
-                        cwd = getattr(self.server, "owner_terminal_cwd", None)
-                        if not cwd or not Path(cwd).is_dir():
-                            cwd = _owner_state_root(self.server)
+                        # Session cwd persists across commands (cd
+                        # sticks), starting at the owner state root.
+                        # Each named session keeps its own cwd.
                         result = run_owner_terminal(
-                            payload.get("command"), cwd=cwd,
+                            payload.get("command"),
+                            cwd=_terminal_session_cwd(
+                                self.server, session,
+                                _owner_state_root(self.server)),
                             install_root=self.server.component_slot_root,
                             command_id=payload.get("commandId"))
                         if result.get("cwd"):
-                            self.server.owner_terminal_cwd = result["cwd"]
+                            _terminal_session_remember(
+                                self.server, session, result["cwd"])
                         self._write_json(200, result)
                 elif parsed_path == OWNER_APPS_PATH:
                     apps = getattr(self.server, "owner_apps", None) or OwnerApps(_owner_state_root(self.server))

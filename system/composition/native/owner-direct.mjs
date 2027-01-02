@@ -236,22 +236,41 @@ async function ownerJson(windowRef, path, body) {
 
 export function createOwnerSystemPorts(windowRef = globalThis.window) {
   if (!windowRef || typeof windowRef.fetch !== "function") return null;
+  // One terminal port per session. The default port (sessionId null)
+  // speaks the original single-session protocol byte for byte. A named
+  // session (one per terminal tab) adds its id to every payload so the
+  // host keeps one cwd per session, and namespaces its command ids so
+  // two sessions running at once never collide in the host's process
+  // table. close() forgets the session on the host: a closed tab's
+  // directory dies with the tab.
+  const terminalPort = (sessionId) => Object.freeze({
+    run: (command, commandId) => ownerJson(
+      windowRef, "/__ordax/native/terminal", sessionId === null
+        ? { command, commandId }
+        : { command, commandId: `${sessionId}--${commandId}`, session: sessionId }),
+    cancel: (commandId) => ownerJson(
+      windowRef, "/__ordax/native/terminal", sessionId === null
+        ? { action: "cancel", commandId }
+        : { action: "cancel", commandId: `${sessionId}--${commandId}`, session: sessionId }),
+    // list(path?) names the entries of one directory (relative paths
+    // resolve against the terminal session cwd on the host) so Tab
+    // completion can offer real file names; it rejects named when
+    // the directory does not exist or is not a directory.
+    list: (path) => ownerJson(windowRef, "/__ordax/native/terminal", sessionId === null
+      ? { action: "list", path }
+      : { action: "list", path, session: sessionId }),
+    // Consulta sem executar: onde a sessão do terminal está agora
+    // (o prompt da UI nasce nesse diretório ao montar/reabrir).
+    cwd: () => ownerJson(windowRef, "/__ordax/native/terminal", sessionId === null
+      ? { action: "cwd" }
+      : { action: "cwd", session: sessionId }),
+    close: () => ownerJson(windowRef, "/__ordax/native/terminal", sessionId === null
+      ? { action: "close" }
+      : { action: "close", session: sessionId }),
+  });
   return Object.freeze({
-    terminal: Object.freeze({
-      run: (command, commandId) => ownerJson(
-        windowRef, "/__ordax/native/terminal", { command, commandId }),
-      cancel: (commandId) => ownerJson(
-        windowRef, "/__ordax/native/terminal",
-        { action: "cancel", commandId }),
-      // list(path?) names the entries of one directory (relative paths
-      // resolve against the terminal session cwd on the host) so Tab
-      // completion can offer real file names; it rejects named when
-      // the directory does not exist or is not a directory.
-      list: (path) => ownerJson(windowRef, "/__ordax/native/terminal", { action: "list", path }),
-      // Consulta sem executar: onde a sessão do terminal está agora
-      // (o prompt da UI nasce nesse diretório ao montar/reabrir).
-      cwd: () => ownerJson(windowRef, "/__ordax/native/terminal", { action: "cwd" }),
-    }),
+    terminal: terminalPort(null),
+    terminalSession: (sessionId) => terminalPort(sessionId),
     backup: Object.freeze({
       list: () => ownerJson(windowRef, "/__ordax/native/owner-backup", { action: "list" }),
       export: () => ownerJson(windowRef, "/__ordax/native/owner-backup", { action: "export" }),

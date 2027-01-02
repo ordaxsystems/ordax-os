@@ -191,3 +191,110 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+/* Abas do terminal (terminal-tabs.mjs): a faixa de abas fica acima dos
+   painéis; cada painel é uma sessão completa do terminal-controls, e o
+   título/descrição do painel se escondem aqui porque a página de abas
+   já os mostra uma vez só, no topo. Alvos de clique >= 44px. */
+.ordax-terminal-tabs {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  color: var(--ordax-text);
+}
+
+.ordax-terminal-tabbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.ordax-terminal-tabset {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.ordax-terminal-tab {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--ordax-border);
+  border-radius: var(--ordax-radius-sm) 0 0 var(--ordax-radius-sm);
+  background: var(--ordax-panel);
+  color: var(--ordax-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ordax-terminal-tab[aria-selected="true"] {
+  color: var(--ordax-text);
+  border-color: var(--ordax-accent);
+  background: color-mix(in srgb, var(--ordax-accent) 12%, var(--ordax-panel));
+  font-weight: 700;
+}
+
+.ordax-terminal-tab-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ordax-accent);
+  visibility: hidden;
+}
+
+.ordax-terminal-tab[data-running="true"] .ordax-terminal-tab-dot {
+  visibility: visible;
+}
+
+.ordax-terminal-tab-close {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 1px solid var(--ordax-border);
+  border-left: none;
+  border-radius: 0 var(--ordax-radius-sm) var(--ordax-radius-sm) 0;
+  background: var(--ordax-panel);
+  color: var(--ordax-muted);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.ordax-terminal-newtab {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 1px dashed var(--ordax-border-strong);
+  border-radius: var(--ordax-radius-sm);
+  background: transparent;
+  color: var(--ordax-text);
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.ordax-terminal-newtab[data-blocked="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ordax-terminal-tabs button:hover {
+  background: var(--ordax-hover-bg);
+}
+
+.ordax-terminal-tabs button:focus-visible {
+  outline: 2px solid var(--ordax-accent);
+  outline-offset: 2px;
+}
+
+.ordax-terminal-tabs .ordax-terminal > .ordax-terminal-title,
+.ordax-terminal-tabs .ordax-terminal > .ordax-terminal-copy {
+  display: none;
+}
+
+.ordax-terminal-panels > .ordax-terminal[hidden] {
+  display: none;
+}
